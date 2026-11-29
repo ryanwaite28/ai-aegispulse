@@ -89,11 +89,16 @@ export interface RuntimeUser {
   readonly name: string;
   readonly write: string;
   readonly read: string;
+  /** Topic permissions per exchange: the write routing-key regex (ADR-0018). */
+  readonly topicWrite?: Readonly<Record<string, string>>;
 }
 
 export interface BrokerEnv {
   readonly container: StartedRabbitMQContainer;
-  /** Admin URL (topology owner; test-side publishing and inspection). */
+  /**
+   * Admin URL (topology owner; test-side publishing and inspection). The admin has the impersonator tag here only,
+   * so tests can publish as the real producer would (AMQP user_id, ADR-0018); no runtime user ever has it.
+   */
   readonly adminUrl: string;
   /** Creates a runtime user with configure '^$' and returns its URL. */
   addRuntimeUser(user: RuntimeUser): Promise<string>;
@@ -110,6 +115,8 @@ export async function startBroker(): Promise<BrokerEnv> {
     if (res.exitCode !== 0) throw new Error(`rabbitmqctl ${args[0] ?? ""} failed: ${res.output}`);
     return res.output;
   };
+  const adminUser = decodeURIComponent(new URL(adminUrl).username) || "guest"; // Testcontainers default
+  await ctl("set_user_tags", adminUser, "administrator", "impersonator");
   return {
     container,
     adminUrl,
@@ -118,6 +125,9 @@ export async function startBroker(): Promise<BrokerEnv> {
       const password = randomBytes(12).toString("hex");
       await ctl("add_user", user.name, password);
       await ctl("set_permissions", "-p", "/", user.name, "^$", user.write, user.read);
+      for (const [exchange, write] of Object.entries(user.topicWrite ?? {})) {
+        await ctl("set_topic_permissions", "-p", "/", user.name, exchange, write, ".*");
+      }
       const url = new URL(adminUrl);
       url.username = user.name;
       url.password = password;

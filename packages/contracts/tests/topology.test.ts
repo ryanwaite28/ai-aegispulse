@@ -1,5 +1,18 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
+import { contractsRoot } from "../src/schemas.js";
 import { loadTopology, topologyViolations } from "../src/topology.js";
+
+interface AsyncOp {
+  "x-aegis-producer"?: string;
+  channel: { $ref: string };
+}
+interface AsyncDoc {
+  channels: Record<string, { address: string }>;
+  operations: Record<string, AsyncOp>;
+}
 
 describe("RabbitMQ topology contract (PROJECT.md §5.5, ADR-0003)", () => {
   const t = loadTopology();
@@ -40,5 +53,42 @@ describe("RabbitMQ topology contract (PROJECT.md §5.5, ADR-0003)", () => {
     expect(topologyViolations(broken)).toContain(
       "files.validation.q: DLQ not bound on aegispulse.dlx with key files.validation.q",
     );
+  });
+
+  describe("broker principals (ADR-0018)", () => {
+    const doc = parseYaml(
+      readFileSync(join(contractsRoot, "asyncapi", "aegispulse.asyncapi.yaml"), "utf8"),
+    ) as AsyncDoc;
+    const fromAsyncApi = new Map<string, Set<string>>();
+    for (const op of Object.values(doc.operations)) {
+      const producer = op["x-aegis-producer"];
+      if (producer === undefined) continue;
+      const address = doc.channels[op.channel.$ref.split("/").pop() ?? ""]?.address ?? "";
+      const name = `svc_${producer.replaceAll("-", "_")}`;
+      fromAsyncApi.set(name, (fromAsyncApi.get(name) ?? new Set<string>()).add(address));
+    }
+
+    it("grants each principal exactly the routing keys AsyncAPI says it produces", () => {
+      for (const p of t.principals) {
+        const granted = new Set(p.publishes.flatMap((r) => r.routingKeys));
+        expect([...granted].sort(), p.name).toEqual([...(fromAsyncApi.get(p.name) ?? new Set<string>())].sort());
+      }
+      for (const name of fromAsyncApi.keys()) expect(t.principals.map((p) => p.name)).toContain(name);
+    });
+
+    it("gives every work queue one owner and makes svc_events the only replayer", () => {
+      expect(topologyViolations(t)).toEqual([]);
+      expect(t.principals.filter((p) => p.replays === true).map((p) => p.name)).toEqual(["svc_events"]);
+      expect(t.exchanges.find((e) => e.name === "aegispulse.retry")?.type).toBe("topic");
+    });
+
+    it("detects a queue without an owner and a second replayer", () => {
+      const broken = structuredClone(t);
+      broken.principals = broken.principals.filter((p) => p.name !== "svc_cases");
+      broken.principals.push({ name: "svc_x", service: "x", queuePrefix: null, replays: true, publishes: [] });
+      const v = topologyViolations(broken);
+      expect(v.some((m) => m.includes("cases.audit-ingest.q: no principal owns"))).toBe(true);
+      expect(v.some((m) => m.startsWith("only svc_events may replay"))).toBe(true);
+    });
   });
 });

@@ -58,4 +58,30 @@ describe("topology-assert against RabbitMQ 4 (FR-MSG-01, ADR-0003)", () => {
     ).rejects.toThrow(/PRECONDITION_FAILED/);
     await conn.close().catch(() => undefined);
   });
+
+  it("recreates an exchange whose type changed (aegispulse.retry direct → topic, ADR-0018); queues keep messages", async () => {
+    await assertTopology(url, false);
+    const conn = await amqp.connect(url);
+    let ch = await conn.createConfirmChannel();
+    // Simulate a broker declared before ADR-0018: retry as a direct exchange, with a message parked in a retry queue.
+    await ch.deleteExchange("aegispulse.retry");
+    await ch.assertExchange("aegispulse.retry", "direct", { durable: true });
+    await ch.bindQueue("orchestrator.txn.q.retry.30s", "aegispulse.retry", "orchestrator.txn.q.retry.30s");
+    ch.publish("aegispulse.retry", "orchestrator.txn.q.retry.30s", Buffer.from("{}"), { persistent: true });
+    await ch.waitForConfirms();
+    await ch.close();
+
+    await assertTopology(url, false);
+
+    ch = await conn.createConfirmChannel();
+    const parked = await ch.checkQueue("orchestrator.txn.q.retry.30s");
+    expect(parked.messageCount).toBe(1); // the queue and its message survived the exchange swap
+    // Topic now: exact-word keys still route to exactly one retry queue.
+    ch.publish("aegispulse.retry", "orchestrator.txn.q.retry.1s", Buffer.from("{}"), { persistent: true });
+    await ch.waitForConfirms();
+    expect((await ch.checkQueue("orchestrator.txn.q.retry.1s")).messageCount).toBe(1);
+    await ch.purgeQueue("orchestrator.txn.q.retry.1s");
+    await ch.purgeQueue("orchestrator.txn.q.retry.30s");
+    await conn.close();
+  });
 });

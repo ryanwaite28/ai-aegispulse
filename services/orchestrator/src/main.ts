@@ -40,7 +40,7 @@ async function main(): Promise<void> {
       "orchestrator.review.q",
       "orchestrator.notify.q",
     ],
-    publishesTo: ["aegispulse.domain"],
+    // Publishes nothing: the saga calls services; retry/DLX grants come with `consumes` (ADR-0018 least privilege).
     defaultPrefetch: config.AMQP_PREFETCH_DEFAULT,
   });
   await connectWithRetry("rabbitmq", () => amqp.init(), { logger });

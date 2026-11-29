@@ -7,7 +7,12 @@ import { Writable } from "node:stream";
 import amqplib from "amqplib";
 import { MongoClient, type Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AmqpPublisher, createAmqpClient, type AegisAmqpClient } from "@aegispulse/ts-platform/amqp";
+import {
+  AmqpPublisher,
+  contractProducerPolicy,
+  createAmqpClient,
+  type AegisAmqpClient,
+} from "@aegispulse/ts-platform/amqp";
 import { createLogger } from "@aegispulse/ts-platform/logging";
 import {
   bindTestQueue,
@@ -68,11 +73,18 @@ function envelope(over: Record<string, unknown> = {}): Record<string, unknown> {
   };
 }
 
+/** The contract's producer for a routing key: tests publish (as an impersonating admin) like the real runtime. */
+function producerOf(routingKey: string): string | undefined {
+  return [...(contractProducerPolicy().allowed.get(routingKey) ?? [])][0];
+}
+
 function publish(exchange: string, routingKey: string, body: unknown, headers: Record<string, unknown> = {}): void {
+  const userId = producerOf(routingKey);
   channel.publish(exchange, routingKey, Buffer.from(typeof body === "string" ? body : JSON.stringify(body)), {
     contentType: "application/json",
     persistent: true,
     headers,
+    ...(userId === undefined ? {} : { userId }),
   });
 }
 

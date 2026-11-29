@@ -9,6 +9,7 @@ import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.GetResponse;
 import com.sun.net.httpserver.HttpServer;
 import io.aegispulse.contracts.envelope.CanonicalEnvelope;
+import io.aegispulse.platform.amqp.ProducerPolicy;
 import io.aegispulse.platform.db.TenantScope;
 import io.aegispulse.platform.errors.DomainException;
 import io.aegispulse.platform.idempotency.IdempotencyRepository;
@@ -36,6 +37,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
@@ -188,19 +190,31 @@ class PlatformIntegrationTest {
     }
   }
 
+  private static final ProducerPolicy PRODUCERS = ProducerPolicy.fromContract(JSON);
+
   private static void publish(byte[] body, Map<String, Object> headers) throws Exception {
+    publish(body, headers, "svc_registry");
+  }
+
+  /** As {@code userId} (the admin impersonates it, ADR-0018); null publishes without user_id. */
+  private static void publish(byte[] body, Map<String, Object> headers, @Nullable String userId)
+      throws Exception {
     AMQP.BasicProperties props =
         new AMQP.BasicProperties.Builder()
             .contentType("application/json")
             .deliveryMode(2)
             .headers(headers)
+            .userId(userId)
             .build();
     adminCh.basicPublish("aegispulse.domain", "registry.tenant.created", true, props, body);
     adminCh.waitForConfirmsOrDie(5_000);
   }
 
   private static void publish(CanonicalEnvelope e, Map<String, Object> headers) throws Exception {
-    publish(new io.aegispulse.platform.amqp.EnvelopeCodec(JSON).encode(e), headers);
+    publish(
+        new io.aegispulse.platform.amqp.EnvelopeCodec(JSON).encode(e),
+        headers,
+        PRODUCERS.producersOf(e.eventType()).stream().findFirst().orElse(null));
   }
 
   private static void await(BooleanSupplier condition, Duration timeout)
@@ -505,6 +519,26 @@ class PlatformIntegrationTest {
     GetResponse exhausted = awaitMessage(QUEUE + ".dlq");
     assertThat(exhausted.getProps().getHeaders().get("x-aegis-error-code").toString())
         .isEqualTo("DEPENDENCY_UNAVAILABLE");
+  }
+
+  @Test
+  @Order(13)
+  void refusesAProducerTheContractDoesNotAllowAndOverwritesTheOriginHeader() throws Exception {
+    TestApplication.MODE.set(TestApplication.Mode.OK);
+    byte[] body =
+        new io.aegispulse.platform.amqp.EnvelopeCodec(JSON)
+            .encode(envelope("registry.tenant.created"));
+    publish(body, Map.of(), "svc_files"); // files may not publish registry.*
+    publish(body, Map.of(ProducerPolicy.PRODUCER_HEADER, "svc_registry"), null); // no identity
+    for (int i = 0; i < 2; i++) {
+      GetResponse dead = awaitMessage(QUEUE + ".dlq");
+      assertThat(dead.getProps().getHeaders().get("x-aegis-error-code").toString())
+          .isEqualTo("PRODUCER_NOT_ALLOWED");
+      assertThat(dead.getProps().getUserId()).isEqualTo(Infra.RUNTIME_USER);
+      assertThat(String.valueOf(dead.getProps().getHeaders().get(ProducerPolicy.PRODUCER_HEADER)))
+          .isIn("svc_files", ""); // the verified sender, never the forged "svc_registry"
+    }
+    assertThat(TestApplication.RECEIVED).isEmpty();
   }
 
   @Test

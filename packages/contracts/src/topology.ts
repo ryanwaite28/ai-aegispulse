@@ -25,11 +25,20 @@ export interface Binding {
   queue: string;
   routingKey: string;
 }
+/** A broker principal (ADR-0018): what it may publish, and the queue-name prefix it owns. */
+export interface Principal {
+  name: string;
+  service: string;
+  queuePrefix: string | null;
+  replays?: boolean;
+  publishes: Array<{ exchange: string; routingKeys: string[] }>;
+}
 export interface Topology {
   version: string;
   exchanges: Exchange[];
   queues: Queue[];
   bindings: Binding[];
+  principals: Principal[];
 }
 
 export function loadTopology(): Topology {
@@ -56,6 +65,8 @@ export function topologyViolations(t: Topology): string[] {
       else if (rq.arguments["x-dead-letter-routing-key"] !== q.name)
         errors.push(`${rq.name}: must dead-letter back to ${q.name}`);
     }
+    if (!t.principals.some((p) => p.queuePrefix !== null && q.name.startsWith(`${p.queuePrefix}.`)))
+      errors.push(`${q.name}: no principal owns this queue prefix`);
     if (q.deadLetterQueue != null) {
       if (!queues.has(q.deadLetterQueue)) errors.push(`${q.name}: missing DLQ ${q.deadLetterQueue}`);
       const bound = t.bindings.some(
@@ -64,6 +75,23 @@ export function topologyViolations(t: Topology): string[] {
       if (!bound) errors.push(`${q.name}: DLQ not bound on aegispulse.dlx with key ${q.name}`);
     }
   }
+  const names = new Set<string>();
+  const prefixes = new Set<string>();
+  for (const p of t.principals) {
+    if (names.has(p.name)) errors.push(`duplicate principal ${p.name}`);
+    names.add(p.name);
+    if (p.queuePrefix !== null) {
+      if (prefixes.has(p.queuePrefix)) errors.push(`queue prefix ${p.queuePrefix} has two owners`);
+      prefixes.add(p.queuePrefix);
+    }
+    for (const r of p.publishes) {
+      if (!exchanges.has(r.exchange)) errors.push(`${p.name}: publishes to unknown exchange ${r.exchange}`);
+      if (r.exchange === "aegispulse.retry" || r.exchange === "aegispulse.dlx")
+        errors.push(`${p.name}: retry/dlx grants come from queuePrefix, not publishes`);
+    }
+  }
+  const replayers = t.principals.filter((p) => p.replays === true).map((p) => p.name);
+  if (replayers.join() !== "svc_events") errors.push(`only svc_events may replay (ADR-0018), got ${replayers.join()}`);
   return errors;
 }
 

@@ -24,18 +24,33 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
  * type = eventType}, JSON, persistent, timestamp, {@code x-aegis-tenant} / {@code
  * x-aegis-schema-version}. Returns only after the broker acks; nack, return (unroutable) or timeout
  * throw {@link TransientException}. W3C trace headers are injected by the OpenTelemetry Java
- * agent's Spring Rabbit instrumentation.
+ * agent's Spring Rabbit instrumentation. Every message carries AMQP {@code user_id} = the
+ * connection user (ADR-0018): the broker verifies it, and consumers attribute the message to it.
  */
 public final class AmqpEnvelopePublisher implements EnvelopePublisher {
   private final RabbitTemplate rabbit;
   private final EnvelopeCodec codec;
   private final Duration confirmTimeout;
+  private final String self;
 
   public AmqpEnvelopePublisher(
       RabbitTemplate rabbit, EnvelopeCodec codec, Duration confirmTimeout) {
     this.rabbit = rabbit;
     this.codec = codec;
     this.confirmTimeout = confirmTimeout;
+    String user = rabbit.getConnectionFactory().getUsername();
+    this.self = user == null ? "" : user;
+  }
+
+  /** The broker user this runtime publishes (and is verified) as. */
+  public String self() {
+    return self;
+  }
+
+  private void stamp(MessageProperties props) {
+    if (!self.isEmpty()) {
+      props.setUserId(self); // an empty user_id would be rejected by the broker
+    }
   }
 
   @Override
@@ -48,6 +63,7 @@ public final class AmqpEnvelopePublisher implements EnvelopePublisher {
     props.setContentType(MessageProperties.CONTENT_TYPE_JSON);
     props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
     props.setTimestamp(Date.from(Instant.now()));
+    stamp(props);
     props.setHeader(Headers.SCHEMA_VERSION, e.schemaVersion());
     if (e.tenantId() != null) {
       props.setHeader(Headers.TENANT, e.tenantId());
@@ -69,6 +85,8 @@ public final class AmqpEnvelopePublisher implements EnvelopePublisher {
     copy.setContentType(props.getContentType());
     copy.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
     copy.setTimestamp(props.getTimestamp());
+    stamp(copy); // republished as this runtime; x-aegis-producer (in headers) names the verified
+    // origin
     props.getHeaders().forEach(copy::setHeader);
     copy.getHeaders()
         .remove("x-death"); // broker-managed; the copy starts a fresh dead-letter history

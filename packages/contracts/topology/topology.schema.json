@@ -3,7 +3,7 @@
   "title": "AegisPulse topology",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "exchanges", "queues", "bindings"],
+  "required": ["version", "exchanges", "queues", "bindings", "principals"],
   "properties": {
     "$schema": {
       "type": "string"
@@ -106,6 +106,56 @@
     },
     "dynamicQueues": {
       "type": "array"
+    },
+    "principals": {
+      "description": "Broker principals (ADR-0018): who may publish which routing keys on which exchange, and which queue-name prefix each owns (its retry/DLQ grants). Kept equal to AsyncAPI x-aegis-producer by the contract tests.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "service", "queuePrefix", "publishes"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^svc_[a-z_]+$"
+          },
+          "service": {
+            "type": "string",
+            "pattern": "^[a-z-]+$"
+          },
+          "queuePrefix": {
+            "type": ["string", "null"],
+            "pattern": "^[a-z]+$"
+          },
+          "replays": {
+            "type": "boolean",
+            "description": "May carry other principals' messages (dead-letter replay, FR-MSG-03); consumers then trust x-aegis-producer."
+          },
+          "publishes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["exchange", "routingKeys"],
+              "properties": {
+                "exchange": {
+                  "type": "string",
+                  "pattern": "^aegispulse\\.[a-z]+$"
+                },
+                "routingKeys": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z_]+(\\.[a-z_]+)+$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

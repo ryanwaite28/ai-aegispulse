@@ -104,6 +104,7 @@ services:
     env_file: ../../.env
     volumes:
       - ./init/rabbitmq/init.sh:/init.sh:ro
+      - ../../packages/contracts/generated/broker:/grants:ro # generated from topology principals (ADR-0018)
     entrypoint: ["/bin/sh", "/init.sh"]
     depends_on:
       rabbitmq: { condition: service_healthy }

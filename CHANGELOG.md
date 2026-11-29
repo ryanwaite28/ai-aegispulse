@@ -12,14 +12,29 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Docs
+- `PROJECT.md` amendments (2026-11-29):
+  - ADR-0018 in §5.7.3, §6.4, §6.5, §8.4 (`PRODUCER_NOT_ALLOWED`) and §9.3 MB-09; the MB-09 runbook names the generated permission tables.
+  - §10.4 declares the internal service URLs (`INGESTION_URL`, `FILES_URL`, `EVENTS_URL`, `CASES_URL`, `RISK_SCORING_URL`) with their callers.
+  - §5.1 lists the CronJobs `aegispulse-cron-enrichment-timeouts` and `aegispulse-cron-auto-resolve`.
+  - FR-AUD-02 states that platform-scope events chain under the platform tenant.
+
 ### Fixed
 - Phase 8 review fixes (architecture and security reviews):
+  - **Events, dead-letter replay race:** a concurrent replay that lost the `WriteConflict` while the winner held the record ran out of instant retries and surfaced a raw Mongo error (500). It now backs off (25 → 200 ms) and returns `DEAD_LETTER_ALREADY_RESOLVED`, or a 409 `CONFLICT` if the record is still held (FR-MSG-03).
+  - **Contracts:** the generated types for `JobRunSummary.failedCount` were missing from `dad811b` (edited after the last `make contracts`); they are regenerated here.
   - **Cases, concurrent `recordRiskEvaluation`:** a transaction-scoped advisory lock on `(tenant, idempotencyKey)` stops a losing delivery from attaching evidence that points at an evaluation id that was never stored (FR-TXN-05, FR-CASE-07). The integration test reproduced it before the fix.
   - **Cases, sweeps:** per-case fault isolation; `JobRunSummary.failedCount` (additive contract field); the scheduler exits non-zero on partial failure.
   - **Cases, audit ingest:** a `causationId` that is not a UUID is dropped instead of failing outside the poison/permanent classification (FR-AUD-02).
   - **Cases, migration `V8`:** index on `cases.previous_case_id`.
 
 ### Security
+- **Broker-authenticated producers (ADR-0018, security review H-1).** Before this, any runtime's broker credentials could forge audit entries or open cases in any tenant.
+  - **Contract:** topology `principals` names who may publish which routing keys. A contract test keeps it equal to AsyncAPI `x-aegis-producer`. `make contracts` generates the broker permission tables (`packages/contracts/generated/broker/`).
+  - **Broker:** each user writes only its own exchanges and keys. RabbitMQ topic permissions confine retry and dead-letter writes to its own queue names. `aegispulse.retry` is now a topic exchange, and the topology applier recreates an exchange whose type changed (queues keep their messages).
+  - **Kits (TS, Java, Python):** every publish stamps AMQP `user_id`, which the broker verifies. Every consumer verifies the effective producer for the `eventType` before the handler runs, and anything else is dead-lettered as `PRODUCER_NOT_ALLOWED`. Retry and DLQ copies always overwrite `x-aegis-producer`, so a forged header never survives into a replay.
+  - **Tests:** a forged `registry.user.changed` published as `svc_files` is refused and never chained (`CasesIT`), and the broker refuses a forged `user_id` and a routing key outside the grant. The integration harnesses publish as an impersonating admin (Testcontainers only).
+  - **Local compose:** `init.sh` applies the generated tables, and the local admin gets `impersonator` so `make demo-mvp` can replay with the original `user_id`.
 - Phase 8 review fixes:
   - **Dispositions (M-1):** client idempotency keys are scoped to the analyst and the case, and reusing a key with a different body is 409 `IDEMPOTENCY_KEY_REUSED`. Before, a key was scoped only to the tenant, so analyst B could receive analyst A's disposition and rationale (FR-CASE-06, NFR-02).
   - **`recordRiskEvaluation` (L-2):** `tenantStatus` is required (contract) and only `ACTIVE` opens a case; a missing value no longer fails open.

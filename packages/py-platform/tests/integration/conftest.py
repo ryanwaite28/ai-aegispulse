@@ -10,6 +10,7 @@ import subprocess
 import time
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import aio_pika
 import pytest
@@ -118,6 +119,9 @@ async def broker() -> AsyncIterator[Broker]:
                 await queue.bind(b["exchange"], b["routingKey"])
         password = _secret()
         _rabbitctl(container, "add_user", RUNTIME_USER, password)
+        # Testcontainers only: the admin may publish as the real producer (AMQP user_id, ADR-0018).
+        admin_user = urlsplit(admin_url).username or "guest"
+        _rabbitctl(container, "set_user_tags", admin_user, "administrator", "impersonator")
         _rabbitctl(
             container,
             "set_permissions",

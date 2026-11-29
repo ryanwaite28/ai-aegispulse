@@ -41,10 +41,11 @@ Scripted as idempotent `deploy/bootstrap/*.sh` in Phase 9 (§9.3 1–2). The ope
 On the shared cluster RabbitMQ, create:
 - vhosts `aegispulse-dev` and `aegispulse-prod`;
 - the `aegis_topology` user;
-- one user per runtime per vhost (dev users suffixed `-dev`), with the permission regexes from `deploy/compose/init/rabbitmq/init.sh` (§5.7.3).
+- one user per runtime per vhost (dev users suffixed `-dev`), with the **vhost and topic** permissions listed in `packages/contracts/generated/broker/vhost-permissions.txt` and `topic-permissions.txt` (generated from the topology contract, ADR-0018; `deploy/compose/init/rabbitmq/init.sh` applies the same tables locally). Each line is `user configure write read` or `user exchange write read`;
+- no user gets the `impersonator` tag (only the local compose admin has it, for the replay demo).
 
 Passwords are generated in Infisical (MB-06) and read from there by the admin script, never typed into prompts.
-- **Verify:** `rabbitmqctl list_permissions -p aegispulse-dev`, which lists names and regexes only.
+- **Verify:** `rabbitmqctl list_permissions -p aegispulse-dev` and `rabbitmqctl list_topic_permissions -p aegispulse-dev` (names and regexes only); they must equal the generated tables.
 
 ## MB-10, MB-11, MB-12, MB-13
 Follow PROJECT.md §9.3 steps 6–9. The agent prepares the scripts, manifests and variable lists, and the owner performs the action in the respective UI or CLI. Each step reports back only names and "done".

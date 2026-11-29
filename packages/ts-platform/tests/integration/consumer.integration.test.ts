@@ -43,6 +43,7 @@ beforeAll(async () => {
     name: "svc_files",
     write: "^aegispulse\\.(retry|dlx|enrichment)$",
     read: `^${QUEUE.replaceAll(".", "\\.")}$`,
+    topicWrite: { "aegispulse.retry": "^files\\.", "aegispulse.dlx": "^files\\.", "aegispulse.enrichment": "^file\\." },
   });
   admin = await amqp.connect(broker.adminUrl);
   adminCh = await admin.createConfirmChannel();
@@ -69,12 +70,18 @@ afterAll(async () => {
   await telemetry?.shutdown();
 });
 
-async function publish(body: Buffer | CanonicalEnvelope, headers: Record<string, unknown> = {}): Promise<void> {
+/** Publishes as the real producer of file.uploaded (svc_files) unless `userId` says otherwise (null = none). */
+async function publish(
+  body: Buffer | CanonicalEnvelope,
+  headers: Record<string, unknown> = {},
+  userId: string | null = "svc_files",
+): Promise<void> {
   const content = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
   adminCh.publish("aegispulse.ingress", "file.uploaded", content, {
     contentType: "application/json",
     persistent: true,
     headers,
+    ...(userId === null ? {} : { userId }),
   });
   await adminCh.waitForConfirms();
 }
@@ -231,6 +238,58 @@ describe("consumeEnvelopes (FR-MSG-01) as a configure-'^$' runtime user", () => 
       await assertTopology(broker.adminUrl, false); // restores aegispulse.dlx and its bindings
     }
   }, 60_000);
+
+  it("refuses a producer the contract does not allow, or no producer at all, as PRODUCER_NOT_ALLOWED (ADR-0018)", async () => {
+    let calls = 0;
+    await start(async () => {
+      calls++;
+    });
+    await publish(sampleEnvelope(), {}, "svc_registry"); // registry may not publish file.uploaded
+    await publish(sampleEnvelope(), {}, null); // no broker identity
+    // A forged origin header from a non-carrier is ignored, and the DLQ copy names the real sender.
+    await publish(sampleEnvelope(), { "x-aegis-producer": "svc_files" }, "svc_data_intel");
+    const dead = [
+      await waitFor(() => getOne(`${QUEUE}.dlq`)),
+      await waitFor(() => getOne(`${QUEUE}.dlq`)),
+      await waitFor(() => getOne(`${QUEUE}.dlq`)),
+    ];
+    expect(calls).toBe(0);
+    expect(dead.map((d) => d.properties.headers?.["x-aegis-error-code"])).toEqual([
+      "PRODUCER_NOT_ALLOWED",
+      "PRODUCER_NOT_ALLOWED",
+      "PRODUCER_NOT_ALLOWED",
+    ]);
+    expect(dead.map((d) => d.properties.headers?.["x-aegis-producer"]).sort()).toEqual(
+      ["", "svc_data_intel", "svc_registry"].sort(),
+    );
+    expect(dead.every((d) => d.properties.userId === "svc_files")).toBe(true); // republished as the consumer
+  });
+
+  it("keeps the verified producer across a retry (own user_id + x-aegis-producer), so the retry is processed", async () => {
+    let calls = 0;
+    await start(async () => {
+      calls++;
+      if (calls === 1) throw new TransientError("UPSTREAM_UNAVAILABLE", "first attempt");
+    });
+    await publish(sampleEnvelope());
+    await waitFor(() => (calls >= 2 ? true : undefined), 15_000);
+    expect(await depth(`${QUEUE}.dlq`)).toMatchObject({ ready: 0 });
+  });
+
+  it("the broker itself refuses a forged user_id and a routing key outside the topic grant", async () => {
+    const conn = await amqp.connect(runtimeUrl);
+    const forged = await conn.createConfirmChannel();
+    forged.on("error", () => undefined);
+    forged.publish("aegispulse.retry", `${QUEUE}.retry.1s`, Buffer.from("{}"), { userId: "svc_registry" });
+    await expect(forged.waitForConfirms()).rejects.toBeDefined(); // 406 PRECONDITION_FAILED: user_id mismatch
+    const outside = await conn.createConfirmChannel();
+    outside.on("error", () => undefined);
+    // svc_files may retry only into its own queues: cases.* on aegispulse.retry is denied by topic permissions.
+    outside.publish("aegispulse.retry", "cases.audit-ingest.q.retry.1s", Buffer.from("{}"), { userId: "svc_files" });
+    await expect(outside.waitForConfirms()).rejects.toBeDefined(); // 403 ACCESS_REFUSED
+    await conn.close().catch(() => undefined);
+    expect(await depth("cases.audit-ingest.q.retry.1s")).toMatchObject({ ready: 0 });
+  });
 
   it("passes replay headers to the handler for dedup (NFR-02)", async () => {
     let ctx: DeliveryContext | undefined;

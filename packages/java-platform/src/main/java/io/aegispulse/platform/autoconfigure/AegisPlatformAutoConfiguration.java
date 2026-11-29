@@ -3,6 +3,7 @@ package io.aegispulse.platform.autoconfigure;
 import io.aegispulse.platform.amqp.AmqpEnvelopePublisher;
 import io.aegispulse.platform.amqp.EnvelopeCodec;
 import io.aegispulse.platform.amqp.EnvelopeListeners;
+import io.aegispulse.platform.amqp.ProducerPolicy;
 import io.aegispulse.platform.config.AegisPlatformProperties;
 import io.aegispulse.platform.db.TenantScope;
 import io.aegispulse.platform.health.FlywaySchemaVersionHealthIndicator;
@@ -140,13 +141,21 @@ public class AegisPlatformAutoConfiguration {
     return new AmqpEnvelopePublisher(rabbit, codec, Duration.ofSeconds(10));
   }
 
+  /** Who may publish which event type (topology contract principals, ADR-0018). */
+  @Bean
+  ProducerPolicy aegisProducerPolicy(JsonMapper json) {
+    return ProducerPolicy.fromContract(json);
+  }
+
   @Bean
   EnvelopeListeners aegisEnvelopeListeners(
       ConnectionFactory connectionFactory,
       EnvelopeCodec codec,
       AmqpEnvelopePublisher publisher,
+      ProducerPolicy producers,
       ObjectProvider<MeterRegistry> meters) {
-    return new EnvelopeListeners(connectionFactory, codec, publisher, meters.getIfAvailable());
+    return new EnvelopeListeners(
+        connectionFactory, codec, publisher, producers, meters.getIfAvailable());
   }
 
   @Bean

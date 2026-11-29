@@ -13,10 +13,29 @@ export async function assertTopology(
   if (violations.length > 0) throw new Error(`topology contract invalid:\n  ${violations.join("\n  ")}`);
   const conn = await amqp.connect(url);
   try {
-    let ch = await conn.createChannel();
+    // A failed declare closes the channel with an 'error' event; the awaited call rejects as well.
+    const open = async (): Promise<amqp.Channel> => {
+      const c = await conn.createChannel();
+      c.on("error", () => undefined);
+      return c;
+    };
+    let ch = await open();
     for (const ex of topology.exchanges) {
-      if (checkOnly) await ch.checkExchange(ex.name);
-      else await ch.assertExchange(ex.name, ex.type, { durable: ex.durable });
+      if (checkOnly) {
+        await ch.checkExchange(ex.name);
+        continue;
+      }
+      try {
+        await ch.assertExchange(ex.name, ex.type, { durable: ex.durable });
+      } catch (error: unknown) {
+        if ((error as { code?: number }).code !== 406) throw error;
+        // The exchange exists with another type (e.g. aegispulse.retry direct → topic, ADR-0018). Deleting an
+        // exchange removes only its bindings, which this run re-asserts below; queues and their messages stay.
+        ch = await open();
+        await ch.deleteExchange(ex.name);
+        await ch.assertExchange(ex.name, ex.type, { durable: ex.durable });
+        process.stderr.write(`topology-assert: recreated ${ex.name} as ${ex.type} (type changed)\n`);
+      }
     }
     for (const q of topology.queues) {
       if (checkOnly) await ch.checkQueue(q.name);
@@ -26,7 +45,7 @@ export async function assertTopology(
       for (const b of topology.bindings) await ch.bindQueue(b.queue, b.exchange, b.routingKey);
     }
     await ch.close();
-    ch = await conn.createChannel();
+    ch = await open();
     await ch.close();
     return { exchanges: topology.exchanges.length, queues: topology.queues.length, bindings: topology.bindings.length };
   } finally {

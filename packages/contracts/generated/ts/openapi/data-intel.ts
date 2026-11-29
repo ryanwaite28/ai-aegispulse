@@ -319,6 +319,8 @@ export type components = {
         IsoDateTime: string;
         /** @description Result of a scheduled/maintenance action. PROJECT.md does not define the result shape; minimal summary chosen. */
         JobRunSummary: {
+            /** @description Items that failed while the run continued with the rest (per-item fault isolation). Absent or 0 means none; the scheduler exits non-zero when it is above 0. */
+            failedCount?: number;
             finishedAt?: components["schemas"]["IsoDateTime"];
             /** @description Items processed by the run. */
             processedCount: number;

@@ -20,11 +20,12 @@ tasks.processResources {
         include("canonical-envelope.v1.schema.json")
         into("aegispulse/contracts/envelope")
     }
+    // The consumer kit reads `principals` at runtime (ADR-0018 producer check), so it ships in the main jar.
+    from(contracts.resolve("topology/aegispulse.topology.json")) { into("aegispulse/contracts/topology") }
 }
 
 tasks.processTestResources {
     from(contracts.resolve("envelope/examples")) { into("aegispulse/contracts/envelope/examples") }
-    from(contracts.resolve("topology/aegispulse.topology.json")) { into("aegispulse/contracts/topology") }
 }
 
 dependencies {

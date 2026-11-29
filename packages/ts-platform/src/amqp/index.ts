@@ -25,11 +25,35 @@ import {
 import { runWithContext, type Logger } from "../logging/index.js";
 import { extractTraceContext, getMeter, injectTraceHeaders, SpanKind, withSpan } from "../telemetry/index.js";
 import type { EnvelopePublisher, OutboxMessage } from "../outbox/index.js";
+import {
+  connectionUser,
+  contractProducerPolicy,
+  effectiveProducer,
+  PRODUCER_HEADER,
+  producerAllowed,
+} from "./producers.js";
+
+export * from "./producers.js";
 
 export type AegisAmqpClient = RabbitMQClient<QueueName, ExchangeName, string>;
 export type AegisDelivery = RmqEventMessage<unknown, QueueName, ExchangeName, string>;
 
 export const RETRY_EXCHANGE: ExchangeName = "aegispulse.retry";
+
+/** Each client's broker user: stamped as AMQP user_id on everything it publishes (ADR-0018). */
+const IDENTITY = new WeakMap<AegisAmqpClient, string>();
+
+function identityOf(client: AegisAmqpClient): string {
+  const user = IDENTITY.get(client);
+  if (user === undefined) throw new Error("AMQP client was not created by createAmqpClient");
+  return user;
+}
+
+/** `{ userId }` for publish options; omitted for a URL without a user (the broker would reject an empty one). */
+function stamp(client: AegisAmqpClient): { userId?: string } {
+  const user = identityOf(client);
+  return user === "" ? {} : { userId: user };
+}
 export const DEAD_LETTER_EXCHANGE: ExchangeName = "aegispulse.dlx";
 
 export const HEADERS = {
@@ -185,7 +209,7 @@ export function createAmqpClient(options: AmqpClientOptions): AegisAmqpClient {
   const prefetch =
     consumes.length > 0 ? Math.min(...consumes.map((q) => queuePolicy(q).prefetch)) : (options.defaultPrefetch ?? 10);
   const log = options.logger.child({ component: "amqp" });
-  return new RabbitMQClient<QueueName, ExchangeName, string>({
+  const client = new RabbitMQClient<QueueName, ExchangeName, string>({
     connection_url: options.url,
     socketOptions: { clientProperties: { connection_name: options.service } },
     stopAutoInit: true,
@@ -199,7 +223,7 @@ export function createAmqpClient(options: AmqpClientOptions): AegisAmqpClient {
     readyTimeoutMs: 10_000,
     drainTimeoutMs: 20_000,
     queues: consumes.map((name) => ({ name })),
-    exchanges: [...exchanges].map((name) => ({ name, type: name === RETRY_EXCHANGE ? "direct" : "topic" })),
+    exchanges: [...exchanges].map((name) => ({ name, type: "topic" })), // retry is topic too (ADR-0018)
     // Bodies are parsed by the kit, so an undeserializable message becomes POISON → DLQ instead of a silent reject.
     serializers: {
       "application/json": {
@@ -218,6 +242,8 @@ export function createAmqpClient(options: AmqpClientOptions): AegisAmqpClient {
       error: (...args: unknown[]) => log.error({ detail: args.slice(1).map((a) => describeError(a)) }, String(args[0])),
     },
   });
+  IDENTITY.set(client, connectionUser(options.url));
+  return client;
 }
 
 /** Readiness check (NFR-11 d): connected, channels open, topology verified, consumers attached. */
@@ -245,6 +271,7 @@ export class AmqpPublisher implements EnvelopePublisher {
         messageId: envelope.eventId,
         correlationId: envelope.correlationId,
         type: envelope.eventType,
+        ...stamp(this.client),
         contentType: "application/json",
         persistent: true,
         mandatory: true,
@@ -276,6 +303,7 @@ export function publishRaw(client: AegisAmqpClient, message: RawMessage): Promis
       ...(message.messageId === undefined ? {} : { messageId: message.messageId }),
       ...(message.correlationId === undefined ? {} : { correlationId: message.correlationId }),
       ...(message.type === undefined ? {} : { type: message.type }),
+      ...stamp(client), // a replay is carried by this principal; x-aegis-producer in headers names the origin
       contentType: "application/json",
       persistent: true,
       mandatory: true,
@@ -361,11 +389,18 @@ export function consumeEnvelopes(options: ConsumeOptions): Subscription {
   const { client, queue, logger, handler } = options;
   const policy = queuePolicy(queue);
   const log = logger.child({ queue });
+  const self = identityOf(client);
+  const producers = contractProducerPolicy();
 
+  /**
+   * Republishes carry this runtime's user_id and overwrite x-aegis-producer with the producer verified here, so a
+   * forged header never survives into a retry or a dead letter (ADR-0018).
+   */
   const settleFailure = async (
     delivery: AegisDelivery,
     retryCount: number,
     error: unknown,
+    producer: string,
   ): Promise<ConsumerOutcome> => {
     const failure = classifyFailure(error);
     const route = failureRoute(policy, retryCount, failure);
@@ -375,7 +410,8 @@ export function consumeEnvelopes(options: ConsumeOptions): Subscription {
         await delivery.republish({
           exchange: RETRY_EXCHANGE,
           routingKey: route.routingKey,
-          headers: { [HEADERS.retryCount]: retryCount + 1 },
+          headers: { [HEADERS.retryCount]: retryCount + 1, [PRODUCER_HEADER]: producer },
+          properties: stamp(client),
         });
         log.warn({ ...fields, tier: route.routingKey }, "handler failed; scheduled retry");
         return "retry";
@@ -389,7 +425,9 @@ export function consumeEnvelopes(options: ConsumeOptions): Subscription {
             [HEADERS.originalQueue]: queue,
             [HEADERS.errorMessage]: deadLetterMessage(error),
             [HEADERS.errorStackHash]: stackHash(error),
+            [PRODUCER_HEADER]: producer,
           },
+          properties: stamp(client),
         });
         log.error(fields, "message dead-lettered");
         return "dead_letter";
@@ -410,12 +448,37 @@ export function consumeEnvelopes(options: ConsumeOptions): Subscription {
   const onDelivery = async (delivery: AegisDelivery): Promise<void> => {
     const headers = (delivery.message.properties.headers ?? {}) as Record<string, unknown>;
     const retryCount = headerInt(headers, HEADERS.retryCount);
+    const userId = delivery.message.properties.userId as unknown;
+    const producer = effectiveProducer(
+      producers,
+      self,
+      typeof userId === "string" ? userId : undefined,
+      headerString(headers, PRODUCER_HEADER),
+    );
     let outcome: ConsumerOutcome;
     let envelope: CanonicalEnvelope;
     try {
       envelope = parseEnvelope(delivery.message.content);
     } catch (error: unknown) {
-      outcome = await settleFailure(delivery, retryCount, error);
+      outcome = await settleFailure(delivery, retryCount, error, producer);
+      processedCounter().add(1, { queue, outcome });
+      return;
+    }
+    if (!producerAllowed(producers, producer, envelope.eventType)) {
+      // Not attributable to a principal the contract allows for this event type: never reaches the handler.
+      log.warn(
+        { eventId: envelope.eventId, eventType: envelope.eventType, producer: producer === "" ? "(none)" : producer },
+        "producer not allowed for event type",
+      );
+      outcome = await settleFailure(
+        delivery,
+        retryCount,
+        new PoisonMessageError(
+          "PRODUCER_NOT_ALLOWED",
+          `producer ${producer === "" ? "(none)" : producer} may not publish ${envelope.eventType}`,
+        ),
+        producer,
+      );
       processedCounter().add(1, { queue, outcome });
       return;
     }
@@ -454,7 +517,7 @@ export function consumeEnvelopes(options: ConsumeOptions): Subscription {
             delivery.ack();
             return result === "duplicate" ? "duplicate" : "success";
           } catch (error: unknown) {
-            return settleFailure(delivery, retryCount, error);
+            return settleFailure(delivery, retryCount, error, producer);
           }
         },
       ),

@@ -8,7 +8,13 @@ import { Writable } from "node:stream";
 import amqp from "amqplib";
 import { MongoClient, type Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { consumeEnvelopes, createAmqpClient, parseEnvelope, type AegisAmqpClient } from "@aegispulse/ts-platform/amqp";
+import {
+  consumeEnvelopes,
+  contractProducerPolicy,
+  createAmqpClient,
+  parseEnvelope,
+  type AegisAmqpClient,
+} from "@aegispulse/ts-platform/amqp";
 import { PLATFORM_TENANT_ID, type UserPrincipal } from "@aegispulse/ts-platform/auth";
 import { PermanentError } from "@aegispulse/ts-platform/errors";
 import { createLogger } from "@aegispulse/ts-platform/logging";
@@ -71,7 +77,13 @@ async function waitFor<T>(fn: () => Promise<T | undefined | null>, timeoutMs = 1
 }
 
 async function publish(body: Buffer, routingKey = "file.uploaded"): Promise<void> {
-  adminCh.publish("aegispulse.ingress", routingKey, body, { contentType: "application/json", persistent: true });
+  // As the contract's producer of the routing key (ADR-0018: consumers verify AMQP user_id).
+  const userId = [...(contractProducerPolicy().allowed.get(routingKey) ?? [])][0];
+  adminCh.publish("aegispulse.ingress", routingKey, body, {
+    contentType: "application/json",
+    persistent: true,
+    ...(userId === undefined ? {} : { userId }),
+  });
   await adminCh.waitForConfirms();
 }
 
@@ -186,7 +198,11 @@ describe("dead-letter registry (FR-MSG-02) and admin actions (FR-MSG-03)", () =>
   it("a repeat failure of the same OPEN message updates the record instead of adding one", async () => {
     await service.recordDeadLetter({
       content: Buffer.from(JSON.stringify(envelope)),
-      headers: { "x-aegis-original-queue": "files.validation.q", "x-aegis-error-code": "NOT_FOUND" },
+      headers: {
+        "x-aegis-original-queue": "files.validation.q",
+        "x-aegis-error-code": "NOT_FOUND",
+        "x-aegis-producer": "svc_files", // the kit stamps the verified producer on every DLQ copy (ADR-0018)
+      },
       messageId: envelope.eventId,
       routingKey: "files.validation.q",
     });
@@ -199,7 +215,11 @@ describe("dead-letter registry (FR-MSG-02) and admin actions (FR-MSG-03)", () =>
     const twin = sampleEnvelope({ tenantId: tenant });
     const delivery = {
       content: Buffer.from(JSON.stringify(twin)),
-      headers: { "x-aegis-original-queue": "files.validation.q", "x-aegis-error-code": "NOT_FOUND" },
+      headers: {
+        "x-aegis-original-queue": "files.validation.q",
+        "x-aegis-error-code": "NOT_FOUND",
+        "x-aegis-producer": "svc_files", // the kit stamps the verified producer on every DLQ copy (ADR-0018)
+      },
       messageId: twin.eventId,
       routingKey: "files.validation.q",
     };

@@ -18,16 +18,19 @@ public final class EnvelopeListeners {
   private final ConnectionFactory connectionFactory;
   private final EnvelopeCodec codec;
   private final AmqpEnvelopePublisher publisher;
+  private final ProducerPolicy producers;
   private final @Nullable MeterRegistry meters;
 
   public EnvelopeListeners(
       ConnectionFactory connectionFactory,
       EnvelopeCodec codec,
       AmqpEnvelopePublisher publisher,
+      ProducerPolicy producers,
       @Nullable MeterRegistry meters) {
     this.connectionFactory = connectionFactory;
     this.codec = codec;
     this.publisher = publisher;
+    this.producers = producers;
     this.meters = meters;
   }
 
@@ -42,7 +45,8 @@ public final class EnvelopeListeners {
     container.setAutoDeclare(false);
     container.setDefaultRequeueRejected(true);
     container.setShutdownTimeout(20_000);
-    container.setMessageListener(new EnvelopeListener(policy, handler, codec, publisher, meters));
+    container.setMessageListener(
+        new EnvelopeListener(policy, handler, codec, publisher, producers, meters));
     return container;
   }
 }

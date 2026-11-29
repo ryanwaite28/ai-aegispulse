@@ -352,7 +352,15 @@ export class DeadLetterService {
         return doc;
       } catch (error: unknown) {
         if (session.inTransaction()) await session.abortTransaction().catch(() => undefined);
-        if (!effected && attempt < MAX_TXN_ATTEMPTS && hasLabel(error, "TransientTransactionError")) continue;
+        if (!effected && hasLabel(error, "TransientTransactionError")) {
+          // A concurrent resolution holds the record (WriteConflict) until its confirmed publish and commit: back
+          // off so the rerun sees it resolved (→ DEAD_LETTER_ALREADY_RESOLVED); if it is still held, a clean 409.
+          if (attempt < MAX_TXN_ATTEMPTS) {
+            await new Promise((r) => setTimeout(r, 25 * 2 ** (attempt - 1)));
+            continue;
+          }
+          throw new DomainError("CONFLICT", "the dead letter is being resolved concurrently; retry", { cause: error });
+        }
         throw error;
       } finally {
         await session.endSession();
@@ -361,7 +369,7 @@ export class DeadLetterService {
   }
 }
 
-const MAX_TXN_ATTEMPTS = 3;
+const MAX_TXN_ATTEMPTS = 5; // backoff 25 → 200 ms before giving up with CONFLICT
 
 function hasLabel(error: unknown, label: string): boolean {
   const e = error as { hasErrorLabel?: (l: string) => boolean };

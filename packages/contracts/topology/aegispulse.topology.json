@@ -25,9 +25,9 @@
     },
     {
       "name": "aegispulse.retry",
-      "type": "direct",
+      "type": "topic",
       "durable": true,
-      "description": "Retry tier queues {queue}.retry.{tier} and delay queues; routing key = target queue name."
+      "description": "Retry tier queues {queue}.retry.{tier} and delay queues; routing key = target queue name (exact-word bindings). Topic so per-user topic permissions confine each runtime to its own queues (ADR-0018)."
     },
     {
       "name": "aegispulse.dlx",
@@ -1151,6 +1151,160 @@
         }
       ],
       "fr": ["FR-SSE-01"]
+    }
+  ],
+  "principals": [
+    {
+      "name": "svc_ingestion",
+      "service": "ingestion",
+      "queuePrefix": null,
+      "publishes": [
+        {
+          "exchange": "aegispulse.ingress",
+          "routingKeys": [
+            "external.acquisition.announced",
+            "external.compliance.disclosed",
+            "external.ipo.filed",
+            "external.market.alert",
+            "external.regulatory.published",
+            "notification.requested",
+            "txn.submitted"
+          ]
+        },
+        {
+          "exchange": "aegispulse.intelligence",
+          "routingKeys": ["notification.requested", "ops.audit.source_trust_changed"]
+        }
+      ]
+    },
+    {
+      "name": "svc_files",
+      "service": "files",
+      "queuePrefix": "files",
+      "publishes": [
+        {
+          "exchange": "aegispulse.enrichment",
+          "routingKeys": [
+            "doc.extraction.completed",
+            "doc.extraction.review_required",
+            "doc.file.ready",
+            "file.status.changed",
+            "notification.requested"
+          ]
+        },
+        {
+          "exchange": "aegispulse.ingress",
+          "routingKeys": ["file.uploaded", "notification.requested"]
+        },
+        {
+          "exchange": "aegispulse.intelligence",
+          "routingKeys": ["notification.requested", "ops.audit.file_deleted", "ops.audit.quarantine_download"]
+        }
+      ]
+    },
+    {
+      "name": "svc_events",
+      "service": "events",
+      "queuePrefix": "events",
+      "publishes": [
+        {
+          "exchange": "aegispulse.enrichment",
+          "routingKeys": [
+            "classification.finalized",
+            "classification.overridden",
+            "classification.scan.requested",
+            "notification.requested"
+          ]
+        },
+        {
+          "exchange": "aegispulse.intelligence",
+          "routingKeys": [
+            "notification.requested",
+            "ops.audit.dead_letter_resolved",
+            "ops.dead_letter.recorded",
+            "ops.replay.completed",
+            "ops.replay.started"
+          ]
+        }
+      ],
+      "replays": true
+    },
+    {
+      "name": "svc_orchestrator",
+      "service": "orchestrator",
+      "queuePrefix": "orchestrator",
+      "publishes": []
+    },
+    {
+      "name": "svc_cases",
+      "service": "cases",
+      "queuePrefix": "cases",
+      "publishes": [
+        {
+          "exchange": "aegispulse.domain",
+          "routingKeys": [
+            "case.disposition.recorded",
+            "case.escalated",
+            "case.evidence.attached",
+            "case.opened",
+            "case.resolved",
+            "case.transitioned",
+            "correlation.requested",
+            "notification.requested",
+            "risk.evaluation.recorded"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "svc_registry",
+      "service": "registry",
+      "queuePrefix": null,
+      "publishes": [
+        {
+          "exchange": "aegispulse.domain",
+          "routingKeys": [
+            "registry.auth.refresh_reuse_detected",
+            "registry.entity.changed",
+            "registry.service_account.changed",
+            "registry.tenant.created",
+            "registry.tenant.deactivated",
+            "registry.tenant.restored",
+            "registry.tenant.settings_changed",
+            "registry.tenant.suspended",
+            "registry.user.changed",
+            "registry.watchlist.changed"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "svc_doc_extraction",
+      "service": "doc-extraction",
+      "queuePrefix": "doc",
+      "publishes": []
+    },
+    {
+      "name": "svc_data_intel",
+      "service": "data-intel",
+      "queuePrefix": "intel",
+      "publishes": [
+        {
+          "exchange": "aegispulse.intelligence",
+          "routingKeys": [
+            "intel.drift.detected",
+            "intel.eval.completed",
+            "intel.rollup.completed",
+            "notification.requested"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "svc_gateway",
+      "service": "gateway",
+      "queuePrefix": null,
+      "publishes": []
     }
   ]
 }

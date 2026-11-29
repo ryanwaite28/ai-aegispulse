@@ -6,9 +6,9 @@
    then count: FR-TXN-04) and so scores 80 and is ESCALATED; at least one more reaches a HIGH case (policy-v1, §1.4.5).
 3. Snapshot what the platform stored (risk evaluations, cases, transitions, policy evaluations, audit entries,
    archived events) and verify every audit chain (scheduler job cases-audit-verify).
-4. Replay every captured message 3x to its original exchange and routing key (duplicates as broker redelivery or
-   replay would produce them), wait for the queues to drain, snapshot again: the counts must be identical
-   (NFR-02) and the chains still valid.
+4. Replay every captured message 3x to its original exchange and routing key, keeping its AMQP user_id (as broker
+   redelivery would: the local admin has the impersonator tag, ADR-0018), wait for the queues to drain, snapshot
+   again: the counts must be identical (NFR-02) and the chains still valid.
 5. Show the saga's distributed trace from OpenObserve: Node (orchestrator) → Python (risk-scoring) → Java (cases).
 
 Credentials (platform admin, RabbitMQ and OpenObserve admin) come from the resolved compose config in memory and are
@@ -246,7 +246,16 @@ def main() -> int:
                         "properties": {
                             k: v
                             for k, v in props.items()
-                            if k in ("content_type", "headers", "message_id", "correlation_id", "type", "delivery_mode")
+                            if k
+                            in (
+                                "content_type",
+                                "headers",
+                                "message_id",
+                                "correlation_id",
+                                "type",
+                                "delivery_mode",
+                                "user_id",
+                            )
                         },
                         "routing_key": m["routing_key"],
                         "payload": m["payload"],

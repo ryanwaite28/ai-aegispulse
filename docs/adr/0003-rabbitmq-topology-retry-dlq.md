@@ -1,6 +1,6 @@
 # ADR-0003 — RabbitMQ topology, retry tiers, and dead-letter registry
 
-- **Status:** Accepted
+- **Status:** Accepted · amended by [ADR-0018](0018-broker-authenticated-producers.md) (`aegispulse.retry` is a topic exchange so per-user topic permissions apply; routing by exact queue name is unchanged)
 - **Date:** 2026-11-22
 - **PROJECT.md sections affected:** §5.5, §6.5, §6.7
 - **Related:** FR-MSG-01..04, NFR-02, NFR-10

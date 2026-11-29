@@ -42,6 +42,7 @@ from aegis_platform.errors import (
 )
 from aegis_platform.logging import get_logger, log_context
 from aegis_platform.outbox import OutboxMessage
+from aegis_platform.producers import PRODUCER_HEADER, connection_user, contract_producer_policy
 from aegis_platform.telemetry import extract_trace_context, inject_trace_headers, meter, tracer
 
 log = get_logger(__name__)
@@ -125,6 +126,8 @@ class AmqpClient:
         drain_timeout_s: float = 20.0,
     ) -> None:
         self._url = url
+        self._self = connection_user(url)  # stamped as AMQP user_id on everything this client publishes (ADR-0018)
+        self._producers = contract_producer_policy()
         self._service = service
         self._consumes = tuple(consumes)
         exchanges = set(publishes_to)
@@ -195,6 +198,7 @@ class AmqpClient:
                 correlation_id=e.correlationId,
                 type=e.eventType,
                 timestamp=time.time(),
+                user_id=self._self or None,
             ),
             message.exchange,
             message.routing_key,
@@ -215,6 +219,7 @@ class AmqpClient:
                 correlation_id=original.correlation_id,
                 type=original.type,
                 timestamp=original.timestamp,
+                user_id=self._self or None,  # republished as this runtime; x-aegis-producer names the origin
             ),
             exchange,
             routing_key,
@@ -248,10 +253,22 @@ class AmqpClient:
         headers = dict(message.headers)
         retry_count = header_int(headers, RETRY_COUNT)
         queue = queue_policy.queue
+        producer = self._producers.effective_producer(self._self, message.user_id, headers.get(PRODUCER_HEADER))
         try:
             envelope = decode_envelope(message.body)
         except PoisonMessageError as e:
-            self._count(queue, await self._settle_failure(queue_policy, message, retry_count, e))
+            self._count(queue, await self._settle_failure(queue_policy, message, retry_count, e, producer))
+            return
+        if not self._producers.is_allowed(producer, envelope.eventType):
+            who = producer or "(none)"
+            log.warning(
+                "producer not allowed for event type",
+                eventId=event_id(envelope),
+                eventType=envelope.eventType,
+                producer=who,
+            )
+            error = PoisonMessageError("PRODUCER_NOT_ALLOWED", f"producer {who} may not publish {envelope.eventType}")
+            self._count(queue, await self._settle_failure(queue_policy, message, retry_count, error, producer))
             return
         replay_job = headers.get(REPLAY_JOB)
         context = DeliveryContext(
@@ -288,12 +305,18 @@ class AmqpClient:
                 await message.ack()
                 outcome = "duplicate" if result is Outcome.DUPLICATE else "success"
             except Exception as e:  # noqa: BLE001 — every failure is classified and routed (NFR-07 no silent failures)
-                outcome = await self._settle_failure(queue_policy, message, retry_count, e)
+                outcome = await self._settle_failure(queue_policy, message, retry_count, e, producer)
         self._count(queue, outcome)
 
     async def _settle_failure(
-        self, queue_policy: QueuePolicy, message: AbstractIncomingMessage, retry_count: int, error: BaseException
+        self,
+        queue_policy: QueuePolicy,
+        message: AbstractIncomingMessage,
+        retry_count: int,
+        error: BaseException,
+        producer: str,
     ) -> str:
+        """Republishes overwrite x-aegis-producer with the producer verified here (a forged header never survives)."""
         failure = classify_failure(error)
         route = failure_route(queue_policy, retry_count, failure)
         fields = {
@@ -304,7 +327,12 @@ class AmqpClient:
         }
         try:
             if route.action is RouteAction.RETRY and route.routing_key is not None:
-                await self._republish(message, RETRY_EXCHANGE.value, route.routing_key, {RETRY_COUNT: retry_count + 1})
+                await self._republish(
+                    message,
+                    RETRY_EXCHANGE.value,
+                    route.routing_key,
+                    {RETRY_COUNT: retry_count + 1, PRODUCER_HEADER: producer},
+                )
                 await message.ack()
                 log.warning("handler failed; scheduled retry", tier=route.routing_key, **fields)
                 return "retry"
@@ -318,6 +346,7 @@ class AmqpClient:
                         ORIGINAL_QUEUE: queue_policy.queue.value,
                         ERROR_MESSAGE: dead_letter_message(error),
                         ERROR_STACK_HASH: stack_hash(error),
+                        PRODUCER_HEADER: producer,
                     },
                 )
                 await message.ack()

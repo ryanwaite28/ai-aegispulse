@@ -28,6 +28,7 @@ public final class EnvelopeListener implements ChannelAwareMessageListener {
   private final EnvelopeHandler handler;
   private final EnvelopeCodec codec;
   private final AmqpEnvelopePublisher publisher;
+  private final ProducerPolicy producers;
   private final @Nullable MeterRegistry meters;
 
   public EnvelopeListener(
@@ -35,11 +36,13 @@ public final class EnvelopeListener implements ChannelAwareMessageListener {
       EnvelopeHandler handler,
       EnvelopeCodec codec,
       AmqpEnvelopePublisher publisher,
+      ProducerPolicy producers,
       @Nullable MeterRegistry meters) {
     this.policy = policy;
     this.handler = handler;
     this.codec = codec;
     this.publisher = publisher;
+    this.producers = producers;
     this.meters = meters;
   }
 
@@ -72,11 +75,38 @@ public final class EnvelopeListener implements ChannelAwareMessageListener {
     long tag = message.getMessageProperties().getDeliveryTag();
     Map<String, @Nullable Object> headers = message.getMessageProperties().getHeaders();
     int retryCount = headerInt(headers, Headers.RETRY_COUNT);
+    // Spring AMQP maps an inbound AMQP user_id to receivedUserId (userId is the outbound property).
+    String sender = message.getMessageProperties().getReceivedUserId();
+    String producer =
+        producers.effectiveProducer(
+            publisher.self(),
+            sender != null ? sender : message.getMessageProperties().getUserId(),
+            headers.get(ProducerPolicy.PRODUCER_HEADER));
     CanonicalEnvelope envelope;
     try {
       envelope = codec.decode(message.getBody());
     } catch (ConsumerFailure.PoisonMessageException e) {
-      count(settleFailure(message, channel, tag, retryCount, e));
+      count(settleFailure(message, channel, tag, retryCount, e, producer));
+      return;
+    }
+    if (!producers.allowed(producer, envelope.eventType())) {
+      // Not attributable to a principal the contract allows for this event type (ADR-0018).
+      String who = producer.isEmpty() ? "(none)" : producer;
+      log.atWarn()
+          .addKeyValue("eventId", envelope.eventId())
+          .addKeyValue("eventType", envelope.eventType())
+          .addKeyValue("producer", who)
+          .log("producer not allowed for event type");
+      count(
+          settleFailure(
+              message,
+              channel,
+              tag,
+              retryCount,
+              new ConsumerFailure.PoisonMessageException(
+                  "PRODUCER_NOT_ALLOWED",
+                  "producer " + who + " may not publish " + envelope.eventType()),
+              producer));
       return;
     }
     Object replayJob = headers.get(Headers.REPLAY_JOB);
@@ -95,14 +125,18 @@ public final class EnvelopeListener implements ChannelAwareMessageListener {
         channel.basicAck(tag, false);
         outcome = result == EnvelopeHandler.Outcome.DUPLICATE ? "duplicate" : "success";
       } catch (Exception e) {
-        outcome = settleFailure(message, channel, tag, retryCount, e);
+        outcome = settleFailure(message, channel, tag, retryCount, e, producer);
       }
       count(outcome);
     }
   }
 
+  /**
+   * Republishes carry this runtime's user_id and overwrite x-aegis-producer with the producer
+   * verified here, so a forged header never survives into a retry or a dead letter (ADR-0018).
+   */
   private String settleFailure(
-      Message message, Channel channel, long tag, int retryCount, Exception error)
+      Message message, Channel channel, long tag, int retryCount, Exception error, String producer)
       throws java.io.IOException {
     ConsumerFailure.Classified failure = ConsumerFailure.classify(error);
     FailureRoute route = FailureRoute.decide(policy, retryCount, failure);
@@ -114,7 +148,8 @@ public final class EnvelopeListener implements ChannelAwareMessageListener {
               message,
               Topology.RETRY_EXCHANGE.wireName(),
               java.util.Objects.requireNonNull(route.routingKey()),
-              Map.of(Headers.RETRY_COUNT, retryCount + 1));
+              Map.of(
+                  Headers.RETRY_COUNT, retryCount + 1, ProducerPolicy.PRODUCER_HEADER, producer));
           channel.basicAck(tag, false);
           log.atWarn()
               .addKeyValue("code", failure.code())
@@ -137,7 +172,9 @@ public final class EnvelopeListener implements ChannelAwareMessageListener {
                   Headers.ERROR_MESSAGE,
                   ConsumerFailure.deadLetterMessage(error),
                   Headers.ERROR_STACK_HASH,
-                  ConsumerFailure.stackHash(error)));
+                  ConsumerFailure.stackHash(error),
+                  ProducerPolicy.PRODUCER_HEADER,
+                  producer));
           channel.basicAck(tag, false);
           log.atError()
               .addKeyValue("code", failure.code())

@@ -705,7 +705,20 @@ class CasesIT {
     return JSON.writeValueAsString(e);
   }
 
+  static final io.aegispulse.platform.amqp.ProducerPolicy PRODUCERS =
+      io.aegispulse.platform.amqp.ProducerPolicy.fromContract(JSON);
+
+  /** As the contract's producer of the routing key (the admin impersonates it, ADR-0018). */
   static void publish(String exchange, String routingKey, String body) throws Exception {
+    publish(
+        exchange,
+        routingKey,
+        body,
+        PRODUCERS.producersOf(routingKey).stream().findFirst().orElse(null));
+  }
+
+  static void publish(String exchange, String routingKey, String body, @Nullable String userId)
+      throws Exception {
     try (com.rabbitmq.client.Connection c = Infra.adminConnection();
         com.rabbitmq.client.Channel ch = c.createChannel()) {
       ch.confirmSelect();
@@ -715,6 +728,7 @@ class CasesIT {
           new com.rabbitmq.client.AMQP.BasicProperties.Builder()
               .contentType("application/json")
               .deliveryMode(2)
+              .userId(userId)
               .build(),
           body.getBytes(StandardCharsets.UTF_8));
       ch.waitForConfirmsOrDie(5_000);
@@ -802,6 +816,47 @@ class CasesIT {
                 platform,
                 platformEvent)
             == 1);
+  }
+
+  @Test
+  void anAuditEventFromTheWrongProducerIsRefusedAndNeverChained_FR_AUD_02_ADR_0018()
+      throws Exception {
+    UUID tenant = UUID.randomUUID();
+    String forged =
+        envelope(
+            UUID.randomUUID(),
+            "registry.user.changed",
+            tenant,
+            Map.of("userId", UUID.randomUUID().toString(), "changedFields", List.of("roles")));
+    // Another runtime's credentials (files) claiming a registry event: the broker verifies user_id,
+    // and the contract allows registry.* only from svc_registry.
+    publish("aegispulse.domain", "registry.user.changed", forged, "svc_files");
+    String real =
+        envelope(
+            UUID.randomUUID(),
+            "registry.user.changed",
+            tenant,
+            Map.of("userId", UUID.randomUUID().toString(), "changedFields", List.of("status")));
+    publish("aegispulse.domain", "registry.user.changed", real); // as svc_registry
+    await(() ->
+        count(tenant, "SELECT count(*) FROM cases.audit_log WHERE tenant_id = ?", tenant) == 1);
+    Thread.sleep(500);
+    assertThat(count(tenant, "SELECT count(*) FROM cases.audit_log WHERE tenant_id = ?", tenant))
+        .isEqualTo(1); // only the real one
+    try (com.rabbitmq.client.Connection c = Infra.adminConnection();
+        com.rabbitmq.client.Channel ch = c.createChannel()) {
+      com.rabbitmq.client.GetResponse dead = null;
+      for (int i = 0; i < 50 && dead == null; i++) {
+        dead = ch.basicGet("cases.audit-ingest.q.dlq", true);
+        if (dead == null) {
+          Thread.sleep(100);
+        }
+      }
+      assertThat(dead).isNotNull();
+      assertThat(dead.getProps().getHeaders().get("x-aegis-error-code").toString())
+          .isEqualTo("PRODUCER_NOT_ALLOWED");
+    }
+    assertChainValid(tenant);
   }
 
   @Test

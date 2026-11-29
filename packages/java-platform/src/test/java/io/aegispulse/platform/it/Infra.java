@@ -39,7 +39,14 @@ final class Infra {
   static final Network NETWORK = Network.newNetwork();
   static final PostgreSQLContainer POSTGRES;
   static final RabbitMQContainer RABBIT;
-  static final String RUNTIME_USER = "svc_cases";
+
+  /**
+   * The kit tests run one runtime whose outbox relays registry.* events and whose consumer reads
+   * them back from cases.audit-ingest.q, so its broker identity is their contract producer (the
+   * producer check, ADR-0018, attributes the relay's own publishes to this user).
+   */
+  static final String RUNTIME_USER = "svc_registry";
+
   static final String RUNTIME_PASSWORD = secret();
 
   private Infra() {}
@@ -75,6 +82,8 @@ final class Infra {
     try {
       declareTopology();
       rabbitctl("add_user", RUNTIME_USER, RUNTIME_PASSWORD);
+      // Testcontainers only: the admin may publish as the real producer (AMQP user_id, ADR-0018).
+      rabbitctl("set_user_tags", RABBIT.getAdminUsername(), "administrator", "impersonator");
       rabbitctl(
           "set_permissions",
           "-p",

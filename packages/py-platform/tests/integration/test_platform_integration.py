@@ -274,11 +274,21 @@ class Recorder:
         return Outcome.DUPLICATE if self.mode == "duplicate" else None
 
 
-async def publish(admin: aio_pika.abc.AbstractChannel, body: bytes, headers: dict[str, Any] | None = None) -> None:
+async def publish(
+    admin: aio_pika.abc.AbstractChannel,
+    body: bytes,
+    headers: dict[str, Any] | None = None,
+    user_id: str | None = "svc_events",
+) -> None:
+    """As the contract's producer of classification.finalized (svc_events) unless told otherwise (ADR-0018)."""
     exchange = await admin.get_exchange("aegispulse.enrichment")
     await exchange.publish(
         aio_pika.Message(
-            body, headers=headers or {}, content_type="application/json", delivery_mode=aio_pika.DeliveryMode.PERSISTENT
+            body,
+            headers=headers or {},
+            content_type="application/json",
+            delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+            user_id=user_id,
         ),
         "classification.finalized",
     )
@@ -408,3 +418,20 @@ async def test_close_drains_the_in_flight_handler_and_acks(broker: Broker, admin
     assert e.eventId.root in recorder.finished
     await asyncio.sleep(1)
     assert await drain(admin, "intel.facts.q") == []
+
+
+async def test_refuses_a_producer_the_contract_does_not_allow_adr_0018(
+    consumer: tuple[AmqpClient, Recorder], admin: aio_pika.abc.AbstractChannel
+) -> None:
+    _, recorder = consumer
+    recorder.mode = "ok"
+    before = len(recorder.finished)
+    e = envelope()
+    # svc_files may not publish classification.*; a forged origin header from a non-carrier is ignored.
+    await publish(admin, encode_envelope(e), {"x-aegis-producer": "svc_events"}, user_id="svc_files")
+    await publish(admin, encode_envelope(envelope()), user_id=None)  # no broker identity
+    dead = [await wait_for_message(admin, "intel.facts.q.dlq"), await wait_for_message(admin, "intel.facts.q.dlq")]
+    assert [d.headers["x-aegis-error-code"] for d in dead] == ["PRODUCER_NOT_ALLOWED", "PRODUCER_NOT_ALLOWED"]
+    assert sorted(str(d.headers["x-aegis-producer"]) for d in dead) == ["", "svc_files"]
+    assert all(d.user_id == "svc_data_intel" for d in dead)  # republished as the consumer
+    assert len(recorder.finished) == before

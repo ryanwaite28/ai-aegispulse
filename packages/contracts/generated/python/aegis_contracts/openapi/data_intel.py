@@ -202,6 +202,11 @@ class Ack(BaseModel):
 
 class JobRunSummary(BaseModel):
     processedCount: int = Field(..., description='Items processed by the run.', ge=0)
+    failedCount: int | None = Field(
+        None,
+        description='Items that failed while the run continued with the rest (per-item fault isolation). Absent or 0 means none; the scheduler exits non-zero when it is above 0.',
+        ge=0,
+    )
     startedAt: IsoDateTime | None = None
     finishedAt: IsoDateTime | None = None
 

@@ -77,6 +77,8 @@ final class Infra {
     try {
       declareTopology();
       rabbitctl("add_user", RUNTIME_USER, RUNTIME_PASSWORD);
+      // Testcontainers only: the admin may publish as the real producer (AMQP user_id, ADR-0018).
+      rabbitctl("set_user_tags", RABBIT.getAdminUsername(), "administrator", "impersonator");
       rabbitctl(
           "set_permissions",
           "-p",

@@ -1,30 +1,38 @@
 #!/bin/sh
-# Creates vhost, topology user, and per-runtime users via the management API (PROJECT.md §5.7.3).
-# Runtime users cannot declare topology (configure '^$'), except the gateway's per-pod SSE queues.
+# Creates the vhost, the topology user and the per-runtime users via the management API (PROJECT.md §5.7.3).
+# Grants come from the contract (ADR-0018): packages/contracts/generated/broker/{vhost,topic}-permissions.txt, generated
+# by `make contracts` from topology `principals` — each runtime may write only its own exchanges, only its own routing
+# keys on them, and retry/dead-letter only into its own queues. Runtime users cannot declare topology (configure '^$'),
+# except the gateway's per-pod SSE queues.
 set -eu
 API="http://rabbitmq:15672/api"
 AUTH="aegis_admin:${RABBITMQ_ADMIN_PASSWORD}"
 VHOST="aegispulse-local"
+GRANTS="/grants"
 put() { curl -sf -u "$AUTH" -H 'content-type: application/json' -X PUT "$API/$1" -d "$2" >/dev/null; }
+json_regex() { printf '%s' "$1" | sed 's/\\/\\\\/g'; } # a regex as a JSON string body
 
 put "vhosts/$VHOST" '{}'
 put "users/aegis_topology" "{\"password\":\"${RABBITMQ_TOPOLOGY_PASSWORD}\",\"tags\":\"\"}"
 put "permissions/$VHOST/aegis_topology" '{"configure":".*","write":".*","read":".*"}'
 put "permissions/$VHOST/aegis_admin" '{"configure":".*","write":".*","read":".*"}'
 
-EXCHANGES='^aegispulse\\.(ingress|enrichment|domain|intelligence|retry|dlx)$'
-for svc in ingestion files events orchestrator cases registry doc_extraction data_intel gateway; do
-  upper=$(echo "$svc" | tr '[:lower:]' '[:upper:]')
+# Local only: the admin may republish captured messages with their original user_id (make demo-mvp replays them as
+# broker redelivery would). No runtime or cluster user ever has the impersonator tag (ADR-0018).
+# PUT users replaces the whole user, so it re-sends the same password this script authenticates with.
+put "users/aegis_admin" "{\"password\":\"${RABBITMQ_ADMIN_PASSWORD}\",\"tags\":\"administrator,impersonator\"}"
+
+grep -v '^#' "$GRANTS/vhost-permissions.txt" | while read -r user configure write read; do
+  [ -n "$user" ] || continue
+  upper=$(echo "${user#svc_}" | tr '[:lower:]' '[:upper:]')
   pw=$(printenv "RABBITMQ_PASSWORD_${upper}")
-  owner=$(echo "$svc" | sed 's/_/-/g; s/doc-extraction/doc/; s/data-intel/intel/')
-  configure='^$'; write="$EXCHANGES"; read="^${owner}\\\\..*$"
-  if [ "$svc" = "gateway" ]; then
-    # SSE only (FR-SSE-01): declare + bind its per-pod queue (read on source exchanges), never publish.
-    configure='^gateway\\.sse\\..*$'; write='^gateway\\.sse\\..*$'
-    read='^(gateway\\.sse\\..*|aegispulse\\.(enrichment|domain))$'
-  fi
-  put "users/svc_${svc}" "{\"password\":\"${pw}\",\"tags\":\"\"}"
-  put "permissions/$VHOST/svc_${svc}" "{\"configure\":\"${configure}\",\"write\":\"${write}\",\"read\":\"${read}\"}"
-  echo "user svc_${svc}: configure=${configure} write=${write} read=${read}"
+  put "users/${user}" "{\"password\":\"${pw}\",\"tags\":\"\"}"
+  put "permissions/$VHOST/${user}" "{\"configure\":\"$(json_regex "$configure")\",\"write\":\"$(json_regex "$write")\",\"read\":\"$(json_regex "$read")\"}"
+  echo "user ${user}: configure=${configure} write=${write} read=${read}"
 done
-echo "rabbitmq init: done"
+
+grep -v '^#' "$GRANTS/topic-permissions.txt" | while read -r user exchange write read; do
+  [ -n "$user" ] || continue
+  put "topic-permissions/$VHOST/${user}" "{\"exchange\":\"${exchange}\",\"write\":\"$(json_regex "$write")\",\"read\":\"$(json_regex "$read")\"}"
+done
+echo "rabbitmq init: done ($(grep -vc '^#' "$GRANTS/topic-permissions.txt") topic permissions)"
