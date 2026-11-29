@@ -35,6 +35,19 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Kits (TS, Java, Python):** every publish stamps AMQP `user_id`, which the broker verifies. Every consumer verifies the effective producer for the `eventType` before the handler runs, and anything else is dead-lettered as `PRODUCER_NOT_ALLOWED`. Retry and DLQ copies always overwrite `x-aegis-producer`, so a forged header never survives into a replay.
   - **Tests:** a forged `registry.user.changed` published as `svc_files` is refused and never chained (`CasesIT`), and the broker refuses a forged `user_id` and a routing key outside the grant. The integration harnesses publish as an impersonating admin (Testcontainers only).
   - **Local compose:** `init.sh` applies the generated tables, and the local admin gets `impersonator` so `make demo-mvp` can replay with the original `user_id`.
+- Phase 8 security review, remaining Mediums:
+  - **Four-eyes race (M-2, FR-CASE-06):** `recordDisposition` locks the case row first. One analyst sending NEEDS_REVIEW and a final disposition at once can no longer resolve the case alone: exactly one of the two succeeds (an 8-round concurrent integration test, red before the fix).
+  - **Audit chain (M-3, FR-AUD-03):**
+    - verification compares the recomputed tail with the stored head hash, so a rewritten `last_hash` is a break;
+    - every Sunday (UTC) the nightly job re-verifies every chain from seq 1 (V9 `cases.audit_chains_all()`), so an edit to an already-verified row, or a raised `verified_seq`, is found within 7 days;
+    - open, for the owner: a holder of `svc_cases` DB credentials can still append well-formed entries (needs a key or anchor outside that role).
+  - **Audit payloads (M-4, NFR-08):** ingested events keep only allowlisted fields in `after_state` (ids, enums, counters, field lists). Free text is stored as `{field}Length` and other fields as `omittedFields` names. The reevaluation reason is stored as `reasonLength`.
+- ADR-0018 security re-review fixes:
+  - **Routing (L-2):** a delivery straight from an event exchange must have routing key = `eventType` in all three kits.
+  - **Contract (L-4):** a queue's prefix must belong to exactly one principal whose service is the queue's owner, and the generator escapes every regex metacharacter.
+  - **Compose (L-5):** broker ports bind to loopback.
+  - **ADR (L-1):** the replay wording is corrected.
+  - **Still open:** M-1 (replay proof for the replayer's header) expires at Phase 9 / MB-09; L-3 (gateway SSE topic read) ships with FR-SSE-01.
 - Phase 8 review fixes:
   - **Dispositions (M-1):** client idempotency keys are scoped to the analyst and the case, and reusing a key with a different body is 409 `IDEMPOTENCY_KEY_REUSED`. Before, a key was scoped only to the tenant, so analyst B could receive analyst A's disposition and rationale (FR-CASE-06, NFR-02).
   - **`recordRiskEvaluation` (L-2):** `tenantStatus` is required (contract) and only `ACTIVE` opens a case; a missing value no longer fails open.

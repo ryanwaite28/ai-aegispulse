@@ -42,7 +42,7 @@ from aegis_platform.errors import (
 )
 from aegis_platform.logging import get_logger, log_context
 from aegis_platform.outbox import OutboxMessage
-from aegis_platform.producers import PRODUCER_HEADER, connection_user, contract_producer_policy
+from aegis_platform.producers import PRODUCER_HEADER, connection_user, contract_producer_policy, routing_matches
 from aegis_platform.telemetry import extract_trace_context, inject_trace_headers, meter, tracer
 
 log = get_logger(__name__)
@@ -259,7 +259,8 @@ class AmqpClient:
         except PoisonMessageError as e:
             self._count(queue, await self._settle_failure(queue_policy, message, retry_count, e, producer))
             return
-        if not self._producers.is_allowed(producer, envelope.eventType):
+        routed = routing_matches(message.exchange, message.routing_key, envelope.eventType)
+        if not routed or not self._producers.is_allowed(producer, envelope.eventType):
             who = producer or "(none)"
             log.warning(
                 "producer not allowed for event type",
@@ -267,7 +268,12 @@ class AmqpClient:
                 eventType=envelope.eventType,
                 producer=who,
             )
-            error = PoisonMessageError("PRODUCER_NOT_ALLOWED", f"producer {who} may not publish {envelope.eventType}")
+            reason = (
+                f"producer {who} may not publish {envelope.eventType}"
+                if routed
+                else f"routing key {message.routing_key} does not match eventType {envelope.eventType}"
+            )
+            error = PoisonMessageError("PRODUCER_NOT_ALLOWED", reason)
             self._count(queue, await self._settle_failure(queue_policy, message, retry_count, error, producer))
             return
         replay_job = headers.get(REPLAY_JOB)

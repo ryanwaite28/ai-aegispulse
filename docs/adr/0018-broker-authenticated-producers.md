@@ -23,7 +23,7 @@ We will authenticate producers at the broker and verify them at every envelope c
    - on `aegispulse.retry` and `aegispulse.dlx`, only its own queue names (`^{prefix}\.`), and `.*` on retry for a replaying principal.
 3. **`aegispulse.retry` becomes a topic exchange**, so those topic permissions apply. Routing is unchanged: the bindings are exact queue names. The topology applier recreates a contract exchange whose type differs. Deleting an exchange removes only its bindings, the same run recreates them, and queues keep their messages.
 4. **Publishers stamp the AMQP `user_id` property** with their connection user. RabbitMQ rejects a `user_id` that does not match the authenticated user, so it is unforgeable without the `impersonator` tag, which no runtime has.
-5. **Consumers verify the effective producer** before the handler runs. The kits share one rule:
+5. **Consumers verify the effective producer** before the handler runs, and, for deliveries straight from an event exchange, that the routing key equals the `eventType` (§6.7). Retry and replay copies arrive through the default exchange. The kits share one rule:
    - If `user_id` is the consumer itself (a retry it republished) or a replaying principal, the effective producer is the `x-aegis-producer` header. The consumer sets that header from the verified producer whenever it republishes to retry or DLQ.
    - Otherwise the effective producer is `user_id`.
    - Principal names are compared by base name (`svc_cases-dev` → `svc_cases`), so service code stays environment-agnostic (MB-09 suffixes dev users).
@@ -41,10 +41,10 @@ We will authenticate producers at the broker and verify them at every envelope c
   - A leaked credential reaches only that principal's own families and its own queues.
   - Cross-service forgery of audit entries, cases or archive records is refused and visible in the DLQ (`PRODUCER_NOT_ALLOWED`).
 - Negative / accepted risks:
-  - Compromise of `svc_events` (the replayer) can still inject into any queue through retry. It is the single trusted carrier, and its replays are audited (`ops.audit.dead_letter_resolved`).
+  - Compromise of `svc_events` (the replayer) can still inject into any queue through retry, with any `x-aegis-producer`. It is the single trusted carrier. A broker-level publish skips the service, so no `ops.audit.dead_letter_resolved` is emitted. **Open until Phase 9 (expires when the cluster broker is set up, MB-09):** replays must carry proof of a real resolution (for example `x-aegis-replay-of: <deadLetterId>`, checked against the registry or recorded with the audit entry), and replayer-carried deliveries without one must alert. Tracked in the §11 Phase 8 review-fixes block (security re-review M-1).
   - A service can forge messages into its own queues through its retry or DLQ path. Its credentials already reach its own store, so this adds nothing.
   - A producer can still choose the `tenantId` of its own legitimate families (ingestion publishes for every tenant). Tenant ownership of the payload stays the producer's responsibility.
-  - Messages without `user_id` (in flight across the upgrade) are dead-lettered and can be replayed after.
+  - Messages without `user_id` (in flight across the upgrade), and dead letters recorded before this change, are refused again on replay. Their `x-aegis-producer` is empty or absent, so the replayer itself counts as the producer. This fails closed. Before an upgrade, drain the work queues; anything already in a DLQ is re-published by its producer, never through a bypass.
   - Integration tests publish as an admin with the `impersonator` tag (Testcontainers only). The local compose admin gets the tag so the replay demo can preserve `user_id`. No runtime or cluster user ever has it.
 - Follow-up work (with phase):
   - Phase 9 MB-09: apply the same users, vhost permissions and topic permissions on the cluster broker. The runbook names the topic permissions.

@@ -219,6 +219,12 @@ public class CaseWorkService {
             ? "idem:" + analyst + ":" + caseId + ":" + idempotencyKey
             : "derived:"
                 + sha256(caseId + "|" + analyst + "|" + disposition + "|" + rationale.strip());
+    // Lock first (security review M-2): the idempotency lookup, the four-eyes check and the status
+    // change below all see the case as the previous concurrent disposition left it.
+    CaseRecord c =
+        cases
+            .lockById(tenant, caseId)
+            .orElseThrow(() -> new DomainException.NotFound("CASE_NOT_FOUND", "case not found"));
     Optional<CaseWork.Disposition> existing = work.findDisposition(tenant, key);
     if (existing.isPresent()) {
       CaseWork.Disposition prior = existing.get();
@@ -227,9 +233,8 @@ public class CaseWorkService {
         throw new DomainException.Conflict(
             "IDEMPOTENCY_KEY_REUSED", "idempotency key was used with a different request body");
       }
-      return new DispositionResult(prior, load(tenant, caseId));
+      return new DispositionResult(prior, c);
     }
-    CaseRecord c = load(tenant, caseId);
     if (c.status() != CaseStatus.ESCALATED && c.status() != CaseStatus.CLEARED) {
       throw new DomainException.Conflict(
           "CASE_INVALID_TRANSITION",
@@ -310,7 +315,7 @@ public class CaseWorkService {
             actorOf(p, actor),
             "CASE_REEVALUATION_REQUESTED",
             null,
-            Map.of("reason", reason)));
+            Map.of("reasonLength", reason.length()))); // never the words (M-4, NFR-08)
     return policy.evaluate(tenant, caseId, actorOf(p, actor));
   }
 

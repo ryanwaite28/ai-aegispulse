@@ -89,7 +89,12 @@ public final class EnvelopeListener implements ChannelAwareMessageListener {
       count(settleFailure(message, channel, tag, retryCount, e, producer));
       return;
     }
-    if (!producers.allowed(producer, envelope.eventType())) {
+    boolean routed =
+        ProducerPolicy.routingMatches(
+            message.getMessageProperties().getReceivedExchange(),
+            message.getMessageProperties().getReceivedRoutingKey(),
+            envelope.eventType());
+    if (!routed || !producers.allowed(producer, envelope.eventType())) {
       // Not attributable to a principal the contract allows for this event type (ADR-0018).
       String who = producer.isEmpty() ? "(none)" : producer;
       log.atWarn()
@@ -105,7 +110,12 @@ public final class EnvelopeListener implements ChannelAwareMessageListener {
               retryCount,
               new ConsumerFailure.PoisonMessageException(
                   "PRODUCER_NOT_ALLOWED",
-                  "producer " + who + " may not publish " + envelope.eventType()),
+                  routed
+                      ? "producer " + who + " may not publish " + envelope.eventType()
+                      : "routing key "
+                          + message.getMessageProperties().getReceivedRoutingKey()
+                          + " does not match eventType "
+                          + envelope.eventType()),
               producer));
       return;
     }

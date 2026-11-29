@@ -94,6 +94,18 @@ public class CaseRepository {
   }
 
   /**
+   * Row lock for the rest of the transaction (four-eyes, FR-CASE-06): concurrent dispositions on
+   * one case are serialized, so each decides on the case as the previous one left it.
+   */
+  public Optional<CaseRecord> lockById(UUID tenantId, UUID id) {
+    return jdbc.sql(
+            "SELECT " + COLUMNS + " FROM cases.cases WHERE tenant_id = ? AND id = ? FOR UPDATE")
+        .params(tenantId, id)
+        .query(this::map)
+        .optional();
+  }
+
+  /**
    * Optimistic-locking status change (FR-CASE-03/07): applies only at {@code expectedVersion} and
    * bumps it; empty when another writer won.
    */

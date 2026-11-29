@@ -31,6 +31,6 @@ aegis:
     audience: ${JWT_AUDIENCE}
   readiness:
     schema: cases
-    min-flyway-version: "8"
+    min-flyway-version: "9"
   outbox:
     schema: cases

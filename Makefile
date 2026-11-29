@@ -108,6 +108,8 @@ migrate: ## Flyway (5 schemas) + migrate-mongo + RabbitMQ topology (local)
 	@scripts/dev/pg-bootstrap.sh
 	$(COMPOSE) --profile tools run --rm --build migrate
 	@scripts/dev/migrate-local.sh
+	@# Broker grants after the topology: topic permissions need the exchanges to exist (fresh broker / clean state).
+	$(COMPOSE) run --rm --no-deps rabbitmq-init
 	@WAIT_PROBE=readyz scripts/dev/compose-wait.sh
 seed: ## Seed demo tenants/entities/watchlists via the API (re-runnable; make up + registry-bootstrap first)
 	@scripts/dev/seed.sh

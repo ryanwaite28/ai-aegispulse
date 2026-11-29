@@ -78,6 +78,23 @@ export function effectiveProducer(
   return carrier && header !== undefined && header !== "" ? basePrincipal(header) : sender;
 }
 
+/** The four event exchanges: a delivery published there must carry its eventType as the routing key (§6.7). */
+export const EVENT_EXCHANGES: ReadonlySet<string> = new Set([
+  "aegispulse.ingress",
+  "aegispulse.enrichment",
+  "aegispulse.domain",
+  "aegispulse.intelligence",
+]);
+
+/**
+ * Routing key = eventType for deliveries straight from an event exchange (security review L-2): a principal cannot
+ * route one of its own events under another key it owns into a queue that never bound that type. Retry and replay
+ * copies arrive via the default exchange and keep the check on their producer.
+ */
+export function routingMatches(exchange: string, routingKey: string, eventType: string): boolean {
+  return !EVENT_EXCHANGES.has(exchange) || routingKey === eventType;
+}
+
 export function producerAllowed(policy: ProducerPolicy, producer: string, eventType: string): boolean {
   return producer !== "" && (policy.allowed.get(eventType)?.has(producer) ?? false);
 }

@@ -6,6 +6,7 @@ import {
   effectiveProducer,
   producerAllowed,
   producerPolicy,
+  routingMatches,
 } from "./producers.js";
 
 const policy = producerPolicy([
@@ -68,5 +69,11 @@ describe("producer authentication (ADR-0018)", () => {
     expect([...(real.allowed.get("txn.submitted") ?? [])]).toEqual(["svc_ingestion"]);
     expect([...(real.allowed.get("registry.user.changed") ?? [])]).toEqual(["svc_registry"]);
     expect([...real.replayers]).toEqual(["svc_events"]);
+  });
+
+  it("requires routing key = eventType straight from an event exchange; retry/replay copies come via the default exchange", () => {
+    expect(routingMatches("aegispulse.intelligence", "ops.audit.file_deleted", "ops.audit.file_deleted")).toBe(true);
+    expect(routingMatches("aegispulse.intelligence", "ops.audit.file_deleted", "doc.file.ready")).toBe(false);
+    expect(routingMatches("", "files.validation.q", "file.uploaded")).toBe(true); // TTL dead-letter back
   });
 });

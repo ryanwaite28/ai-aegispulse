@@ -117,6 +117,7 @@ class CasesIT {
   @Autowired CaseService cases;
   @Autowired AuditService audit;
   @Autowired AuditRepository auditRepo;
+  @Autowired io.aegispulse.cases.service.AuditLogService auditLog;
 
   record Reply(int status, JsonNode body) {
     JsonNode data() {
@@ -755,7 +756,13 @@ class CasesIT {
             userChanged,
             "registry.user.changed",
             tenant,
-            Map.of("userId", UUID.randomUUID().toString(), "changedFields", List.of("roles")));
+            Map.of(
+                "userId",
+                UUID.randomUUID().toString(),
+                "changedFields",
+                List.of("roles"),
+                "email",
+                "jane.doe@example.com")); // a PII field a producer might add later (M-4)
     publish("aegispulse.domain", "registry.user.changed", body);
     publish("aegispulse.domain", "registry.user.changed", body); // redelivery of the same event
     UUID actor = UUID.randomUUID();
@@ -780,6 +787,16 @@ class CasesIT {
                     .query()
                     .listOfRows());
     assertThat(rows).hasSize(2);
+    String stored =
+        inTenant(
+            tenant,
+            () ->
+                jdbc.sql(
+                        "SELECT after_state::text FROM cases.audit_log WHERE tenant_id = ? AND action = 'REGISTRY_USER_CHANGED'")
+                    .param(tenant)
+                    .query(String.class)
+                    .single());
+    assertThat(stored).doesNotContain("jane.doe").contains("\"omittedFields\": [\"email\"]");
     assertThat(rows.get(0))
         .containsEntry("action", "REGISTRY_USER_CHANGED")
         .containsEntry("actor_type", "SERVICE")
@@ -961,6 +978,75 @@ class CasesIT {
                 "SELECT verified_seq FROM cases.audit_chain_heads WHERE tenant_id = ?",
                 healthy))
         .isEqualTo(1);
+  }
+
+  void superuser(String sql) throws Exception {
+    try (Connection admin =
+        DriverManager.getConnection(
+            Infra.POSTGRES.getJdbcUrl(),
+            Infra.POSTGRES.getUsername(),
+            Infra.POSTGRES.getPassword())) {
+      admin.createStatement().execute(sql);
+    }
+  }
+
+  @Test
+  void fullReverificationFindsEditsToVerifiedRowsAndAForgedHeadHash_FR_AUD_03_M3()
+      throws Exception {
+    assertThat(
+            io.aegispulse.cases.service.AuditLogService.fullVerificationDue(
+                java.time.LocalDate.of(2026, 11, 29)))
+        .isTrue(); // a Sunday
+    assertThat(
+            io.aegispulse.cases.service.AuditLogService.fullVerificationDue(
+                java.time.LocalDate.of(2026, 11, 30)))
+        .isFalse();
+    UUID edited = UUID.randomUUID();
+    post(
+        "recordRiskEvaluation",
+        SAGA,
+        evaluation(edited, UUID.randomUUID(), UUID.randomUUID(), 5, null));
+    auditLog.verifyAll(false); // seq 1 becomes verified
+    assertThat(
+            count(
+                edited,
+                "SELECT verified_seq FROM cases.audit_chain_heads WHERE tenant_id = ?",
+                edited))
+        .isEqualTo(1);
+    // An insider edits the already-verified row (trigger disabled, as only the superuser can).
+    superuser("ALTER TABLE cases.audit_log DISABLE TRIGGER trg_audit_no_update");
+    superuser(
+        "UPDATE cases.audit_log SET after_state = jsonb_set(after_state, '{score}', '1') WHERE tenant_id = '"
+            + edited
+            + "' AND seq = 1");
+    superuser("ALTER TABLE cases.audit_log ENABLE TRIGGER trg_audit_no_update");
+    assertThat(auditLog.verifyAll(false).valid()).isTrue(); // the incremental run never looks back
+    var full = auditLog.verifyAll(true);
+    assertThat(full.valid()).isFalse(); // the weekly full run does
+    assertThat(
+            count(
+                edited,
+                "SELECT count(*) FROM cases.outbox_events WHERE tenant_id = ? AND envelope->'payload'->>'templateId' = 'N-06'",
+                edited))
+        .isGreaterThanOrEqualTo(1);
+
+    // A rewritten head hash (rows intact) is a break at the head.
+    UUID head = UUID.randomUUID();
+    post(
+        "recordRiskEvaluation",
+        SAGA,
+        evaluation(head, UUID.randomUUID(), UUID.randomUUID(), 5, null));
+    superuser(
+        "UPDATE cases.audit_chain_heads SET last_hash = repeat('0', 64) WHERE tenant_id = '"
+            + head
+            + "'");
+    Reply r =
+        post(
+            "verifyAuditChain",
+            Tokens.user(UUID.randomUUID(), head, "t", "COMPLIANCE_AUDITOR"),
+            Map.of());
+    assertThat(r.data().get("valid").asBoolean()).as(r.body().toString()).isFalse();
+    assertThat(r.data().get("firstBrokenSeq").asLong()).isEqualTo(1);
   }
 
   // ── FR-CASE-05..08: case work ────────────────────────────────────────────────────────────────
@@ -1236,6 +1322,52 @@ class CasesIT {
             count(
                 tenant, "SELECT count(*) FROM cases.case_dispositions WHERE tenant_id = ?", tenant))
         .isEqualTo(2);
+    assertChainValid(tenant);
+  }
+
+  @Test
+  void oneAnalystCannotBothFlagAndFinalizeConcurrently_FR_CASE_06_four_eyes() throws Exception {
+    // Security review M-2: NEEDS_REVIEW and a final disposition from the same analyst, at once.
+    // Whichever
+    // commits first, the other must be refused (four-eyes, or the case is no longer open for it).
+    UUID tenant = UUID.randomUUID();
+    String analyst = Tokens.user(UUID.randomUUID(), tenant, "t", "ANALYST");
+    String rationale = "Counterparty matches a sanctions alias; needs a second reviewer.";
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      for (int round = 0; round < 8; round++) {
+        UUID caseId = caseFor(tenant, 88);
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        List<Future<Reply>> fs = new ArrayList<>();
+        for (String d : List.of("NEEDS_REVIEW", "TRUE_POSITIVE")) {
+          fs.add(
+              pool.submit(() -> {
+                go.await();
+                return post(
+                    "recordDisposition",
+                    analyst,
+                    Map.of("caseId", caseId.toString(), "disposition", d, "rationale", rationale));
+              }));
+        }
+        go.countDown();
+        List<Integer> statuses = new ArrayList<>();
+        for (Future<Reply> f : fs) {
+          statuses.add(f.get().status());
+        }
+        assertThat(statuses).as("round %d", round).containsExactlyInAnyOrder(201, 409);
+        // Never RESOLVED by one analyst alone after flagging it for review.
+        long resolvedWithPendingReview =
+            count(
+                tenant,
+                "SELECT count(*) FROM cases.cases WHERE id = ? AND status = 'RESOLVED'"
+                    + " AND EXISTS (SELECT 1 FROM cases.case_dispositions WHERE case_id = ? AND disposition = 'NEEDS_REVIEW')",
+                caseId,
+                caseId);
+        assertThat(resolvedWithPendingReview).as("round %d", round).isZero();
+      }
+    } finally {
+      pool.shutdown();
+    }
     assertChainValid(tenant);
   }
 

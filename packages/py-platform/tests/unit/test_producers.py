@@ -5,6 +5,7 @@ from aegis_platform.producers import (
     connection_user,
     contract_producer_policy,
     policy_from_principals,
+    routing_matches,
 )
 
 POLICY = policy_from_principals(
@@ -51,3 +52,9 @@ def test_loads_the_real_contract() -> None:
     assert real.producers_of("txn.submitted") == frozenset({"svc_ingestion"})
     assert real.producers_of("registry.user.changed") == frozenset({"svc_registry"})
     assert real.replayers == frozenset({"svc_events"})
+
+
+def test_routing_key_must_equal_event_type_on_event_exchanges() -> None:
+    assert routing_matches("aegispulse.domain", "registry.user.changed", "registry.user.changed")
+    assert not routing_matches("aegispulse.intelligence", "ops.audit.file_deleted", "doc.file.ready")
+    assert routing_matches("", "intel.facts.q", "classification.finalized")  # TTL dead-letter back

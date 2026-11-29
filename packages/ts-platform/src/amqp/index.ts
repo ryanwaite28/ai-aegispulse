@@ -31,6 +31,7 @@ import {
   effectiveProducer,
   PRODUCER_HEADER,
   producerAllowed,
+  routingMatches,
 } from "./producers.js";
 
 export * from "./producers.js";
@@ -464,7 +465,12 @@ export function consumeEnvelopes(options: ConsumeOptions): Subscription {
       processedCounter().add(1, { queue, outcome });
       return;
     }
-    if (!producerAllowed(producers, producer, envelope.eventType)) {
+    const routed = routingMatches(
+      delivery.message.fields.exchange,
+      delivery.message.fields.routingKey,
+      envelope.eventType,
+    );
+    if (!routed || !producerAllowed(producers, producer, envelope.eventType)) {
       // Not attributable to a principal the contract allows for this event type: never reaches the handler.
       log.warn(
         { eventId: envelope.eventId, eventType: envelope.eventType, producer: producer === "" ? "(none)" : producer },
@@ -475,7 +481,9 @@ export function consumeEnvelopes(options: ConsumeOptions): Subscription {
         retryCount,
         new PoisonMessageError(
           "PRODUCER_NOT_ALLOWED",
-          `producer ${producer === "" ? "(none)" : producer} may not publish ${envelope.eventType}`,
+          routed
+            ? `producer ${producer === "" ? "(none)" : producer} may not publish ${envelope.eventType}`
+            : `routing key ${delivery.message.fields.routingKey} does not match eventType ${envelope.eventType}`,
         ),
         producer,
       );

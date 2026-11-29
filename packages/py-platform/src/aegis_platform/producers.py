@@ -41,6 +41,16 @@ class ProducerPolicy:
         return self.allowed.get(event_type, frozenset())
 
 
+EVENT_EXCHANGES = frozenset(
+    {"aegispulse.ingress", "aegispulse.enrichment", "aegispulse.domain", "aegispulse.intelligence"}
+)
+
+
+def routing_matches(exchange: str | None, routing_key: str | None, event_type: str) -> bool:
+    """Routing key = eventType for deliveries straight from an event exchange (§6.7, security review L-2)."""
+    return exchange not in EVENT_EXCHANGES or routing_key == event_type
+
+
 def base_principal(user: str) -> str:
     """``svc_cases-dev`` → ``svc_cases``; any other name is returned unchanged."""
     m = _BASE.match(user)

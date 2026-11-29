@@ -65,8 +65,11 @@ export function topologyViolations(t: Topology): string[] {
       else if (rq.arguments["x-dead-letter-routing-key"] !== q.name)
         errors.push(`${rq.name}: must dead-letter back to ${q.name}`);
     }
-    if (!t.principals.some((p) => p.queuePrefix !== null && q.name.startsWith(`${p.queuePrefix}.`)))
-      errors.push(`${q.name}: no principal owns this queue prefix`);
+    const owners = t.principals.filter((p) => p.queuePrefix !== null && q.name.startsWith(`${p.queuePrefix}.`));
+    if (owners.length === 0) errors.push(`${q.name}: no principal owns this queue prefix`);
+    else if (owners.length > 1) errors.push(`${q.name}: several principals' prefixes match`);
+    else if (owners[0]?.service !== q.owner)
+      errors.push(`${q.name}: owner ${q.owner} but prefix belongs to ${owners[0]?.service ?? "?"}`);
     if (q.deadLetterQueue != null) {
       if (!queues.has(q.deadLetterQueue)) errors.push(`${q.name}: missing DLQ ${q.deadLetterQueue}`);
       const bound = t.bindings.some(

@@ -1,8 +1,12 @@
 package io.aegispulse.cases.domain;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -31,7 +35,88 @@ public final class AuditSubjects {
           Map.entry("ops.audit.source_trust_changed", new String[] {"WEBHOOK_SOURCE", "sourceId"}),
           Map.entry("ops.replay.", new String[] {"REPLAY_JOB", "jobId"}));
 
+  /**
+   * Fields an ingested event may carry into the immutable audit log (security review M-4, NFR-08):
+   * identifiers, enums, counters and field-name lists of the audited families. Everything else is
+   * dropped (event schemas allow additional properties), so PII added to a payload later can never
+   * become unerasable here.
+   */
+  private static final Set<String> KEEP =
+      Set.of(
+          "eventId",
+          "actorId",
+          "deadLetterId",
+          "queue",
+          "action",
+          "originalEventId",
+          "fileId",
+          "sourceId",
+          "sourceKey",
+          "jobId",
+          "requestedBy",
+          "dryRun",
+          "generation",
+          "publishedCount",
+          "matchedCount",
+          "status",
+          "userId",
+          "familyId",
+          "entityId",
+          "changedFields",
+          "serviceAccountId",
+          "clientId",
+          "tenantId",
+          "slug",
+          "watchlistId");
+
+  /** Free text: only its length is kept ({@code reasonLength}), never the words. */
+  private static final Set<String> TEXT = Set.of("reason", "justification", "target");
+
+  /** Enum-valued keys kept inside before/after (classification lineage, source trust level). */
+  private static final Set<String> STATE_KEYS =
+      Set.of("sensitivity", "final_severity", "trustLevel", "source_trust_level", "status");
+
   private AuditSubjects() {}
+
+  /** The payload as stored in {@code after_state}: allowlisted, free text reduced to lengths. */
+  public static Map<String, @Nullable Object> afterState(Map<String, @Nullable Object> payload) {
+    Map<String, @Nullable Object> out = new LinkedHashMap<>();
+    Set<String> omitted = new TreeSet<>();
+    for (Map.Entry<String, @Nullable Object> e : payload.entrySet()) {
+      String k = e.getKey();
+      Object v = e.getValue();
+      if (KEEP.contains(k)) {
+        out.put(k, v);
+      } else if (TEXT.contains(k)) {
+        out.put(k + "Length", v == null ? 0 : v.toString().length());
+      } else if ("before".equals(k) || "after".equals(k)) {
+        out.put(k, state(v));
+      } else {
+        omitted.add(k);
+      }
+    }
+    if (!omitted.isEmpty()) {
+      out.put("omittedFields", List.copyOf(omitted)); // names only, for the reviewer
+    }
+    return out;
+  }
+
+  private static @Nullable Object state(@Nullable Object v) {
+    if (v instanceof Map<?, ?> m) {
+      Map<String, @Nullable Object> kept = new LinkedHashMap<>();
+      for (Map.Entry<?, ?> e : m.entrySet()) {
+        if (e.getKey() instanceof String key && STATE_KEYS.contains(key)) {
+          Object value = e.getValue();
+          kept.put(key, value instanceof Map<?, ?> || value instanceof List<?> ? null : value);
+        }
+      }
+      return kept;
+    }
+    if (v instanceof String s && s.length() <= 40) {
+      return s; // enum-valued (e.g. source trust level)
+    }
+    return null;
+  }
 
   public record Mapped(
       String action, String subjectType, String subjectId, String actorType, String actorId) {}

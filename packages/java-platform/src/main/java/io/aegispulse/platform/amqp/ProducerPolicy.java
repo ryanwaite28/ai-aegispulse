@@ -88,6 +88,22 @@ public final class ProducerPolicy {
     return Set.copyOf(allowed.getOrDefault(eventType, Set.of()));
   }
 
+  private static final Set<String> EVENT_EXCHANGES =
+      Set.of(
+          "aegispulse.ingress",
+          "aegispulse.enrichment",
+          "aegispulse.domain",
+          "aegispulse.intelligence");
+
+  /**
+   * Routing key = eventType for deliveries straight from an event exchange (§6.7, security review
+   * L-2); retry and replay copies arrive via the default exchange.
+   */
+  public static boolean routingMatches(
+      @Nullable String exchange, @Nullable String routingKey, String eventType) {
+    return exchange == null || !EVENT_EXCHANGES.contains(exchange) || eventType.equals(routingKey);
+  }
+
   public boolean allowed(String producer, String eventType) {
     Set<String> producers = allowed.get(eventType);
     return !producer.isEmpty() && producers != null && producers.contains(producer);

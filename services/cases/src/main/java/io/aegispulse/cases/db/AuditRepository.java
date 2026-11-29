@@ -173,6 +173,17 @@ public class AuditRepository {
         .list();
   }
 
+  /** Every chain, for the weekly full re-verification (SECURITY DEFINER cases.audit_chains_all). */
+  public List<PendingChain> allChains() {
+    return jdbc.sql("SELECT tenant_id, last_seq, verified_seq FROM cases.audit_chains_all()")
+        .query((rs, i) ->
+            new PendingChain(
+                rs.getObject("tenant_id", UUID.class),
+                rs.getLong("last_seq"),
+                rs.getLong("verified_seq")))
+        .list();
+  }
+
   public void markVerified(UUID tenantId, long seq) {
     jdbc.sql(
             "UPDATE cases.audit_chain_heads SET verified_seq = GREATEST(verified_seq, ?) WHERE tenant_id = ?")

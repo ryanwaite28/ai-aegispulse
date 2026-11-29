@@ -52,6 +52,20 @@ class ProducerPolicyTest {
   }
 
   @Test
+  void routingKeyMustEqualEventTypeOnEventExchanges() {
+    assertThat(
+            ProducerPolicy.routingMatches(
+                "aegispulse.domain", "registry.user.changed", "registry.user.changed"))
+        .isTrue();
+    assertThat(
+            ProducerPolicy.routingMatches(
+                "aegispulse.intelligence", "ops.audit.file_deleted", "doc.file.ready"))
+        .isFalse();
+    assertThat(ProducerPolicy.routingMatches("", "cases.audit-ingest.q", "registry.user.changed"))
+        .isTrue();
+  }
+
+  @Test
   void loadsTheRealContract() {
     ProducerPolicy real = ProducerPolicy.fromContract(JsonMapper.builder().build());
     assertThat(real.producersOf("txn.submitted")).containsExactly("svc_ingestion");

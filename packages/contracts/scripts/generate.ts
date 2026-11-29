@@ -427,7 +427,8 @@ const javaCount = java.write(join(out, "java"));
 // locally and by the MB-09 admin step on the cluster broker, so grants never drift from the contract.
 // vhost-permissions.txt: principal configure write read · topic-permissions.txt: principal exchange write read.
 {
-  const esc = (x: string): string => x.replaceAll(".", "\\.");
+  // Every regex metacharacter is escaped: a key or prefix is always matched literally (security review L-4).
+  const esc = (x: string): string => x.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
   const vhost: string[] = [];
   const topic: string[] = [];
   for (const p of t.principals) {

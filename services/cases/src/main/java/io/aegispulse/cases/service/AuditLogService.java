@@ -54,6 +54,7 @@ public class AuditLogService {
   private final TenantScope scope;
   private final JsonMapper json;
   private final TransactionTemplate tx;
+  private final java.time.Clock clock;
 
   public AuditLogService(
       AuditRepository repo,
@@ -61,13 +62,15 @@ public class AuditLogService {
       CaseEvents events,
       TenantScope scope,
       JsonMapper json,
-      PlatformTransactionManager transactions) {
+      PlatformTransactionManager transactions,
+      java.time.Clock clock) {
     this.repo = repo;
     this.audit = audit;
     this.events = events;
     this.scope = scope;
     this.json = json;
     this.tx = new TransactionTemplate(transactions);
+    this.clock = clock;
   }
 
   /** FR-AUD-02. Returns false for a duplicate (already chained) or a non-audit event. */
@@ -97,7 +100,7 @@ public class AuditLogService {
                     null,
                     null,
                     null,
-                    e.payload(),
+                    AuditSubjects.afterState(e.payload()),
                     UUID.fromString(e.eventId())))
             .isPresent();
     if (appended) {
@@ -155,7 +158,7 @@ public class AuditLogService {
       @Nullable Long toSeq) {
     if (principal instanceof AegisPrincipal.Service) {
       return tenantId == null
-          ? verifyAllPending()
+          ? verifyAll(fullVerificationDue(java.time.LocalDate.now(clock)))
           : inTenant(tenantId, () -> verifyRange(tenantId, fromSeq, toSeq));
     }
     if (tenantId != null) {
@@ -167,14 +170,24 @@ public class AuditLogService {
   }
 
   /**
-   * Nightly job: each chain from verified_seq + 1 to its head; broken → N-06, verified_seq stays.
+   * Weekly (Sundays, UTC) the nightly job re-verifies every chain from seq 1 (security review M-3):
+   * an edit to an already-verified row, or a raised verified_seq, is found within 7 days. Pure.
    */
-  private ChainVerification verifyAllPending() {
+  public static boolean fullVerificationDue(java.time.LocalDate today) {
+    return today.getDayOfWeek() == java.time.DayOfWeek.SUNDAY;
+  }
+
+  /**
+   * Nightly job: each chain from verified_seq + 1 to its head, or from seq 1 when {@code full};
+   * broken → N-06, verified_seq stays.
+   */
+  public ChainVerification verifyAll(boolean full) {
     long checked = 0;
     Long firstBroken = null;
-    for (AuditRepository.PendingChain c : repo.chainsToVerify()) {
+    for (AuditRepository.PendingChain c : full ? repo.allChains() : repo.chainsToVerify()) {
+      long from = full ? 1 : c.verifiedSeq() + 1;
       ChainVerification v =
-          inTenant(c.tenantId(), () -> verifyRange(c.tenantId(), c.verifiedSeq() + 1, c.lastSeq()));
+          inTenant(c.tenantId(), () -> verifyRange(c.tenantId(), from, c.lastSeq()));
       checked += v.checked();
       if (v.valid()) {
         inTenantDo(c.tenantId(), () -> repo.markVerified(c.tenantId(), c.lastSeq()));
@@ -245,6 +258,14 @@ public class AuditLogService {
       }
       if (chunk.isEmpty()) {
         return new ChainVerification(false, checked, expected); // a gap
+      }
+    }
+    if (to == head) {
+      // The recomputed tail must equal the stored head: a rewritten last_hash is a break (M-3).
+      String stored =
+          repo.head(tenantId).map(AuditRepository.Head::lastHash).orElse(AuditHash.GENESIS);
+      if (!stored.equals(prev)) {
+        return new ChainVerification(false, checked, head);
       }
     }
     return ChainVerification.ok(checked);
