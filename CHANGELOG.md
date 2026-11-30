@@ -112,7 +112,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Fix:** new migrations (ingestion V7, files V6, registry V9, cases V12, analytics V3) revoke as the owner. The migration suite asserts no definer function is PUBLIC-executable and `backup_reader` cannot call them.
   - Found by running the 9a/9e review fixes on k3d.
 - 9a/9e review (security-reviewer, architecture-reviewer):
-  - **`studio_reader`:** no longer has `pg_read_all_data`. It gets column-level grants without secret-bearing columns (from `afterMigrate.sql`), lock/idle timeouts, and `mcp: false`; prod registration requires Cloudflare Access.
+  - **`studio_reader`:** no longer has `pg_read_all_data`. It gets column-level grants without secret-bearing columns (from a new named Flyway callback, `afterMigrate__studio_reader_grants.sql`), lock/idle timeouts, and `mcp: false`; prod registration requires Cloudflare Access.
   - **Network:** the Studio network allow names the Studio pods, with a lint allowlist for cross-namespace ingress. Job egress is limited to the data stores.
   - **Namespaces:** dev/prod enforce Pod Security `restricted` (lint-enforced).
   - **Init scripts:** they moved to the operator-applied `bootstrap/store-init`, because the CI deployer has no Secret access.

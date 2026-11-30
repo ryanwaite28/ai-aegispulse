@@ -97,7 +97,7 @@ Running the system found the review's most serious issue was larger than reporte
 |---|---|---|
 | A-blocker: dev quota smaller than dev limits | Quotas raised: dev 2 CPU / 6Gi / 20Gi, prod limits 24Gi. New `ci/lib/quota_check.py` compares the worst case (all pods + Jobs + CronJobs + one surge pod) with each quota | dev 1760m/5504Mi/19392Mi, prod 3070m/7904Mi/19776Mi, all within quota |
 | **Pre-existing (ADR-0016): all 19 cross-tenant definer functions were PUBLIC-executable**, including `registry.add_service_account_secret` | Migrations ingestion V7, files V6, registry V9, cases V12, analytics V3 revoke *as the owner* | Before: `public-acl` 19/19 on k3d. After: 0/19, and 0 executable by `studio_reader` / `backup_reader`. Migration suite 26/26 with two new assertions. All 6 CronJobs still succeed |
-| S-M3 / A-4: `studio_reader` read secret material | No `pg_read_all_data`; `afterMigrate.sql` grants column-level SELECT without hash/ciphertext/key/nonce columns; `lock_timeout` and `idle_in_transaction_session_timeout` defaults; `mcp: false` (lint); prod registration requires Cloudflare Access (`LIBREDB_PROD_ACCESS_GATED`) | Users visible across tenants with email; `password_hash`, `token_sha256`, `secret_hash`, `ciphertext` all `permission denied`; definer function and audit_log delete refused |
+| S-M3 / A-4: `studio_reader` read secret material | No `pg_read_all_data`; a new `afterMigrate__studio_reader_grants.sql` callback per schema grants column-level SELECT without hash/ciphertext/key/nonce columns; `lock_timeout` and `idle_in_transaction_session_timeout` defaults; `mcp: false` (lint); prod registration requires Cloudflare Access (`LIBREDB_PROD_ACCESS_GATED`) | Users visible across tenants with email; `password_hash`, `token_sha256`, `secret_hash`, `ciphertext` all `permission denied`; definer function and audit_log delete refused |
 | S-M2 / A-5: any pod in `libredb-studio` could reach the stores | Allow narrowed to the Studio pods (`name=libredb-studio`, `instance=libredb`); lint allowlist of cross-namespace ingress; `register.sh` checks the live labels | Studio-labelled pod: postgres/mongo OPEN, redis BLOCKED. Another pod in `libredb-studio`: all BLOCKED |
 | S-M1: no Pod Security on the dev/prod namespaces | `enforce/audit/warn: restricted` on both bootstrap Namespaces; lint requires it on every rendered Namespace | k3d namespace runs every workload under `restricted` |
 | (found while fixing M1) the CI deployer cannot create Secrets, but the init scripts were Secrets in base | Moved to operator-applied `deploy/k8s/bootstrap/store-init` (MB-07) with fixed names; still byte-identical to compose (check 6) | Clean k3d run with store-init applied first: stores initialise |
@@ -122,3 +122,13 @@ The other minors are tracked as PROJECT.md Phase 9 "Review follow-ups" (9b/9c/Ph
 - **Environment noise, recorded honestly:**
   - Docker Desktop was strained after the long k3d session: two containers were stuck in `Created`, and RabbitMQ containers missed their 30 s startup log wait. ts-platform and events each failed one full run this way and passed on the rerun (28/28, 32/32).
   - One ad-hoc run used Node 22 instead of the pinned 24 (undici `invalid content-length header`); files passed 21/21 on Node 24.
+
+### Pipeline #61 (`5c1a3a6`) failed `check:guardrails`, then fixed
+`ci/check-migrations.sh` treats each schema's existing `afterMigrate.sql` as immutable. The first version of the Studio grants appended to those five files. I had not run the guardrail locally before pushing.
+- **Fix:** the five files are byte-identical to `main` again, and the grants live in a new named Flyway callback per schema, `afterMigrate__studio_reader_grants.sql`.
+- **Proof that Flyway runs the named callback:** the Postgres migration suite now creates `studio_reader` (via `PG_STUDIO_PASSWORD`) and asserts:
+  - it can select `registry.users(id, email)` and `cases.audit_log`;
+  - `password_hash`, `secret_hash` and `ciphertext` are denied;
+  - the definer function and `delete` are denied.
+
+  Result: 27/27.

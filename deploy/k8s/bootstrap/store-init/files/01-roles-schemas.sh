@@ -42,7 +42,7 @@ if [[ -n "${PG_STUDIO_PASSWORD:-}" ]]; then
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$PG_STUDIO_PASSWORD" <<'SQL'
 CREATE ROLE studio_reader LOGIN PASSWORD :'pw' BYPASSRLS CONNECTION LIMIT 3;
 GRANT CONNECT ON DATABASE aegispulse TO studio_reader;
--- no pg_read_all_data: each schema's afterMigrate.sql grants column-level SELECT without the secret-bearing columns
+-- no pg_read_all_data: each schema's afterMigrate__studio_reader_grants.sql grants column-level SELECT without the secret-bearing columns
 ALTER ROLE studio_reader SET default_transaction_read_only = on;
 ALTER ROLE studio_reader SET statement_timeout = '30s';
 ALTER ROLE studio_reader SET lock_timeout = '2s';

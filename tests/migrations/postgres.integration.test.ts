@@ -27,7 +27,7 @@ const latestVersion = (s: (typeof schemas)[number]): number =>
       .map(Number),
   );
 const secret = (): string => randomBytes(16).toString("hex");
-const env: Record<string, string> = { PG_BACKUP_PASSWORD: secret() };
+const env: Record<string, string> = { PG_BACKUP_PASSWORD: secret(), PG_STUDIO_PASSWORD: secret() };
 const adminPassword = secret();
 for (const s of schemas) {
   env[`PG_MIG_PASSWORD_${s.toUpperCase()}`] = secret();
@@ -218,6 +218,20 @@ describe("PostgreSQL migrations + role model (ADR-0005, NFR-06)", () => {
     const c = await connect("backup_reader", env["PG_BACKUP_PASSWORD"] ?? "");
     await expect(c.query("select registry.purge_expired_idempotency_records()")).rejects.toThrow(/permission denied/);
     await expect(c.query("select cases.audit_chains_all()")).rejects.toThrow(/permission denied/);
+    await c.end();
+  });
+
+  it("ADR-0021: studio_reader reads across tenants but never secret-bearing columns, definer functions or writes", async () => {
+    // granted by each schema's afterMigrate__studio_reader_grants.sql callback (a named Flyway callback)
+    const c = await connect("studio_reader", env["PG_STUDIO_PASSWORD"] ?? "");
+    await expect(c.query("select id, email from registry.users")).resolves.toBeDefined();
+    await expect(c.query("select count(*) from cases.audit_log")).resolves.toBeDefined();
+    await expect(c.query("select password_hash from registry.users")).rejects.toThrow(/permission denied/);
+    await expect(c.query("select secret_hash from registry.service_account_secrets")).rejects.toThrow(/permission denied/);
+    await expect(c.query("select ciphertext from ingestion.webhook_secrets")).rejects.toThrow(/permission denied/);
+    await expect(c.query("select registry.purge_expired_idempotency_records()")).rejects.toThrow(/permission denied/);
+    await c.query("set default_transaction_read_only = off");
+    await expect(c.query("delete from cases.audit_log")).rejects.toThrow(/permission denied/);
     await c.end();
   });
 
