@@ -1008,7 +1008,7 @@ No role has cross-schema privileges; RLS enabled with `FORCE ROW LEVEL SECURITY`
 
 #### 5.7.5 NetworkPolicies (default deny, explicit allow)
 - Identical policy sets in `aegispulse` and `aegispulse-dev`. Every allow rule selects pods **within its own namespace** (or named platform namespaces below). There are no rules between `aegispulse-dev` and `aegispulse`, so dev pods can't reach prod pods or datastores, and the reverse.
-- Ingress to gateway and console only from `ingress-nginx` namespace; objectstore port 9000 from `ingress-nginx` (presigned) and from files/ingestion/doc-extraction/events/data-intel/backup.
+- Ingress to gateway and console only from `ingress-nginx` namespace; objectstore S3 port 8333 (SeaweedFS; compose maps it to host 9000) from `ingress-nginx` (presigned) and from files/ingestion/doc-extraction/events/data-intel/backup.
 - Service ingress (8081–8090) only from gateway, orchestrator, scheduler CronJobs, and the specific callers in §5.7.4.
 - Datastore ingress only from owners: postgres ← ingestion, files, registry, cases, data-intel, migration Jobs, backup; mongo ← events, mongo-migrate, backup; redis ← ingestion, files, registry, risk-scoring; clamav ← files.
 - Egress: all pods → kube-dns; → `rabbitmq` namespace 5672 (messaging services + gateway); → `openobserve` OTLP 5080; ingestion + files → internet 443 (connectors/attachments; SSRF guard in code); orchestrator → ntfy; scanner → LLM provider 443 only when `SCANNER_LLM_ENABLED`.

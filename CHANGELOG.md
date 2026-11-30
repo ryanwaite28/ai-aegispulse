@@ -16,6 +16,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Phases 7 and 8 are **COMPLETE** on `feature/project` (pipeline #51 green at `6f6c1da`): [phase-08](docs/evidence/phase-08.md), [phase-07](docs/evidence/phase-07.md). The four exit demos pass on a clean-state stack, E2E is 367/367, and all review findings are addressed.
 
 ### Docs
+- Phase 9a spec `docs/specs/phase-09a-k8s-manifests.md`:
+  - layout, configuration split, NetworkPolicy design, CronJob schedules, pre-rollout Jobs and the `aegispulse-tools` image decision, data-store rendering, and the `ci/lint-k8s.sh` checks;
+  - clarification: the object store's in-cluster port is 8333 (§5.7.5 said 9000, compose's host mapping).
 - ADR-0020 repository and branch strategy (`PROJECT.md` §9.8, §9.1, §9.2, §9.6, MB-12, §11.0 gate items 1 and 8, status vocabulary; `CLAUDE.md`; project-manager skill).
   - `feature/project` is the integration line and auto-deploys to dev (from Phase 10).
   - `main` is the release line, advanced only by the owner's fast-forward merge requests, so prod gets exactly the dev-verified digests.
