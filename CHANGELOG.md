@@ -43,6 +43,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- CI: pipeline for `02f3ed1` failed in `check:guardrails` because `ci/check-resource-budget.sh` called `kubectl kustomize` in an image without kubectl once overlays existed. The script now uses the pinned standalone `kustomize` (kubectl only as a fallback, a clear exit 2 if neither exists); the overlay budget runs in the new `lint:manifests` job (§9.2) through `ci/lint-k8s.sh`, with kustomize, kubeconform and trivy installed by `ci/install-k8s-tools.sh` and verified against committed release sha256 sums. `check:guardrails` keeps the budget checker's fixture self-tests.
 - Phase 8 exit, clean-state run:
   - **`make up` on a fresh broker:** topic permissions were applied before the topology existed (`rabbitmq-init` exit 22). They are now deferred to `make migrate`, which requires them.
   - **Seed after `make reset`:** a remembered tenant id from `.seed-state.json` was reused after the tenant was gone, so the seed and every demo failed with "tenant not found". Stale ids are now dropped.

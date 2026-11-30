@@ -3298,7 +3298,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] `overlays/dev` (namespace `aegispulse-dev`, `*.rmwhs-dev.space` hosts, reduced requests, dev quota, `JWT_AUDIENCE=aegispulse-dev`), `overlays/prod` (namespace `aegispulse`, `*.rmwhs.com` hosts, full requests, gateway ×2), and `overlays/k3d-local`; a CI check fails if an overlay references the other environment's hostnames, namespace, vhost, or buckets
 - [ ] `ci/env-sleep.sh` / `env-wake` (dev only; refuses `prod`) + nightly schedule; `make env-reset ENV=dev`
 - [ ] Cross-environment isolation test: from a dev pod, connections to prod services and datastores fail; a dev-issued JWT is rejected by prod (`aud` and keys differ)
-- [x] `ci/lint-k8s.sh`: `kustomize build | kubeconform -strict` + `trivy config` + `ci/check-resource-budget.sh` (+ cross-environment isolation and secret-reference ⊆ catalog checks); `make lint-k8s` passes for dev, prod and both bootstrap renders (CI wiring in Phase 10)
+- [x] `ci/lint-k8s.sh`: `kustomize build | kubeconform -strict` + `trivy config` + `ci/check-resource-budget.sh` (+ cross-environment isolation and secret-reference ⊆ catalog checks); `make lint-k8s` passes for dev, prod and both bootstrap renders; CI job `lint:manifests` (pinned, checksum-verified tools via `ci/install-k8s-tools.sh`)
 
 #### Workstream: Secrets (Infisical)
 - [ ] 🛑 MANUAL (MB-03…MB-06) Infisical project structure: folders per component; secrets per §10.4 `[secret]` markers — catalog `deploy/infisical/secrets-catalog.yaml` (done), seeder `scripts/infisical/seed.py` (after MB-03/MB-04), operator install (MB-05)

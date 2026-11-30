@@ -76,8 +76,16 @@ check:guardrails:
   script:
     - ./ci/check-boundaries.sh
     - ./ci/check-migrations.sh
-    - ./ci/check-resource-budget.sh
-    - ./ci/tests/run.sh
+    - ./ci/tests/run.sh # includes the budget checker's self-tests on plain-YAML fixtures
+
+lint:manifests:
+  <<: *python
+  stage: lint
+  # §9.2 lint:manifests. Interim: pinned, checksum-verified tool install per run; moves to the ci-tools image (Phase 10).
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
+    - ./ci/install-k8s-tools.sh
+  script: [./ci/lint-k8s.sh] # kustomize build | kubeconform, isolation, trivy config, resource budget, secret refs
 
 test:node:
   <<: *node
