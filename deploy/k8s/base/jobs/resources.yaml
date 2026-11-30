@@ -1,0 +1,211 @@
+# Phase 9a (spec docs/specs/phase-09a-k8s-manifests.md). This YAML is the source of truth.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-migrate
+  labels:
+    app.kubernetes.io/name: aegispulse-migrate-postgres
+    app.kubernetes.io/component: migration
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+automountServiceAccountToken: false
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: aegispulse-migrate-postgres
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-migrate-postgres
+    app.kubernetes.io/component: migration
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      restartPolicy: Never
+      serviceAccountName: aegispulse-migrate
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      containers:
+        - name: job
+          image: aegispulse-migrate
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PG_HOST
+              value: aegispulse-postgres
+            - name: PG_PORT
+              value: "5432"
+            - name: PG_DATABASE
+              value: aegispulse
+            - name: PG_MIG_PASSWORD_INGESTION
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-postgres-secrets
+                  key: PG_MIG_PASSWORD_INGESTION
+            - name: PG_MIG_PASSWORD_FILES
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-postgres-secrets
+                  key: PG_MIG_PASSWORD_FILES
+            - name: PG_MIG_PASSWORD_REGISTRY
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-postgres-secrets
+                  key: PG_MIG_PASSWORD_REGISTRY
+            - name: PG_MIG_PASSWORD_CASES
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-postgres-secrets
+                  key: PG_MIG_PASSWORD_CASES
+            - name: PG_MIG_PASSWORD_ANALYTICS
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-postgres-secrets
+                  key: PG_MIG_PASSWORD_ANALYTICS
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: aegispulse-registry-bootstrap
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-registry-bootstrap
+    app.kubernetes.io/component: migration
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: java
+    aegispulse.io/tier: stateless
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      restartPolicy: Never
+      serviceAccountName: aegispulse-registry
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      containers:
+        - name: job
+          image: aegispulse-registry
+          imagePullPolicy: IfNotPresent
+          args:
+            - bootstrap-platform-admin
+          env:
+            - name: PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-registry-secrets
+                  key: PG_PASSWORD
+            - name: PLATFORM_ADMIN_BOOTSTRAP_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-registry-secrets
+                  key: PLATFORM_ADMIN_BOOTSTRAP_EMAIL
+            - name: PLATFORM_ADMIN_BOOTSTRAP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-registry-secrets
+                  key: PLATFORM_ADMIN_BOOTSTRAP_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: aegispulse-env-config
+            - configMapRef:
+                name: aegispulse-registry-config
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-jobs-egress
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: migration
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: aegispulse

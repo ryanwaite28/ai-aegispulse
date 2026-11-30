@@ -12,6 +12,15 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- Phase 9a1, Kubernetes manifests ([spec](docs/specs/phase-09a-k8s-manifests.md)):
+  - **Base (`deploy/k8s/base`):** 11 runtimes plus console and ClamAV, each with its Deployment, Service, ServiceAccount, ConfigMap and NetworkPolicy. Containers follow the §5.4 security context and resources, with a preferred worker affinity (ClamAV: required, for its PVC). Secrets come only through `secretKeyRef` to `aegispulse-{folder}-secrets`.
+  - **NetworkPolicies:** default-deny and DNS. Each component's ingress side allows only its §5.7.4 callers.
+  - **CronJobs:** the six implemented scheduler jobs. **Jobs:** Postgres migrations and the registry bootstrap. **Ingresses:** console, api and objects.
+  - **Overlays `dev`/`prod`:** namespace, hosts, environment ConfigMap, dev's halved requests with unchanged limits, and the prod gateway at 2 replicas with a PDB. **`bootstrap/{dev,prod}`:** namespace, quota, LimitRange and the CI deployer SA, Role and binding, for MB-07.
+  - **`ci/lint-k8s.sh` and `make lint-k8s`:** kubeconform, cross-environment isolation, trivy, the resource budget, and secret references ⊆ catalog.
+  - **Catalog:** `AUDIT_HMAC_KEYS` and `AUDIT_HMAC_KEY_ID` (external, MB-16).
+
 ### Status
 - Phases 7 and 8 are **COMPLETE** on `feature/project` (pipeline #51 green at `6f6c1da`): [phase-08](docs/evidence/phase-08.md), [phase-07](docs/evidence/phase-07.md). The four exit demos pass on a clean-state stack, E2E is 367/367, and all review findings are addressed.
 

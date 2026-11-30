@@ -1,0 +1,546 @@
+# Phase 9a (spec docs/specs/phase-09a-k8s-manifests.md). This YAML is the source of truth.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-scheduler-trigger
+  labels:
+    app.kubernetes.io/name: aegispulse-scheduler-trigger
+    app.kubernetes.io/component: cronjob
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+automountServiceAccountToken: false
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegispulse-scheduler-trigger-config
+  labels:
+    app.kubernetes.io/name: aegispulse-scheduler-trigger
+    app.kubernetes.io/component: cronjob
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+data:
+  REGISTRY_URL: http://aegispulse-registry:8084
+  INGESTION_URL: http://aegispulse-ingestion:8081
+  FILES_URL: http://aegispulse-files:8082
+  CASES_URL: http://aegispulse-cases:8085
+  SERVICE_CLIENT_ID: svc-scheduler-trigger
+  OTEL_SDK_DISABLED: "true"
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-scheduler-trigger-egress
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-scheduler-trigger
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: aegispulse
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aegispulse-cron-secret-expiry
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-scheduler-trigger
+    app.kubernetes.io/component: cronjob
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  schedule: 7 * * * *
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: *id001
+        spec:
+          restartPolicy: Never
+          serviceAccountName: aegispulse-scheduler-trigger
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: node-role.kubernetes.io/worker
+                        operator: In
+                        values:
+                          - "true"
+          containers:
+            - name: trigger
+              image: aegispulse-scheduler-trigger
+              imagePullPolicy: IfNotPresent
+              args:
+                - ingestion-secret-expiry
+              envFrom:
+                - configMapRef:
+                    name: aegispulse-env-config
+                - configMapRef:
+                    name: aegispulse-scheduler-trigger-config
+              env:
+                - name: SERVICE_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: aegispulse-scheduler-trigger-secrets
+                      key: SERVICE_CLIENT_SECRET
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aegispulse-cron-file-sweep
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-scheduler-trigger
+    app.kubernetes.io/component: cronjob
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  schedule: "*/15 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: *id001
+        spec:
+          restartPolicy: Never
+          serviceAccountName: aegispulse-scheduler-trigger
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: node-role.kubernetes.io/worker
+                        operator: In
+                        values:
+                          - "true"
+          containers:
+            - name: trigger
+              image: aegispulse-scheduler-trigger
+              imagePullPolicy: IfNotPresent
+              args:
+                - files-orphan-sweep
+              envFrom:
+                - configMapRef:
+                    name: aegispulse-env-config
+                - configMapRef:
+                    name: aegispulse-scheduler-trigger-config
+              env:
+                - name: SERVICE_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: aegispulse-scheduler-trigger-secrets
+                      key: SERVICE_CLIENT_SECRET
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aegispulse-cron-retention
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-scheduler-trigger
+    app.kubernetes.io/component: cronjob
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  schedule: 30 3 * * *
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: *id001
+        spec:
+          restartPolicy: Never
+          serviceAccountName: aegispulse-scheduler-trigger
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: node-role.kubernetes.io/worker
+                        operator: In
+                        values:
+                          - "true"
+          containers:
+            - name: trigger
+              image: aegispulse-scheduler-trigger
+              imagePullPolicy: IfNotPresent
+              args:
+                - files-retention
+              envFrom:
+                - configMapRef:
+                    name: aegispulse-env-config
+                - configMapRef:
+                    name: aegispulse-scheduler-trigger-config
+              env:
+                - name: SERVICE_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: aegispulse-scheduler-trigger-secrets
+                      key: SERVICE_CLIENT_SECRET
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aegispulse-cron-enrichment-timeouts
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-scheduler-trigger
+    app.kubernetes.io/component: cronjob
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: *id001
+        spec:
+          restartPolicy: Never
+          serviceAccountName: aegispulse-scheduler-trigger
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: node-role.kubernetes.io/worker
+                        operator: In
+                        values:
+                          - "true"
+          containers:
+            - name: trigger
+              image: aegispulse-scheduler-trigger
+              imagePullPolicy: IfNotPresent
+              args:
+                - cases-enrichment-timeouts
+              envFrom:
+                - configMapRef:
+                    name: aegispulse-env-config
+                - configMapRef:
+                    name: aegispulse-scheduler-trigger-config
+              env:
+                - name: SERVICE_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: aegispulse-scheduler-trigger-secrets
+                      key: SERVICE_CLIENT_SECRET
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aegispulse-cron-auto-resolve
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-scheduler-trigger
+    app.kubernetes.io/component: cronjob
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  schedule: 15 4 * * *
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: *id001
+        spec:
+          restartPolicy: Never
+          serviceAccountName: aegispulse-scheduler-trigger
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: node-role.kubernetes.io/worker
+                        operator: In
+                        values:
+                          - "true"
+          containers:
+            - name: trigger
+              image: aegispulse-scheduler-trigger
+              imagePullPolicy: IfNotPresent
+              args:
+                - cases-auto-resolve
+              envFrom:
+                - configMapRef:
+                    name: aegispulse-env-config
+                - configMapRef:
+                    name: aegispulse-scheduler-trigger-config
+              env:
+                - name: SERVICE_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: aegispulse-scheduler-trigger-secrets
+                      key: SERVICE_CLIENT_SECRET
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aegispulse-cron-audit-verify
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-scheduler-trigger
+    app.kubernetes.io/component: cronjob
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  schedule: 45 1 * * *
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: *id001
+        spec:
+          restartPolicy: Never
+          serviceAccountName: aegispulse-scheduler-trigger
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: node-role.kubernetes.io/worker
+                        operator: In
+                        values:
+                          - "true"
+          containers:
+            - name: trigger
+              image: aegispulse-scheduler-trigger
+              imagePullPolicy: IfNotPresent
+              args:
+                - cases-audit-verify
+              envFrom:
+                - configMapRef:
+                    name: aegispulse-env-config
+                - configMapRef:
+                    name: aegispulse-scheduler-trigger-config
+              env:
+                - name: SERVICE_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: aegispulse-scheduler-trigger-secrets
+                      key: SERVICE_CLIENT_SECRET
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi

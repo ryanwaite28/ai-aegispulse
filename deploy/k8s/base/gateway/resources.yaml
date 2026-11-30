@@ -1,0 +1,197 @@
+# Generated for Phase 9a from deploy/compose + PROJECT.md §5.4; edit here (this YAML is the source of truth).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-gateway
+  labels:
+    app.kubernetes.io/name: aegispulse-gateway
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+automountServiceAccountToken: false
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegispulse-gateway-config
+  labels:
+    app.kubernetes.io/name: aegispulse-gateway
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+data:
+  CASES_URL: http://aegispulse-cases:8085
+  EVENTS_URL: http://aegispulse-events:8083
+  FILES_URL: http://aegispulse-files:8082
+  INGESTION_URL: http://aegispulse-ingestion:8081
+  REGISTRY_URL: http://aegispulse-registry:8084
+  SERVICE_CLIENT_ID: svc-gateway
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aegispulse-gateway
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-gateway
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+  annotations:
+    aegispulse.io/owner: ryan-waite
+    aegispulse.io/spec: PROJECT.md#54-workload-configuration
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-gateway
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: aegispulse-gateway
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: gateway
+          image: aegispulse-gateway
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: aegispulse-env-config
+            - configMapRef:
+                name: aegispulse-gateway-config
+          env:
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-gateway-secrets
+                  key: OTEL_EXPORTER_OTLP_HEADERS
+            - name: SERVICE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-gateway-secrets
+                  key: SERVICE_CLIENT_SECRET
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 2
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aegispulse-gateway
+  labels:
+    app.kubernetes.io/name: aegispulse-gateway
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  selector:
+    app.kubernetes.io/name: aegispulse-gateway
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-gateway-ingress
+  labels:
+    app.kubernetes.io/name: aegispulse-gateway
+    app.kubernetes.io/component: networkpolicy
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-gateway
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: aegispulse
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openobserve
+      ports:
+        - protocol: TCP
+          port: 5080
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8080

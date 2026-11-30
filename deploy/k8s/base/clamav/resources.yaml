@@ -1,0 +1,190 @@
+# Phase 9a (spec docs/specs/phase-09a-k8s-manifests.md). This YAML is the source of truth.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-clamav
+  labels:
+    app.kubernetes.io/name: aegispulse-clamav
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+automountServiceAccountToken: false
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: aegispulse-clamav-db
+  labels:
+    app.kubernetes.io/name: aegispulse-clamav
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 2Gi
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aegispulse-clamav
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-clamav
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-clamav
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: aegispulse-clamav
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      containers:
+        - name: clamav
+          image: clamav/clamav:1.5.5-debian13-slim
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: CLAMD_CONF_StreamMaxLength
+              value: 520M
+            - name: CLAMD_CONF_MaxFileSize
+              value: 520M
+            - name: CLAMD_CONF_MaxScanSize
+              value: 520M
+          ports:
+            - name: clamd
+              containerPort: 3310
+          resources:
+            requests:
+              cpu: 100m
+              memory: 1Gi
+            limits:
+              cpu: 500m
+              memory: 1536Mi
+          startupProbe:
+            tcpSocket:
+              port: 3310
+            periodSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket:
+              port: 3310
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command:
+                - clamdcheck.sh
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: db
+              mountPath: /var/lib/clamav
+            - name: run
+              mountPath: /run/clamav
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: db
+          persistentVolumeClaim:
+            claimName: aegispulse-clamav-db
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aegispulse-clamav
+  labels:
+    app.kubernetes.io/name: aegispulse-clamav
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+spec:
+  selector:
+    app.kubernetes.io/name: aegispulse-clamav
+  ports:
+    - name: clamd
+      port: 3310
+      targetPort: clamd
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-clamav-ingress
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-clamav
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 443
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegispulse-files
+      ports:
+        - protocol: TCP
+          port: 3310

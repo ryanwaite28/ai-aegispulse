@@ -1,0 +1,12 @@
+# Phase 9a (spec docs/specs/phase-09a-k8s-manifests.md). This YAML is the source of truth.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: aegispulse-gateway
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-gateway

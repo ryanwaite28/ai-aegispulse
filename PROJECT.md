@@ -3289,16 +3289,16 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 ### Phase 9 — Kubernetes, IaC & Secrets (homelab dev + prod)
 
 #### Workstream: Manifests (`deploy/k8s/base`, overlays)
-- [ ] Namespace, ResourceQuota, LimitRange, default-deny NetworkPolicy + per-component allows (§5.7.5)
+- [ ] Namespace, ResourceQuota, LimitRange, default-deny NetworkPolicy + per-component allows (§5.7.5) — 9a1: manifests written and validated offline (`deploy/k8s/bootstrap/{dev,prod}` for MB-07; `base/common` + per-component policies); applied after MB-07
 - [ ] StatefulSets for postgres, mongo (rs0 init Job), redis, objectstore with `dedicated: storage` nodeSelector + toleration and PVC sizes (§5.3) — reviewed before first apply (PVC node binding is permanent)
-- [ ] Deployments/Services for every runtime with probes, security contexts, requests/limits (§5.4), `automountServiceAccountToken: false`, PDBs where replicas > 1
-- [ ] CronJobs (§5.1) running `scheduler-trigger` with SERVICE credentials; backup CronJobs (`pg_dump`, `mongodump`) to backups bucket
-- [ ] Ingresses (`nginx-external`, `ssl-redirect: "false"`, SSE and body-size annotations §5.9)
-- [ ] Topology Job, migration Jobs, seed Job (demo tenant only)
+- [ ] Deployments/Services for every runtime with probes, security contexts, requests/limits (§5.4), `automountServiceAccountToken: false`, PDBs where replicas > 1 — 9a1: 11 runtimes + console + ClamAV written, validated (`make lint-k8s`); runtime verification needs the first apply
+- [ ] CronJobs (§5.1) running `scheduler-trigger` with SERVICE credentials; backup CronJobs (`pg_dump`, `mongodump`) to backups bucket — 9a1: the six implemented jobs' CronJobs written (schedules in the 9a spec); backups in 9d
+- [ ] Ingresses (`nginx-external`, `ssl-redirect: "false"`, SSE and body-size annotations §5.9) — 9a1: three Ingresses with per-overlay hosts; SSE path annotations with FR-SSE-01 (Phase 17)
+- [ ] Topology Job, migration Jobs, seed Job (demo tenant only) — 9a1: Postgres migration + registry bootstrap Jobs; topology, Mongo migration and seed Jobs (new `aegispulse-tools` image) in 9a2
 - [ ] `overlays/dev` (namespace `aegispulse-dev`, `*.rmwhs-dev.space` hosts, reduced requests, dev quota, `JWT_AUDIENCE=aegispulse-dev`), `overlays/prod` (namespace `aegispulse`, `*.rmwhs.com` hosts, full requests, gateway ×2), and `overlays/k3d-local`; a CI check fails if an overlay references the other environment's hostnames, namespace, vhost, or buckets
 - [ ] `ci/env-sleep.sh` / `env-wake` (dev only; refuses `prod`) + nightly schedule; `make env-reset ENV=dev`
 - [ ] Cross-environment isolation test: from a dev pod, connections to prod services and datastores fail; a dev-issued JWT is rejected by prod (`aud` and keys differ)
-- [ ] `ci/lint-k8s.sh`: `kustomize build | kubeconform -strict` + `trivy config` + `ci/check-resource-budget.sh`
+- [x] `ci/lint-k8s.sh`: `kustomize build | kubeconform -strict` + `trivy config` + `ci/check-resource-budget.sh` (+ cross-environment isolation and secret-reference ⊆ catalog checks); `make lint-k8s` passes for dev, prod and both bootstrap renders (CI wiring in Phase 10)
 
 #### Workstream: Secrets (Infisical)
 - [ ] 🛑 MANUAL (MB-03…MB-06) Infisical project structure: folders per component; secrets per §10.4 `[secret]` markers — catalog `deploy/infisical/secrets-catalog.yaml` (done), seeder `scripts/infisical/seed.py` (after MB-03/MB-04), operator install (MB-05)
@@ -3317,7 +3317,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] Audit chain-head anchoring (ADR-0019 follow-up): the nightly verify also writes each tenant's verified head (seq, hash) to the backups bucket, outside cases' write reach, and verification compares against the latest anchor so tail truncation or restore-from-an-old-backup is detected
 
 **Phase 9 exit evidence:** `kubectl get pods -n aegispulse-dev -o wide` and `-n aegispulse -o wide` (storage pods on `optiplex-tower` with PVs on its data SSD; stateless pods on `optiplex`, spilling to `elitedesk-800` only under pressure), all `/readyz` 200 via both domains, MVP E2E suite passing against `rmwhs-dev.space` and smoke against `rmwhs.com`, cross-environment isolation test output, `kubectl describe node` allocations within budget, restore drill log.
-**Phase note:** status `PENDING`.
+**Phase note:** status `IN PROGRESS` (2026-11-30). Slice 9a1 (runtimes, edge, CronJobs, Jobs, overlays, `ci/lint-k8s.sh`) is source-implemented and validated offline ([spec](docs/specs/phase-09a-k8s-manifests.md)). Next: 9a2 (data stores, tools image, k3d parity). The first cluster apply follows the owner's MB-07, MB-08, MB-09, MB-10, MB-11, MB-15 and MB-16.
 
 ---
 

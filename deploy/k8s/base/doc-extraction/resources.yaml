@@ -1,0 +1,191 @@
+# Generated for Phase 9a from deploy/compose + PROJECT.md §5.4; edit here (this YAML is the source of truth).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-doc-extraction
+  labels:
+    app.kubernetes.io/name: aegispulse-doc-extraction
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: python
+    aegispulse.io/tier: stateless
+automountServiceAccountToken: false
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegispulse-doc-extraction-config
+  labels:
+    app.kubernetes.io/name: aegispulse-doc-extraction
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: python
+    aegispulse.io/tier: stateless
+data: {}
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aegispulse-doc-extraction
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-doc-extraction
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: python
+    aegispulse.io/tier: stateless
+  annotations:
+    aegispulse.io/owner: ryan-waite
+    aegispulse.io/spec: PROJECT.md#54-workload-configuration
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-doc-extraction
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: aegispulse-doc-extraction
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: doc-extraction
+          image: aegispulse-doc-extraction
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8088
+          envFrom:
+            - configMapRef:
+                name: aegispulse-env-config
+            - configMapRef:
+                name: aegispulse-doc-extraction-config
+          env:
+            - name: AMQP_URL
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-doc-extraction-secrets
+                  key: AMQP_URL
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-doc-extraction-secrets
+                  key: OTEL_EXPORTER_OTLP_HEADERS
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 1500m
+              memory: 1536Mi
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 8088
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8088
+            periodSeconds: 5
+            failureThreshold: 2
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: 8088
+            periodSeconds: 2
+            failureThreshold: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aegispulse-doc-extraction
+  labels:
+    app.kubernetes.io/name: aegispulse-doc-extraction
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: python
+    aegispulse.io/tier: stateless
+spec:
+  selector:
+    app.kubernetes.io/name: aegispulse-doc-extraction
+  ports:
+    - name: http
+      port: 8088
+      targetPort: http
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-doc-extraction-ingress
+  labels:
+    app.kubernetes.io/name: aegispulse-doc-extraction
+    app.kubernetes.io/component: networkpolicy
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-doc-extraction
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: aegispulse
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openobserve
+      ports:
+        - protocol: TCP
+          port: 5080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rabbitmq
+      ports:
+        - protocol: TCP
+          port: 5672
+  ingress: []

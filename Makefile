@@ -66,6 +66,8 @@ lint-node:
 	@ci/lint-node.sh
 lint-python:
 	@ci/lint-python.sh
+lint-k8s: ## Phase 9 manifests: kustomize build | kubeconform, cross-env isolation, trivy config, budget, secret refs
+	@ci/lint-k8s.sh
 lint-java:
 	@ci/lint-java.sh
 

@@ -1,0 +1,159 @@
+# Phase 9a (spec docs/specs/phase-09a-k8s-manifests.md). This YAML is the source of truth.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aegispulse-dev
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+    aegispulse.io/env: dev
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: aegispulse-quota
+  namespace: aegispulse-dev
+spec:
+  hard:
+    requests.cpu: 1500m
+    requests.memory: 5Gi
+    limits.memory: 10Gi
+
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: aegispulse-defaults
+  namespace: aegispulse-dev
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 50m
+        memory: 64Mi
+      default:
+        cpu: 250m
+        memory: 256Mi
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-ci-deployer
+  namespace: aegispulse-dev
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aegispulse-ci-deployer
+  namespace: aegispulse-dev
+rules:
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+  - apiGroups:
+      - ""
+    resources:
+      - services
+      - configmaps
+      - serviceaccounts
+      - persistentvolumeclaims
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - ingresses
+      - networkpolicies
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - batch
+    resources:
+      - cronjobs
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+  - apiGroups:
+      - policy
+    resources:
+      - poddisruptionbudgets
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+  - apiGroups:
+      - secrets.infisical.com
+    resources:
+      - infisicalsecrets
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - pods/log
+      - events
+    verbs:
+      - get
+      - list
+      - watch
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aegispulse-ci-deployer
+  namespace: aegispulse-dev
+subjects:
+  - kind: ServiceAccount
+    name: aegispulse-ci-deployer
+    namespace: aegispulse-dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: aegispulse-ci-deployer

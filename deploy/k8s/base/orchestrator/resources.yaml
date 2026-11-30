@@ -1,0 +1,211 @@
+# Generated for Phase 9a from deploy/compose + PROJECT.md §5.4; edit here (this YAML is the source of truth).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-orchestrator
+  labels:
+    app.kubernetes.io/name: aegispulse-orchestrator
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+automountServiceAccountToken: false
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegispulse-orchestrator-config
+  labels:
+    app.kubernetes.io/name: aegispulse-orchestrator
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+data:
+  CASES_URL: http://aegispulse-cases:8085
+  REGISTRY_URL: http://aegispulse-registry:8084
+  RISK_SCORING_URL: http://aegispulse-risk-scoring:8086
+  SERVICE_CLIENT_ID: svc-orchestrator
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aegispulse-orchestrator
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-orchestrator
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+  annotations:
+    aegispulse.io/owner: ryan-waite
+    aegispulse.io/spec: PROJECT.md#54-workload-configuration
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-orchestrator
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: aegispulse-orchestrator
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: orchestrator
+          image: aegispulse-orchestrator
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8090
+          envFrom:
+            - configMapRef:
+                name: aegispulse-env-config
+            - configMapRef:
+                name: aegispulse-orchestrator-config
+          env:
+            - name: AMQP_URL
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-orchestrator-secrets
+                  key: AMQP_URL
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-orchestrator-secrets
+                  key: OTEL_EXPORTER_OTLP_HEADERS
+            - name: SERVICE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-orchestrator-secrets
+                  key: SERVICE_CLIENT_SECRET
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 8090
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8090
+            periodSeconds: 5
+            failureThreshold: 2
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: 8090
+            periodSeconds: 2
+            failureThreshold: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aegispulse-orchestrator
+  labels:
+    app.kubernetes.io/name: aegispulse-orchestrator
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  selector:
+    app.kubernetes.io/name: aegispulse-orchestrator
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-orchestrator-ingress
+  labels:
+    app.kubernetes.io/name: aegispulse-orchestrator
+    app.kubernetes.io/component: networkpolicy
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-orchestrator
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: aegispulse
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openobserve
+      ports:
+        - protocol: TCP
+          port: 5080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rabbitmq
+      ports:
+        - protocol: TCP
+          port: 5672
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 443
+  ingress: []

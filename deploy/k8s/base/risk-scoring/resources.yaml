@@ -1,0 +1,194 @@
+# Generated for Phase 9a from deploy/compose + PROJECT.md §5.4; edit here (this YAML is the source of truth).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-risk-scoring
+  labels:
+    app.kubernetes.io/name: aegispulse-risk-scoring
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: python
+    aegispulse.io/tier: stateless
+automountServiceAccountToken: false
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegispulse-risk-scoring-config
+  labels:
+    app.kubernetes.io/name: aegispulse-risk-scoring
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: python
+    aegispulse.io/tier: stateless
+data:
+  HIGH_RISK_COUNTRIES_DEFAULT: IR,KP,SY,CU,RU
+  REGISTRY_URL: http://aegispulse-registry:8084
+  RISK_MODEL: heuristic
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aegispulse-risk-scoring
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-risk-scoring
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: python
+    aegispulse.io/tier: stateless
+  annotations:
+    aegispulse.io/owner: ryan-waite
+    aegispulse.io/spec: PROJECT.md#54-workload-configuration
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-risk-scoring
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: aegispulse-risk-scoring
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: risk-scoring
+          image: aegispulse-risk-scoring
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8086
+          envFrom:
+            - configMapRef:
+                name: aegispulse-env-config
+            - configMapRef:
+                name: aegispulse-risk-scoring-config
+          env:
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-risk-scoring-secrets
+                  key: OTEL_EXPORTER_OTLP_HEADERS
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-risk-scoring-secrets
+                  key: REDIS_URL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 8086
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8086
+            periodSeconds: 5
+            failureThreshold: 2
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: 8086
+            periodSeconds: 2
+            failureThreshold: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aegispulse-risk-scoring
+  labels:
+    app.kubernetes.io/name: aegispulse-risk-scoring
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: python
+    aegispulse.io/tier: stateless
+spec:
+  selector:
+    app.kubernetes.io/name: aegispulse-risk-scoring
+  ports:
+    - name: http
+      port: 8086
+      targetPort: http
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-risk-scoring-ingress
+  labels:
+    app.kubernetes.io/name: aegispulse-risk-scoring
+    app.kubernetes.io/component: networkpolicy
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-risk-scoring
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: aegispulse
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openobserve
+      ports:
+        - protocol: TCP
+          port: 5080
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegispulse-orchestrator
+      ports:
+        - protocol: TCP
+          port: 8086

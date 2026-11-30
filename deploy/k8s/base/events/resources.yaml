@@ -1,0 +1,227 @@
+# Generated for Phase 9a from deploy/compose + PROJECT.md §5.4; edit here (this YAML is the source of truth).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-events
+  labels:
+    app.kubernetes.io/name: aegispulse-events
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+automountServiceAccountToken: false
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegispulse-events-config
+  labels:
+    app.kubernetes.io/name: aegispulse-events
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+data:
+  REGISTRY_URL: http://aegispulse-registry:8084
+  SCANNER_URL: http://aegispulse-scanner:8087
+  SERVICE_CLIENT_ID: svc-events
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aegispulse-events
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-events
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+  annotations:
+    aegispulse.io/owner: ryan-waite
+    aegispulse.io/spec: PROJECT.md#54-workload-configuration
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-events
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: aegispulse-events
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: events
+          image: aegispulse-events
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8083
+          envFrom:
+            - configMapRef:
+                name: aegispulse-env-config
+            - configMapRef:
+                name: aegispulse-events-config
+          env:
+            - name: AMQP_URL
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-events-secrets
+                  key: AMQP_URL
+            - name: MONGO_URI
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-events-secrets
+                  key: MONGO_URI
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-events-secrets
+                  key: OTEL_EXPORTER_OTLP_HEADERS
+            - name: S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-events-secrets
+                  key: S3_ACCESS_KEY_ID
+            - name: S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-events-secrets
+                  key: S3_SECRET_ACCESS_KEY
+            - name: SERVICE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-events-secrets
+                  key: SERVICE_CLIENT_SECRET
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 8083
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8083
+            periodSeconds: 5
+            failureThreshold: 2
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: 8083
+            periodSeconds: 2
+            failureThreshold: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aegispulse-events
+  labels:
+    app.kubernetes.io/name: aegispulse-events
+    app.kubernetes.io/component: service
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  selector:
+    app.kubernetes.io/name: aegispulse-events
+  ports:
+    - name: http
+      port: 8083
+      targetPort: http
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-events-ingress
+  labels:
+    app.kubernetes.io/name: aegispulse-events
+    app.kubernetes.io/component: networkpolicy
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-events
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: aegispulse
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openobserve
+      ports:
+        - protocol: TCP
+          port: 5080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rabbitmq
+      ports:
+        - protocol: TCP
+          port: 5672
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegispulse-gateway
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegispulse-orchestrator
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegispulse-scheduler-trigger
+      ports:
+        - protocol: TCP
+          port: 8083

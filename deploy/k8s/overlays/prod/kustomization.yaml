@@ -1,0 +1,84 @@
+# Phase 9a overlay: prod (namespace aegispulse, *.rmwhs.com).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: aegispulse
+resources:
+  - ../../base
+  - pdb.yaml
+configMapGenerator:
+  - name: aegispulse-env-config
+    options:
+      disableNameSuffixHash: true
+    literals:
+      - AEGIS_ENV=prod
+      - JWT_AUDIENCE=aegispulse
+      - JWT_ISSUER=aegispulse-registry
+      - LOG_LEVEL=info
+      - OTEL_SERVICE_NAMESPACE=aegispulse
+      # OpenObserve in-cluster OTLP (org aegispulse, MB-10); verified read-only at the first apply
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://openobserve.openobserve.svc.cluster.local:5080/api/aegispulse
+      - S3_ENDPOINT=http://aegispulse-objectstore:8333
+      - S3_REGION=us-east-1
+      - S3_FORCE_PATH_STYLE=true
+      - S3_BUCKET_PREFIX=aegispulse-prod
+      - PUBLIC_OBJECTS_URL=https://aegispulse-objects.rmwhs.com
+      - JWT_SIGNING_KEY_CURRENT_KID=prod-1
+images:
+  - name: aegispulse-gateway
+    newName: registry.rmwhs.com/apps/aegispulse/gateway
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-ingestion
+    newName: registry.rmwhs.com/apps/aegispulse/ingestion
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-files
+    newName: registry.rmwhs.com/apps/aegispulse/files
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-events
+    newName: registry.rmwhs.com/apps/aegispulse/events
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-registry
+    newName: registry.rmwhs.com/apps/aegispulse/registry
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-cases
+    newName: registry.rmwhs.com/apps/aegispulse/cases
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-risk-scoring
+    newName: registry.rmwhs.com/apps/aegispulse/risk-scoring
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-scanner
+    newName: registry.rmwhs.com/apps/aegispulse/scanner
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-doc-extraction
+    newName: registry.rmwhs.com/apps/aegispulse/doc-extraction
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-data-intel
+    newName: registry.rmwhs.com/apps/aegispulse/data-intel
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-orchestrator
+    newName: registry.rmwhs.com/apps/aegispulse/orchestrator
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-console
+    newName: registry.rmwhs.com/apps/aegispulse/console
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-scheduler-trigger
+    newName: registry.rmwhs.com/apps/aegispulse/scheduler-trigger
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-migrate
+    newName: registry.rmwhs.com/apps/aegispulse/migrate
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+patches:
+  - target: { kind: Ingress, name: aegispulse-console }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: aegispulse.rmwhs.com
+  - target: { kind: Ingress, name: aegispulse-api }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: aegispulse-api.rmwhs.com
+  - target: { kind: Ingress, name: aegispulse-objects }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: aegispulse-objects.rmwhs.com

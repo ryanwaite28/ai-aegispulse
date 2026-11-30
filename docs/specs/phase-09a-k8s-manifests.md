@@ -5,7 +5,7 @@
 | Phase / slice | 9 / 9a (9a1 runtimes + edge + jobs; 9a2 data stores + k3d parity) |
 | Requirements | PROJECT.md §5.1–§5.7, §5.9, §9.1–§9.3, §9.8; NFR-03, NFR-05, NFR-06, NFR-11, NFR-15; ADR-0006, ADR-0014, ADR-0015, ADR-0018, ADR-0020 |
 | Owner runtime(s) | `deploy/k8s/`, `ci/lint-k8s.sh`, `ci/check-resource-budget.sh` |
-| Status | PENDING |
+| Status | 9a1 SOURCE-IMPLEMENTED, validated offline (`make lint-k8s`: kubeconform 83/84/6/6 valid, trivy 0 HIGH/CRITICAL, budget OK, isolation OK, secret refs ⊆ catalog); 9a2 PENDING |
 
 ## Scope
 Kubernetes resources for every Phase 0–8 runtime, as Kustomize, validated without a cluster: `kustomize build | kubeconform -strict`, `trivy config`, the resource budget, and the cross-environment check. Nothing is applied to the homelab cluster in 9a. The first apply follows the owner's manual steps MB-07, MB-08, MB-09, MB-10, MB-11, MB-15 and MB-16.
