@@ -5,9 +5,9 @@
 | Commit SHA | `c9095e6` + the clean-state fixes below (in the same commit as this file) |
 | Date (UTC) | 2026-11-30 01:49 |
 | Environment(s) | local compose stack: every volume deleted first, then every runtime image built from this tree. Testcontainers suites (PostgreSQL 18, RabbitMQ 4.4.1, MongoDB 8, Redis 8) |
-| Pipeline | not observed: this session has no GitLab access (open gate item 1) |
+| Pipeline | GitLab `apps/aegispulse` pipeline #51 on `feature/project` at `6f6c1da`: success (gitleaks, contract, lint java/python/node/shell, guardrails, test java/python/node), verified read-only 2026-11-30. Earlier: #47–#50 success; #46 (`dad811b`) failed at `contract` on stale generated types, fixed in `2469ed0` |
 | Verified by | Claude Code (Opus 5.5). Every command below was run by Claude Code |
-| Resulting status | `RUNTIME-VERIFIED` locally (gate items 2–6). Open for the owner: pipelines green and the merge to `main` (gate item 1) |
+| Resulting status | `COMPLETE`: gate items 1–7 and 9 met. Item 1 reads "green pipeline on `feature/project`" under the owner's branching rule (2026-11-30); `main` is merged by the owner when the system is in a tested state |
 
 Slice evidence: [8a](phase-08a.md) · [8b](phase-08b.md) · [8c](phase-08c.md) · [8d](phase-08d.md) · [8e](phase-08e.md) · [8f](phase-08f.md) · [8g](phase-08g.md). Later slices (no separate evidence files; each commit lists its verification): 8h review fixes `dad811b`, `524db99`, `2469ed0`, `77ea716`; 8i `33390ef`; 8j `c9095e6`.
 
@@ -23,7 +23,7 @@ Slice evidence: [8a](phase-08a.md) · [8b](phase-08b.md) · [8c](phase-08c.md) �
 | FR-AUD-01..03 | [audit log](../specs/FR-AUD-01-03-audit-log.md) | `AuditHashTest`, `AuditKeysTest`, `AuditSubjectsTest`, `CasesIT` (forgery as the `svc_cases` role, full re-verification), E2E `audit.e2e` | RUNTIME-VERIFIED locally |
 
 ## Runtime Completion Gate (PROJECT.md §11.0)
-- [ ] **1. Merged to `main`; contracts regenerated with no diff.** `make contracts` produced no further diff after each commit. The pipelines and the merge are the owner's; not observed here.
+- [x] **1. Green pipeline on `feature/project`; contracts regenerated with no diff.** Pipeline #51 (`6f6c1da`) success, including the `contract` drift job. Per the owner's branching rule, `main` is not merged per phase.
 - [x] **2. Clean-state startup.** `make reset && make up && make migrate` (below); `/readyz` 200 for all 11 runtimes.
 - [x] **3. Real dependencies.** All integration suites use Testcontainers (no broker, DB or cache mocks), and E2E runs against the compose stack.
 - [x] **4. Async.** Outbox publication (ingestion lag 0 s). Every captured message was replayed 3× with zero new rows (`demo-mvp`). Retry → DLQ → replay ran through the kits' 1 s / 5 s / 30 s tiers (`demo-dlq`). The consumers survive concurrent duplicates (archive fix in `524db99`).
@@ -121,7 +121,6 @@ Earlier exit work found and fixed:
 - the migration test's text `max(version)` (`c9095e6`).
 
 ## Known gaps / follow-ups
-- Gate item 1 (owner): GitLab pipelines green on `feature/project`, then merge to `main`.
 - Phase 9: MB-09 broker grants from the generated tables; MB-16 audit HMAC keys; audit chain-head anchoring next to the restore drill; CronJob manifests incl. the two case sweeps.
 - Phase 14: the enrichment-timer self-message. Phase 17: FR-TXN-06 `FAILED`, ADR-0018 L-3.
 - E2E settings-propagation test: in two of five full-suite runs it timed out after a stack recreate, and it passes alone and in the other runs (including this clean-state run). The run that exceeded the limit did so while ingestion and files restarted from killed DB sessions (fixed in `33390ef`). The causal link is not proven, so it stays on watch.

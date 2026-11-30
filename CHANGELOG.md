@@ -13,9 +13,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Status
-- Phase 8 exit evidence met locally on a clean-state stack: [phase-08](docs/evidence/phase-08.md). The four exit demos pass, E2E is 367/367, and all review findings are addressed. Open: pipelines green and merge to `main` (owner). Phase 7's clean-state run is included.
+- Phases 7 and 8 are **COMPLETE** on `feature/project` (pipeline #51 green at `6f6c1da`): [phase-08](docs/evidence/phase-08.md), [phase-07](docs/evidence/phase-07.md). The four exit demos pass on a clean-state stack, E2E is 367/367, and all review findings are addressed.
 
 ### Docs
+- `PROJECT.md` §11.0 gate item 1 (owner, 2026-11-30): "green pipeline on `feature/project`". `main` receives only working, tested states, merged by the owner.
 - `PROJECT.md` amendments (2026-11-29):
   - ADR-0018 in §5.7.3, §6.4, §6.5, §8.4 (`PRODUCER_NOT_ALLOWED`) and §9.3 MB-09; the MB-09 runbook names the generated permission tables.
   - §10.4 declares the internal service URLs (`INGESTION_URL`, `FILES_URL`, `EVENTS_URL`, `CASES_URL`, `RISK_SCORING_URL`) with their callers.
