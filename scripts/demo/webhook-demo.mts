@@ -155,7 +155,20 @@ async function main(): Promise<void> {
     out(
       `latest delivery: outcome=${String(d["outcome"])} eventId=${String(d["eventId"])} slot=${String(d["signatureSlot"])}`,
     );
-    out("the event now waits on events.archive.q: http://localhost:15672 → Queues → events.archive.q → Get messages");
+    // Archived and Stage-1 classified by events (FR-EVT-01..03, FR-CLS-01); poll briefly for the consumer.
+    let archived: Record<string, unknown> | undefined;
+    for (let i = 0; i < 30 && archived === undefined; i++) {
+      const r = await call("GET", `/v1/events/${String(d["eventId"])}`, ta);
+      if (r.status === 200) archived = (r.body as { data: Record<string, unknown> }).data;
+      else await new Promise((res) => setTimeout(res, 500));
+    }
+    if (archived === undefined) throw new Error("the event was not archived within 15 s");
+    const c = (archived["classification"] ?? {}) as Record<string, unknown>;
+    out(
+      `archived: status=${String(archived["status"])} sensitivity=${String(c["sensitivity"])} severity publisher=` +
+        `${String(c["publisher_stated_severity"])} → algorithm=${String(c["algorithm_severity"])} → final=` +
+        `${String(c["final_severity"])} (${String(c["rule_version"])})`,
+    );
   } finally {
     await retireDemoAdmins(pa, asTenant, String(user["id"]));
   }

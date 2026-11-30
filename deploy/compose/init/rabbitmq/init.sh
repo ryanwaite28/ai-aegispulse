@@ -31,8 +31,17 @@ grep -v '^#' "$GRANTS/vhost-permissions.txt" | while read -r user configure writ
   echo "user ${user}: configure=${configure} write=${write} read=${read}"
 done
 
+# Topic permissions name exchanges, which exist only after the topology job. During `make up` on a fresh broker they
+# are deferred (exit 0); `make migrate` reruns this after the topology with REQUIRE_TOPIC_PERMISSIONS=1, where a missing
+# exchange is an error, so the grants can never silently stay missing.
 grep -v '^#' "$GRANTS/topic-permissions.txt" | while read -r user exchange write read; do
   [ -n "$user" ] || continue
+  if ! curl -sf -u "$AUTH" "$API/exchanges/$VHOST/$exchange" >/dev/null; then
+    [ "${REQUIRE_TOPIC_PERMISSIONS:-0}" = "1" ] && { echo "rabbitmq init: exchange $exchange missing" >&2; exit 1; }
+    continue
+  fi
   put "topic-permissions/$VHOST/${user}" "{\"exchange\":\"${exchange}\",\"write\":\"$(json_regex "$write")\",\"read\":\"$(json_regex "$read")\"}"
 done
-echo "rabbitmq init: done ($(grep -vc '^#' "$GRANTS/topic-permissions.txt") topic permissions)"
+# The vhost-scoped listing is not an API route; list all and count this vhost's entries.
+applied=$(curl -sf -u "$AUTH" "$API/topic-permissions" | grep -o "\"vhost\":\"$VHOST\"" | wc -l | tr -d ' ')
+echo "rabbitmq init: done (${applied} topic permissions applied)"

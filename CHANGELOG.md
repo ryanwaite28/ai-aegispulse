@@ -12,6 +12,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Status
+- Phase 8 exit evidence met locally on a clean-state stack: [phase-08](docs/evidence/phase-08.md). The four exit demos pass, E2E is 367/367, and all review findings are addressed. Open: pipelines green and merge to `main` (owner). Phase 7's clean-state run is included.
+
 ### Docs
 - `PROJECT.md` amendments (2026-11-29):
   - ADR-0018 in §5.7.3, §6.4, §6.5, §8.4 (`PRODUCER_NOT_ALLOWED`) and §9.3 MB-09; the MB-09 runbook names the generated permission tables.
@@ -20,6 +23,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- Phase 8 exit, clean-state run:
+  - **`make up` on a fresh broker:** topic permissions were applied before the topology existed (`rabbitmq-init` exit 22). They are now deferred to `make migrate`, which requires them.
+  - **Seed after `make reset`:** a remembered tenant id from `.seed-state.json` was reused after the tenant was gone, so the seed and every demo failed with "tenant not found". Stale ids are now dropped.
+  - **Init:** the applied topic-permission count used a non-existent API route.
 - Phase 8 review fixes (architecture and security reviews):
   - **Migration test:** `max(version)` over Flyway's text `version` column compared strings (`'9' > '11'`), so the migration-history assertion failed once cases reached V10; it now compares numerically.
   - **Audit cutover backfill (V11):** V10 snapshotted the cutover from `audit_chain_heads`. That table has FORCE RLS, so even the owning migration role read no rows, and every pre-V10 entry would have failed its next full or user verification. V11 backfills the cutover from the log (the highest unkeyed seq per chain), with FORCE lifted only inside the migration. Found at runtime: the local stack's cutover was empty despite 2,735 legacy entries.

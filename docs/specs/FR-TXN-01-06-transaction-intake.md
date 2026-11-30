@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 08 — Transactions, Scoring & Risk Cases, slice 8a (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/ingestion` (+ gateway `TransactionsController`) |
-| Status | RUNTIME-VERIFIED locally for FR-TXN-01; FR-TXN-06 ingestion read done, the gateway composition with cases lands in slice 8c |
+| Status | RUNTIME-VERIFIED locally (FR-TXN-01, FR-TXN-06 composition; `FAILED` carried to Phase 17) — [phase-08](../evidence/phase-08.md) |
 | Related NFRs | NFR-02 (idempotency), NFR-06 (tenant isolation, RLS) |
 | Related ADRs | ADR-0004 (outbox), ADR-0016 (RLS) |
 
@@ -64,3 +64,7 @@
 | Integration | `tests/integration/transactions.integration.test.ts` (5) | atomic row + schema-valid event; repeat → original; 409; 5 concurrent → 1 row/1 event; tenant isolation; 422/403/TENANT_SUSPENDED |
 | Gateway unit | `files.test.ts` "transaction intake over the gateway" | forwarding, 202 |
 | E2E | `tests/e2e/transactions.e2e.test.ts`, role matrix "Phase 8" | 202 → repeat → 409; 422s; txn.submitted archived on the request's correlation id |
+
+## Decisions (Phase 8 exit, 2026-11-29)
+- **Product decision:** `GET /v1/transactions/{id}` reports `ACCEPTED`, `SCORED` and `CASE_OPENED`, but not yet `FAILED`, because a state that cannot be derived reliably is left out rather than shown wrong (product-manager rule on visible states). `FAILED` needs the link from a transaction to its dead letter (an `eventId` filter on the dead-letter list), carried to Phase 17. Meanwhile a dead-lettered transaction reads `ACCEPTED` and is visible to operators in `/v1/ops/dead-letters`. Alternative rejected: inferring `FAILED` from elapsed time, which would mislabel a slow but healthy saga.
+

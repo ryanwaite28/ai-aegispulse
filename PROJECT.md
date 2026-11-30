@@ -2901,8 +2901,8 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 | 4 | Webhook Ingestion | COMPLETE (gate met: exit items, pipelines green, clean-state run, merged to `main` in !1 (`46ccd5e`, 2026-11-24)) | [phase-04](docs/evidence/phase-04.md) ([4a](docs/evidence/phase-04a.md), [4b](docs/evidence/phase-04b.md), [4c](docs/evidence/phase-04c.md)), [clean-state](docs/evidence/clean-state-2026-11-24.md) |
 | 5 | Files Subsystem | COMPLETE (gate met: exit items, OpenObserve, pipelines green, clean-state run, merged to `main` in !1 (`46ccd5e`, 2026-11-24)) | [phase-05](docs/evidence/phase-05.md) ([5a](docs/evidence/phase-05a.md), [5b](docs/evidence/phase-05b.md), [5c](docs/evidence/phase-05c.md), [5d](docs/evidence/phase-05d.md), [5e](docs/evidence/phase-05e.md)), [clean-state](docs/evidence/clean-state-2026-11-24.md) |
 | 6 | Events Archive & Stage-1 Classification | COMPLETE (gate met: exit items, OpenObserve, pipelines green, clean-state run, merged to `main` in !1 (`46ccd5e`, 2026-11-24)) | [phase-06](docs/evidence/phase-06.md) ([6a](docs/evidence/phase-06a.md), [6b](docs/evidence/phase-06b.md), [6c+6d](docs/evidence/phase-06c.md)), [clean-state](docs/evidence/clean-state-2026-11-24.md) |
-| 7 | Messaging Resilience & Dead Letters | IN PROGRESS (exit items met locally; open: pipelines, merge, clean-state run; FR-MSG-04 dev alert test → Phase 18) | [phase-07](docs/evidence/phase-07.md) |
-| 8 | Transactions, Scoring & Risk Cases (MVP slice) | IN PROGRESS (8a, 8d–8g runtime-verified; 8b, 8c integration-verified and exercised end to end) | [phase-08a](docs/evidence/phase-08a.md), [phase-08b](docs/evidence/phase-08b.md), [phase-08c](docs/evidence/phase-08c.md), [phase-08d](docs/evidence/phase-08d.md), [phase-08e](docs/evidence/phase-08e.md), [phase-08f](docs/evidence/phase-08f.md), [phase-08g](docs/evidence/phase-08g.md) |
+| 7 | Messaging Resilience & Dead Letters | IN PROGRESS (exit items met locally; clean-state run done 2026-11-30 with Phase 8 ([phase-08](docs/evidence/phase-08.md)); open: pipelines, merge; FR-MSG-04 dev alert test → Phase 18) | [phase-07](docs/evidence/phase-07.md) |
+| 8 | Transactions, Scoring & Risk Cases (MVP slice) | IN PROGRESS (exit evidence met locally: clean-state run, E2E 367/367, all four exit demos, reviews and re-review addressed; open: pipelines green + merge to `main`) | [phase-08](docs/evidence/phase-08.md) (slices [08a](docs/evidence/phase-08a.md)–[08g](docs/evidence/phase-08g.md)) |
 | 9 | Kubernetes, IaC & Secrets (homelab dev + prod) | PENDING | — |
 | 10 | CI/CD & DevSecOps Gates | PENDING | — |
 | 11 | Document ETL & Extraction | PENDING | — |
@@ -3211,7 +3211,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 #### FR-TXN-01 / FR-TXN-06 — Transaction intake & status
 - [x] Migration `V6__transaction_submissions.sql` (ingestion already has V4/V5 from Phase 4) ([phase-08a](docs/evidence/phase-08a.md))
 - [x] `TransactionService.submit` (validation, FX currency check, idempotency with body hash), outbox `txn.submitted`; `getTransaction` ([phase-08a](docs/evidence/phase-08a.md))
-- [ ] Gateway `POST /v1/transactions`, `GET /v1/transactions/{id}` (composes ingestion + cases clients) — POST done ([phase-08a](docs/evidence/phase-08a.md)); GET composition ([phase-08c](docs/evidence/phase-08c.md))
+- [x] Gateway `POST /v1/transactions`, `GET /v1/transactions/{id}` (composes ingestion + cases clients) — POST done ([phase-08a](docs/evidence/phase-08a.md)); GET composition ([phase-08c](docs/evidence/phase-08c.md)). `FAILED` is not reported yet (clarification: it needs the transaction ↔ dead-letter link, carried to Phase 17)
 - [x] Tests: key reuse with different body → 409; same body → original response ([phase-08a](docs/evidence/phase-08a.md))
 
 #### FR-TXN-04 — Risk scoring service (heuristic)
@@ -3258,7 +3258,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] ADR-0018 re-review L-3: gateway SSE topic read limits (with FR-SSE-01)
 
 **Phase 8 exit evidence (MVP slice):** compose E2E — signed webhook archived & classified (Stage 1), transaction burst → evaluation → case ESCALATED → audit chain verified; zero duplicates after replaying all queues 3×; trace waterfall across Node → Python → Java.
-**Phase note:** status **`IN PROGRESS`** (2026-11-25). Slice 8a, transaction intake (FR-TXN-01 + the ingestion read of FR-TXN-06), is runtime-verified locally ([phase-08a](docs/evidence/phase-08a.md)). Slice 8b, risk scoring (FR-TXN-04), is integration-verified ([phase-08b](docs/evidence/phase-08b.md)); its call path from the orchestrator is verified with the saga in 8e. Slice 8c (evaluations, case core with audit append, transaction detail view) is integration-verified ([phase-08c](docs/evidence/phase-08c.md)). Slice 8d (audit ingest, list, verify, nightly job) is runtime-verified locally ([phase-08d](docs/evidence/phase-08d.md)). Slice 8e (ScoreTransactionSaga, FR-TEN-08 propagation) is runtime-verified locally ([phase-08e](docs/evidence/phase-08e.md)); it also exercised the 8b scoring path end to end. Slice 8f (policy evaluation, enrichment-timeout and auto-resolve sweeps) is runtime-verified locally ([phase-08f](docs/evidence/phase-08f.md)). Slice 8g (analyst case work, `/v1/cases*`) is runtime-verified locally ([phase-08g](docs/evidence/phase-08g.md)). Next: the exit evidence (burst → ESCALATED → audit verified, replay all queues 3× with zero duplicates, Node → Python → Java trace). Earlier plan: 8c evaluations and case state machine (with the `GET /v1/transactions/{id}` composition), 8d audit log, 8e saga, 8f policy and case work, 8g exit.
+**Phase note:** status **`IN PROGRESS`** (2026-11-30): every exit item is met locally ([phase-08](docs/evidence/phase-08.md)) — signed webhook archived and classified, transaction burst → ESCALATED case → audit chain verified, zero duplicates after replaying every captured message 3×, one trace across Node → Java → Python → Java — on a clean-state stack (reset → up → migrate → seed, E2E 367/367). The architecture review, the security review and the ADR-0018 security re-review are addressed (ADR-0018, ADR-0019). Open: GitLab pipelines green and the merge to `main` (owner). Slices: 8a–8g (evidence files), 8h review fixes, 8i keyed audit chain, 8j replay proof.
 
 ---
 
@@ -3472,6 +3472,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 #### FR-SSE-01 / FR-SSE-02 — Streaming
 - [ ] `gateway/nest-http/src/stream/` (`@Sse` controller returning an RxJS `Observable`): per-pod exclusive queue, tenant/role filter, projection mappers (no payloads), heartbeats, limits, idle timeout, graceful drain on shutdown
 - [ ] Ingress annotations verified for SSE through Cloudflare (buffering off)
+- [ ] Carried from Phase 8: FR-TXN-06 `FAILED` processing status — derived from an OPEN dead letter of the transaction's `txn.submitted` on `orchestrator.txn.q` (needs an `eventId` filter on the dead-letter list, a contract addition); until then a dead-lettered transaction reads `ACCEPTED` and is visible to operators in `/v1/ops/dead-letters`
 - [ ] Tests: two tenants streaming concurrently see only their events; 6th stream → 429
 
 #### Workstream: Gateway hardening (cross-cutting, traces to FR-AUTH-06 and NFR-08)

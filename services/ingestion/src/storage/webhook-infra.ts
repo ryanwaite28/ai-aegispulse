@@ -3,7 +3,8 @@
 import { DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
 import type { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
 import type { Redis } from "ioredis";
-import type { NonceStore, RawStore, TenantStatusPort } from "../service/orchestrators/ingest-webhook.usecase.js";
+import type { NonceStore, RawStore } from "../service/orchestrators/ingest-webhook.usecase.js";
+import type { TenantStatusPort } from "../service/ports.js";
 import type { RawObject, RawObjectSweeper } from "../service/webhook-maintenance.service.js";
 
 export class RedisNonceStore implements NonceStore {

@@ -76,6 +76,8 @@ async function main(): Promise<void> {
 
   for (const t of TENANTS) {
     let id = state[t.slug];
+    // A remembered id outlives `make reset`: keep it only while the tenant still exists.
+    if (id !== undefined && (await call("GET", `/v1/tenants/${id}`, pa)).status === 404) id = undefined;
     if (id === undefined) {
       const r = await call("POST", "/v1/tenants", pa, t, { "idempotency-key": `seed-${t.slug}` });
       if (r.status !== 201) fail(`create tenant ${t.slug}`, r);

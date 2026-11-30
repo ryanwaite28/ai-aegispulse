@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 08 — slice 8c (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/cases` (Java 25 / Spring Boot); gateway `TransactionsController` (GET) |
-| Status | INTEGRATION-VERIFIED (Testcontainers) + runtime on the stack (migrations V3–V5, `/readyz`, E2E GET composition) |
+| Status | RUNTIME-VERIFIED locally (Testcontainers + compose E2E + clean-state run) — [phase-08](../evidence/phase-08.md) |
 | Related | §7.4 DDL, §1.4.4 bands, ADR-0004 (outbox), ADR-0016 (RLS) |
 
 ## Behavior

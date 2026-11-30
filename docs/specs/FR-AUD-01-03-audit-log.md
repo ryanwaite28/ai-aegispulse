@@ -49,3 +49,7 @@
 | Worker unit | `jobs.test.ts` | `cases.verifyAuditChain` is on svc-scheduler-trigger's allowlist |
 | E2E | `tests/e2e/audit.e2e.test.ts`, role matrix | registry user events of the E2E world appear as `REGISTRY_USER_CHANGED` / USER, newest first; chain valid; 422 on a bad seq; tenants see disjoint chains |
 | Runtime | `make trigger JOB=cases-audit-verify` | `processedCount 1014, valid true` on the local stack |
+
+## Clarifications (Phase 8 exit, 2026-11-29)
+- **Clarification:** an event type that `AuditSubjects` does not map is acknowledged and logged as `audit.ingest.ignored` (the consumer metric counts it as `duplicate`). It cannot normally arrive: the queue binds only audited families, and ADR-0018's routing-key and producer checks refuse anything else before the handler runs. A separate `IGNORED` outcome would exist only in the Java kit, so it was not added.
+

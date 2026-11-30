@@ -2,6 +2,7 @@
 //   source lookup (pre-tenant definer) → tenant status → signature (CURRENT, unexpired PREVIOUS) → skew → Redis nonce
 //   → payload schema → raw object PUT (before the transaction) → tenant transaction: delivery row (+ outbox when
 //   ACCEPTED). Every rejection increments aegispulse_webhook_rejected_total{source,reason} and logs without the body.
+import type { TenantStatusPort } from "../ports.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Principal } from "@aegispulse/ts-platform/auth";
 import { hasRole } from "@aegispulse/ts-platform/auth";
@@ -30,9 +31,7 @@ export interface NonceStore {
 export interface RawStore {
   put(key: string, body: Buffer, sha256: string): Promise<void>;
 }
-export interface TenantStatusPort {
-  isActive(tenantId: string): Promise<boolean>;
-}
+export type { TenantStatusPort } from "../ports.js";
 
 export interface IngestInput {
   readonly sourceKey: string;

@@ -18,7 +18,7 @@ import type { GatewayOperationId, GatewayRoute } from "@aegispulse/contracts/gen
 import { intakeViolations, requestHash, type TransactionInput } from "../domain/transaction.js";
 import type { TransactionRecord, TransactionRepository } from "../db/transactions.repository.js";
 import { correlationId, txnSubmitted } from "./events.js";
-import type { TenantStatusPort } from "./orchestrators/ingest-webhook.usecase.js";
+import type { TenantStatusPort } from "./ports.js";
 
 const ROUTES = JSON.parse(
   readFileSync(fileURLToPath(import.meta.resolve("@aegispulse/contracts/gateway-routes")), "utf8"),

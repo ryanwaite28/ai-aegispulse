@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 08 — slice 8b (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/risk-scoring` (Python/FastAPI) |
-| Status | INTEGRATION-VERIFIED; runtime: `/readyz` and auth on the stack. The orchestrator call path is verified in 8e (saga) |
+| Status | RUNTIME-VERIFIED locally (saga path, `demo-mvp` burst, parallel-burst integration test) — [phase-08](../evidence/phase-08.md) |
 | Related | §1.4.4, §7.7 (`feat:*`), FR-TEN-08 (settings supplied by the caller) |
 
 ## 1. Requirement (verbatim)

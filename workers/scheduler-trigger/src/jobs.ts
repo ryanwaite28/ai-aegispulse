@@ -39,10 +39,6 @@ export const JOBS = {
     baseUrl: (c) => c.FILES_URL,
     timeoutMs: 900_000,
   },
-  /**
-   * FR-AUD-03, nightly: verify every tenant's audit chain from its last verified seq; a broken chain emits
-   * notification.requested N-06 (cases) and stays unverified. processedCount = entries checked.
-   */
   /** FR-CASE-02, every 5 min: ENRICHING cases past their 10-min enrichment deadline get their policy evaluation. */
   "cases-enrichment-timeouts": {
     service: "cases",
@@ -57,6 +53,10 @@ export const JOBS = {
     baseUrl: (c) => c.CASES_URL,
     timeoutMs: 300_000,
   },
+  /**
+   * FR-AUD-03, nightly: verify every tenant's audit chain from its last verified seq (every Sunday UTC from seq 1, ADR-0019 / M-3); a broken chain emits
+   * notification.requested N-06 (cases) and stays unverified. processedCount = entries checked.
+   */
   "cases-audit-verify": {
     service: "cases",
     action: "verifyAuditChain",
