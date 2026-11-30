@@ -1,0 +1,61 @@
+import { CreateBucketCommand, type PutBucketVersioningCommand, S3ServiceException } from "@aws-sdk/client-s3";
+import { describe, expect, it } from "vitest";
+import { ensureBuckets, type S3Sender } from "./buckets.js";
+
+class Recorder implements S3Sender {
+  readonly calls: string[] = [];
+  constructor(private readonly existing: Set<string> = new Set()) {}
+  send(command: CreateBucketCommand | PutBucketVersioningCommand): Promise<never> {
+    const bucket = command.input.Bucket ?? "";
+    if (command instanceof CreateBucketCommand) {
+      this.calls.push(`create ${bucket}`);
+      if (this.existing.has(bucket)) {
+        return Promise.reject(
+          new S3ServiceException({ name: "BucketAlreadyOwnedByYou", $fault: "client", $metadata: {} }),
+        );
+      }
+    } else {
+      this.calls.push(`version ${bucket}`);
+    }
+    return Promise.resolve({ $metadata: {} } as never);
+  }
+}
+
+describe("FR-FILE / §7.8 buckets job", () => {
+  it("creates the six buckets for the prefix and versions raw and backups only", async () => {
+    const s3 = new Recorder();
+    const out = await ensureBuckets(s3, "aegispulse-dev");
+    expect(out.map((o) => o.bucket)).toEqual([
+      "aegispulse-dev-raw",
+      "aegispulse-dev-quarantine",
+      "aegispulse-dev-artifacts",
+      "aegispulse-dev-archive",
+      "aegispulse-dev-analytics",
+      "aegispulse-dev-backups",
+    ]);
+    expect(s3.calls.filter((c) => c.startsWith("version"))).toEqual([
+      "version aegispulse-dev-raw",
+      "version aegispulse-dev-backups",
+    ]);
+  });
+
+  it("is idempotent: an existing bucket is reported, not an error, and keeps versioning on", async () => {
+    const s3 = new Recorder(new Set(["aegispulse-prod-raw"]));
+    const out = await ensureBuckets(s3, "aegispulse-prod");
+    expect(out[0]).toEqual({ bucket: "aegispulse-prod-raw", created: false, versioned: true });
+    expect(s3.calls).toContain("version aegispulse-prod-raw");
+  });
+
+  it("rejects a prefix outside aegispulse-{local|dev|prod} before any call (NFR-06 isolation)", async () => {
+    const s3 = new Recorder();
+    await expect(ensureBuckets(s3, "aegispulse-staging")).rejects.toThrow(/S3_BUCKET_PREFIX/);
+    expect(s3.calls).toEqual([]);
+  });
+
+  it("propagates any other S3 error", async () => {
+    const failing: S3Sender = {
+      send: () => Promise.reject(new S3ServiceException({ name: "AccessDenied", $fault: "client", $metadata: {} })),
+    };
+    await expect(ensureBuckets(failing, "aegispulse-local")).rejects.toThrow();
+  });
+});

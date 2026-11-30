@@ -66,6 +66,9 @@ images:
   - name: aegispulse-migrate
     newName: registry.rmwhs.com/apps/aegispulse/migrate
     newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-tools
+    newName: registry.rmwhs.com/apps/aegispulse/tools
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
 patches:
   - target: { kind: Ingress, name: aegispulse-console }
     patch: |-

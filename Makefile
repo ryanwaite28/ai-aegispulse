@@ -144,8 +144,10 @@ chaos: ## Chaos scenario (SCENARIO=name; dev/local only)
 trigger: ## Run a scheduler-trigger job against the local stack (JOB=name, e.g. ingestion-secret-expiry)
 	@test -n "$(JOB)" || { echo "usage: make trigger JOB=<job>" >&2; exit 2; }
 	$(COMPOSE) --profile tools run --rm --build scheduler-trigger $(JOB)
-k3d-up k3d-down: ## Optional k3d parity cluster
-	$(call not_yet,Phase 9)
+k3d-up: ## k3d parity cluster: k3d-local overlay (data stores + Jobs; runtimes in 9a3), images from `make images`
+	@scripts/dev/k3d.sh up
+k3d-down: ## Delete the k3d parity cluster
+	@scripts/dev/k3d.sh down
 env-sleep env-wake env-reset: ## Dev namespace sleep/wake/reset (refuses prod)
 	@if [ "$(ENV)" = "prod" ]; then echo "refused: $@ never targets prod (ADR-0014)" >&2; exit 1; fi
 	$(call not_yet,Phase 9)

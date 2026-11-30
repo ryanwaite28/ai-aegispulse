@@ -1,0 +1,22 @@
+{
+  "name": "@aegispulse/cluster-jobs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "aegispulse-tools image: pre-rollout one-shot Jobs that are not owned by one service runtime (PROJECT.md §5.3, §6.1): RabbitMQ topology assertion and object-store bucket creation. Runs TypeScript with tsx; no build step.",
+  "type": "module",
+  "scripts": {
+    "buckets": "tsx src/buckets.ts",
+    "test": "vitest run --dir src",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@aegispulse/contracts": "workspace:*",
+    "@aws-sdk/client-s3": "3.1175.0",
+    "tsx": "4.23.15"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "6.0.3",
+    "vitest": "5.1.1"
+  }
+}

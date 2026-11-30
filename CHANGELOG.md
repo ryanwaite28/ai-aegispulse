@@ -13,6 +13,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- Phase 9a2 ([spec](docs/specs/phase-09a-k8s-manifests.md), [evidence](docs/evidence/phase-09a2.md)):
+  - **Data stores:** StatefulSets for postgres, mongo (rs0), redis and the SeaweedFS object store, on the storage node with its toleration. Each has `local-path` volume claims sized per §5.4, numeric non-root users, a read-only root FS, and precise ingress policies with no egress. Config is rendered from the compose templates, with lint-enforced copies.
+  - **`aegispulse-tools` image** (`deploy/jobs`, `deploy/docker/tools.Dockerfile`) for the topology and bucket Jobs. Compose's `objectstore-init` uses it too, replacing the run-time `pip install boto3`.
+  - **Jobs:** Mongo rs-init, Mongo migrations (events image), topology and buckets. The catalog gains the reference key `rabbitmq.AMQP_URL_TOPOLOGY`.
+  - **`make k3d-up` / `make k3d-down`:** a local k3d cluster with a tainted storage node, the `k3d-local` overlay (Pod Security `restricted`), and Secrets built from `.env` in memory.
+  - **`ci/lint-k8s.sh`:** now also renders `k3d-local`, and check 6 fails if a k8s init copy differs from its compose original.
 - Phase 9a1, Kubernetes manifests ([spec](docs/specs/phase-09a-k8s-manifests.md)):
   - **Base (`deploy/k8s/base`):** 11 runtimes plus console and ClamAV, each with its Deployment, Service, ServiceAccount, ConfigMap and NetworkPolicy. Containers follow the §5.4 security context and resources, with a preferred worker affinity (ClamAV: required, for its PVC). Secrets come only through `secretKeyRef` to `aegispulse-{folder}-secrets`.
   - **NetworkPolicies:** default-deny and DNS. Each component's ingress side allows only its §5.7.4 callers.
@@ -43,6 +49,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- Phase 9a2, found running the manifests on k3d:
+  - **Node images** declared `USER node`, which Kubernetes `runAsNonRoot` cannot verify, so the kubelet would refuse them. They now use `USER 1000:1000`, the same user.
+  - **`render.sh`** now follows ConfigMap-volume symlinks.
+  - **Mongo:** the keyfile umask no longer leaks into `mongod`.
+  - **`topology-assert.ts`** compares real paths in its main-module check. Through a symlinked package path it exited 0 without asserting anything.
 - CI: pipeline for `02f3ed1` failed in `check:guardrails` because `ci/check-resource-budget.sh` called `kubectl kustomize` in an image without kubectl once overlays existed. The script now uses the pinned standalone `kustomize` (kubectl only as a fallback, a clear exit 2 if neither exists); the overlay budget runs in the new `lint:manifests` job (§9.2) through `ci/lint-k8s.sh`, with kustomize, kubeconform and trivy installed by `ci/install-k8s-tools.sh` and verified against committed release sha256 sums. `check:guardrails` keeps the budget checker's fixture self-tests.
 - Phase 8 exit, clean-state run:
   - **`make up` on a fresh broker:** topic permissions were applied before the topology existed (`rabbitmq-init` exit 22). They are now deferred to `make migrate`, which requires them.

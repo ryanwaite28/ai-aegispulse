@@ -209,3 +209,366 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/part-of: aegispulse
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-jobs
+  labels:
+    app.kubernetes.io/name: aegispulse-jobs
+    app.kubernetes.io/component: migration
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+automountServiceAccountToken: false
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: aegispulse-mongo-rs-init
+  labels:
+    app.kubernetes.io/name: aegispulse-mongo-rs-init
+    app.kubernetes.io/component: migration
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: stateless
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aegispulse-mongo-rs-init
+        app.kubernetes.io/component: migration
+        app.kubernetes.io/part-of: aegispulse
+        app.kubernetes.io/managed-by: kustomize
+        aegispulse.io/runtime: static
+        aegispulse.io/tier: stateless
+    spec:
+      restartPolicy: Never
+      serviceAccountName: aegispulse-jobs
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      containers:
+        - name: job
+          image: mongo:8.0.38
+          imagePullPolicy: IfNotPresent
+          command:
+            - bash
+            - -c
+            - 'mongosh --quiet --norc --host aegispulse-mongo-0.aegispulse-mongo:27017
+              -u aegis_admin -p "$MONGO_ADMIN_PASSWORD" --authenticationDatabase admin
+              --eval "try { rs.status().ok } catch (e) { rs.initiate({_id:''rs0'',members:[{_id:0,host:''aegispulse-mongo-0.aegispulse-mongo:27017''}]}).ok
+              }" | grep -q 1 && echo ''mongo-rs-init: rs0 ready'''
+          env:
+            - name: HOME
+              value: /tmp
+            - name: MONGO_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-mongo-secrets
+                  key: MONGO_ADMIN_PASSWORD
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: aegispulse-migrate-mongo
+  labels:
+    app.kubernetes.io/name: aegispulse-migrate-mongo
+    app.kubernetes.io/component: migration
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aegispulse-migrate-mongo
+        app.kubernetes.io/component: migration
+        app.kubernetes.io/part-of: aegispulse
+        app.kubernetes.io/managed-by: kustomize
+        aegispulse.io/runtime: node
+        aegispulse.io/tier: stateless
+    spec:
+      restartPolicy: Never
+      serviceAccountName: aegispulse-jobs
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      containers:
+        - name: job
+          image: aegispulse-events
+          imagePullPolicy: IfNotPresent
+          command:
+            - node_modules/.bin/migrate-mongo
+          args:
+            - up
+            - -f
+            - src/db/migrate-mongo-config.cjs
+          env:
+            - name: MONGO_MIG_EVENTS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-mongo-secrets
+                  key: MONGO_MIG_EVENTS_PASSWORD
+            - name: MONGO_MIGRATE_URI
+              value: mongodb://mig_events:$(MONGO_MIG_EVENTS_PASSWORD)@aegispulse-mongo-0.aegispulse-mongo:27017/aegispulse_events?authSource=admin&replicaSet=rs0
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: aegispulse-topology
+  labels:
+    app.kubernetes.io/name: aegispulse-topology
+    app.kubernetes.io/component: migration
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aegispulse-topology
+        app.kubernetes.io/component: migration
+        app.kubernetes.io/part-of: aegispulse
+        app.kubernetes.io/managed-by: kustomize
+        aegispulse.io/runtime: node
+        aegispulse.io/tier: stateless
+    spec:
+      restartPolicy: Never
+      serviceAccountName: aegispulse-jobs
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      containers:
+        - name: job
+          image: aegispulse-tools
+          imagePullPolicy: IfNotPresent
+          args:
+            - topology
+          env:
+            - name: AMQP_URL
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-rabbitmq-secrets
+                  key: AMQP_URL_TOPOLOGY
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: aegispulse-buckets
+  labels:
+    app.kubernetes.io/name: aegispulse-buckets
+    app.kubernetes.io/component: migration
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aegispulse-buckets
+        app.kubernetes.io/component: migration
+        app.kubernetes.io/part-of: aegispulse
+        app.kubernetes.io/managed-by: kustomize
+        aegispulse.io/runtime: node
+        aegispulse.io/tier: stateless
+    spec:
+      restartPolicy: Never
+      serviceAccountName: aegispulse-jobs
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/worker
+                    operator: In
+                    values:
+                      - "true"
+      containers:
+        - name: job
+          image: aegispulse-tools
+          imagePullPolicy: IfNotPresent
+          args:
+            - buckets
+          envFrom:
+            - configMapRef:
+                name: aegispulse-env-config
+          env:
+            - name: S3_ADMIN_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-objectstore-secrets
+                  key: S3_ADMIN_ACCESS_KEY
+            - name: S3_ADMIN_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-objectstore-secrets
+                  key: S3_ADMIN_SECRET_KEY
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-topology-egress
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-topology
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rabbitmq
+      ports:
+        - protocol: TCP
+          port: 5672

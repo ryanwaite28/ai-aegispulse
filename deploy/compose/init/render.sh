@@ -1,8 +1,9 @@
 #!/bin/sh
 # Renders *.tmpl files under /templates into /rendered, replacing __NAME__ with the value of env var NAME.
 # Generated secrets are hex/base64url (no '|' or '&'), which keeps sed substitution safe.
+# Follows symlinks and skips '..*' entries so Kubernetes configMap/projected volumes (..data → ..<timestamp>) work too.
 set -eu
-find /templates -name '*.tmpl' | while read -r tpl; do
+find -L /templates -name '*.tmpl' ! -path '*/..*' | while read -r tpl; do
   rel=${tpl#/templates/}
   out="/rendered/${rel%.tmpl}"
   mkdir -p "$(dirname "$out")"

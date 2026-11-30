@@ -13,6 +13,8 @@ services:
     volumes:
       - ./init:/templates:ro
       - rendered:/rendered
+    environment:
+      S3_BUCKET_PREFIX: aegispulse-local # s3.json.tmpl scopes identities to this environment's buckets
     entrypoint: ["/bin/sh", "/templates/render.sh"]
     restart: "no"
 
@@ -141,12 +143,17 @@ services:
     mem_limit: 768m
 
   objectstore-init:
-    image: python:3.13-alpine
+    # Same aegispulse-tools image and bucket script as the cluster Job (spec phase-09a); no run-time package install.
+    image: aegispulse-tools:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/tools.Dockerfile
     env_file: ../../.env
-    volumes:
-      - ./init/objectstore/buckets.py:/buckets.py:ro
-      - pipcache:/root/.cache/pip
-    entrypoint: ["/bin/sh", "-c", "pip install -q --disable-pip-version-check boto3==1.44.9 && python /buckets.py"]
+    environment:
+      S3_ENDPOINT: http://objectstore:8333
+      S3_REGION: us-east-1
+      S3_BUCKET_PREFIX: aegispulse-local
+    command: ["buckets"]
     depends_on:
       objectstore: { condition: service_healthy }
     restart: "no"
@@ -699,4 +706,3 @@ volumes:
   objdata: {}
   clamdb: {}
   o2data: {}
-  pipcache: {}

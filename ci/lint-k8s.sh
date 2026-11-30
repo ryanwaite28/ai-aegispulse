@@ -5,12 +5,13 @@
 #   3. trivy config (HIGH, CRITICAL) on the overlay renders
 #   4. ci/check-resource-budget.sh (NFR-03 per node tier)
 #   5. secret keys referenced by each runtime ⊆ its Infisical catalog folder (deploy/infisical/secrets-catalog.yaml)
+#   6. data-store init copies under deploy/k8s/base/*/files equal their deploy/compose/init originals (one source of truth)
 # Tools (docs/steering/tech.md): kustomize, kubeconform, trivy, uv. Exit non-zero on the first failing check group.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
-renders=(overlays/dev overlays/prod bootstrap/dev bootstrap/prod)
+renders=(overlays/dev overlays/prod overlays/k3d-local bootstrap/dev bootstrap/prod)
 
 echo "== 1. build + kubeconform"
 for r in "${renders[@]}"; do
@@ -59,6 +60,10 @@ for doc in yaml.safe_load_all(open(render)):
     spec = doc.get("spec", {})
     pod = (spec.get("template") or spec.get("jobTemplate", {}).get("spec", {}).get("template") or {}).get("spec", {})
     for ctr in pod.get("containers", []) + pod.get("initContainers", []):
+        for src in ctr.get("envFrom", []) or []:
+            name = (src.get("secretRef") or {}).get("name")
+            if name and name.removeprefix("aegispulse-").removesuffix("-secrets") not in folders:
+                bad.append(f"{doc['kind']}/{doc['metadata']['name']}: envFrom {name} is not a catalog folder")
         for e in ctr.get("env", []) or []:
             ref = (e.get("valueFrom") or {}).get("secretKeyRef")
             if not ref:
@@ -70,5 +75,20 @@ for b in bad:
     print("FAIL", b)
 sys.exit(1 if bad else 0)
 PY
+echo "ok"
+
+echo "== 6. k8s init copies = compose originals"
+copies=(
+  "common/files/render.sh:render.sh"
+  "postgres/files/01-roles-schemas.sh:postgres/01-roles-schemas.sh"
+  "mongo/files/01-users.js:mongo/01-users.js"
+  "redis/files/redis.conf.tmpl:redis/redis.conf.tmpl"
+  "objectstore/files/s3.json.tmpl:objectstore/s3.json.tmpl"
+)
+for pair in "${copies[@]}"; do
+  k8s="$root/deploy/k8s/base/${pair%%:*}"; compose="$root/deploy/compose/init/${pair#*:}"
+  if ! cmp -s "$k8s" "$compose"; then echo "FAIL ${pair%%:*} differs from deploy/compose/init/${pair#*:} (copy it over)"; fail=1; fi
+done
+[[ $fail -eq 0 ]] || exit 1
 echo "ok"
 echo "lint-k8s: all checks passed"

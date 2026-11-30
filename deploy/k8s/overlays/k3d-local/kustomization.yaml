@@ -1,0 +1,50 @@
+# Phase 9a k3d-local parity overlay (spec docs/specs/phase-09a-k8s-manifests.md): the same base on a throwaway k3d
+# cluster (`make k3d-up`). Namespace aegispulse-local, local images imported with `k3d image import`, Secrets built from
+# the local .env by scripts/dev/k3d_secrets.py (no Infisical Operator). 9a2 scope: data stores and their Jobs; the
+# runtimes join in 9a3.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: aegispulse-local
+resources:
+  - namespace.yaml
+  - ../../base/common
+  - ../../base/postgres
+  - ../../base/mongo
+  - ../../base/redis
+  - ../../base/objectstore
+  - ../../base/jobs
+configMapGenerator:
+  - name: aegispulse-env-config
+    options:
+      disableNameSuffixHash: true
+    literals:
+      - AEGIS_ENV=local
+      - S3_ENDPOINT=http://aegispulse-objectstore:8333
+      - S3_REGION=us-east-1
+      - S3_FORCE_PATH_STYLE=true
+      - S3_BUCKET_PREFIX=aegispulse-local
+images:
+  - name: aegispulse-events
+    newTag: local
+  - name: aegispulse-tools
+    newTag: local
+  - name: aegispulse-migrate
+    newTag: local
+  - name: aegispulse-registry
+    newTag: local
+patches:
+  # Not in 9a2's k3d scope: the platform-admin bootstrap needs the registry runtime, the topology Job a broker.
+  - target: { kind: Job, name: aegispulse-registry-bootstrap }
+    patch: |-
+      $patch: delete
+      apiVersion: batch/v1
+      kind: Job
+      metadata:
+        name: aegispulse-registry-bootstrap
+  - target: { kind: Job, name: aegispulse-topology }
+    patch: |-
+      $patch: delete
+      apiVersion: batch/v1
+      kind: Job
+      metadata:
+        name: aegispulse-topology

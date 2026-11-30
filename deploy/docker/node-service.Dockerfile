@@ -21,5 +21,6 @@ ENV NODE_ENV=production \
     NODE_OPTIONS="--max-old-space-size=${MAX_OLD_SPACE_MB}"
 WORKDIR /app
 COPY --from=build /out /app
-USER node
+# The image's "node" user, numeric so Kubernetes runAsNonRoot can verify it is not root.
+USER 1000:1000
 ENTRYPOINT ["node", "--import", "@aegispulse/ts-platform/telemetry/register", "dist/main.js"]

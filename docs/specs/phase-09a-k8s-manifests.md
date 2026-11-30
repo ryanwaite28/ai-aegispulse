@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Phase / slice | 9 / 9a (9a1 runtimes + edge + jobs; 9a2 data stores + k3d parity) |
+| Phase / slice | 9 / 9a (9a1 runtimes + edge + jobs; 9a2 data stores + tools image + store Jobs, k3d-verified; 9a3 runtimes on k3d + security review) |
 | Requirements | PROJECT.md §5.1–§5.7, §5.9, §9.1–§9.3, §9.8; NFR-03, NFR-05, NFR-06, NFR-11, NFR-15; ADR-0006, ADR-0014, ADR-0015, ADR-0018, ADR-0020 |
-| Owner runtime(s) | `deploy/k8s/`, `ci/lint-k8s.sh`, `ci/check-resource-budget.sh` |
-| Status | 9a1 SOURCE-IMPLEMENTED, validated offline (`make lint-k8s`: kubeconform 83/84/6/6 valid, trivy 0 HIGH/CRITICAL, budget OK, isolation OK, secret refs ⊆ catalog); 9a2 PENDING |
+| Owner runtime(s) | `deploy/k8s/`, `deploy/jobs/` (`aegispulse-tools`), `ci/lint-k8s.sh`, `ci/check-resource-budget.sh`, `scripts/dev/k3d.sh` |
+| Status | 9a1 SOURCE-IMPLEMENTED, validated offline. 9a2 SOURCE-IMPLEMENTED and run on k3d (`make k3d-up`: four stores Ready on the tainted storage node, all store Jobs complete, NetworkPolicy negative test). `make lint-k8s`: kubeconform 110/111/6/6 valid, trivy 0 HIGH/CRITICAL, budget OK, isolation OK, secret refs ⊆ catalog, init copies = compose. 9a3 PENDING |
 
 ## Scope
 Kubernetes resources for every Phase 0–8 runtime, as Kustomize, validated without a cluster: `kustomize build | kubeconform -strict`, `trivy config`, the resource budget, and the cross-environment check. Nothing is applied to the homelab cluster in 9a. The first apply follows the owner's manual steps MB-07, MB-08, MB-09, MB-10, MB-11, MB-15 and MB-16.
@@ -69,28 +69,53 @@ Each CronJob runs `scheduler-trigger` with the SERVICE credentials (`aegispulse-
 ## Jobs (pre-rollout, §5.3, ordered topology → migrations → Deployments)
 | Job | Image | Notes |
 |---|---|---|
-| `aegispulse-migrate-postgres-{sha}` | `aegispulse-migrate` (exists: Flyway, all five schemas as `mig_*`) | `backoffLimit: 1`, `ttlSecondsAfterFinished: 86400` |
-| `aegispulse-migrate-mongo-{sha}` | **new** `aegispulse-tools` image | migrate-mongo as `mig_events` |
-| `aegispulse-topology-{sha}` | **new** `aegispulse-tools` image | `topology-assert` as `aegis_topology`. Broker grants are applied by MB-09 from the generated tables (ADR-0018), never by a Job |
+| `aegispulse-mongo-rs-init` | `mongo:8.0.38` | Initiates the single-member `rs0` (member `aegispulse-mongo-0.aegispulse-mongo:27017`); a no-op once it exists. `backoffLimit: 6` |
+| `aegispulse-migrate-postgres-{sha}` | `aegispulse-migrate` (Flyway, all five schemas as `mig_*`) | `backoffLimit: 1`, `ttlSecondsAfterFinished: 86400` |
+| `aegispulse-migrate-mongo-{sha}` | `aegispulse-events` | `migrate-mongo up` as `mig_events`. The events image already ships `migrate-mongo` and its migrations, the same way the registry image runs its bootstrap command. `MONGO_MIGRATE_URI` is composed in the pod from `mongo.MONGO_MIG_EVENTS_PASSWORD` (`$(VAR)` expansion), so no new secret key |
+| `aegispulse-topology-{sha}` | `aegispulse-tools` (`topology`) | `topology-assert` as `aegis_topology`, `AMQP_URL` from the catalog reference key `rabbitmq.AMQP_URL_TOPOLOGY` (composed in Infisical, like the runtimes' `AMQP_URL`). Egress only to the `rabbitmq` namespace :5672. Broker grants are applied by MB-09 from the generated tables (ADR-0018), never by a Job |
+| `aegispulse-buckets-{sha}` | `aegispulse-tools` (`buckets`) | `aegispulse-{env}-*`, versioning on raw/backups, as the object-store admin identity. Prefix restricted to `aegispulse-(local|dev|prod)` |
 | `aegispulse-registry-bootstrap-{sha}` | `aegispulse-registry` (`bootstrap-platform-admin`) | first PLATFORM_ADMIN (FR-TEN-09, MB-15) |
-| `aegispulse-seed-{sha}` (dev only) | `aegispulse-tools` | the demo tenants (§5.3: dev all, prod demo only) |
+| `aegispulse-seed` (dev only) | — | **Moved to 9c**, with `make env-reset ENV=dev`. The seed calls the public API, so it needs the deployed runtimes and the MB-15 platform admin, and its id state needs a durable home in-cluster |
 
-**Design decision: one `aegispulse-tools` image** (Node 24 + the contracts package compiled + `migrate-mongo` + the seed script). One small image serves every node-based one-shot Job, rather than an image per Job (§5.4 capacity, ADR-0006 supply chain). It is added to `make images` and the Phase 10 build matrix. It holds no secrets and receives them from `secretKeyRef` like the runtimes.
+**Design decision: `aegispulse-tools`** (`deploy/jobs`, workspace package `@aegispulse/cluster-jobs`; `deploy/docker/tools.Dockerfile`). One small Node image for the one-shot Jobs that no single runtime owns: topology and buckets. It is built like the Node services (`pnpm deploy --prod`, numeric non-root user, read-only root FS; largest layer 56 MB) and runs TypeScript with `tsx`, so there is no second build of the contracts scripts. A fixed dispatcher (`topology [--check] | buckets`) is the entrypoint, with no shell passthrough. Compose's `objectstore-init` uses the same image and script, which removed the run-time `pip install boto3`. It holds no secrets.
 
 ## Data stores (9a2)
-- StatefulSets for postgres, mongo (`rs0` with an init Job), redis and objectstore. Each has `nodeSelector: {dedicated: storage}` **and** the `dedicated=storage:NoSchedule` toleration from the first apply, and `local-path` PVCs (prod sizes §5.3, dev sizes §5.4).
-- Init containers render the same templates compose renders: `deploy/compose/init/{postgres,mongo,redis,objectstore}`. The k8s copies live under `deploy/k8s/base/{store}/files/`, because Kustomize's load restrictor forbids parent paths. `ci/lint-k8s.sh` fails if a copy differs from its compose original.
+- StatefulSets `aegispulse-{postgres,mongo,redis,objectstore}`, one replica each. Each has `nodeSelector: {dedicated: storage}` **and** the `dedicated=storage:NoSchedule` toleration from the first apply. Storage is a `local-path` `volumeClaimTemplate` (prod sizes 20/20/1/60 Gi, dev 5/5/1/15 Gi per §5.4) with `persistentVolumeClaimRetentionPolicy: Retain`.
+- Requests and limits come from §5.4 (dev overlay: halved requests, same limits). Storage-tier totals: prod 650m / 1600Mi, dev 275m / 816Mi.
+- **Security:** every store runs as the image's own numeric user (postgres 70, mongo 999, redis 999:1000, SeaweedFS 1000), with `runAsNonRoot`, `RuntimeDefault` seccomp, a read-only root FS, ALL capabilities dropped and `automountServiceAccountToken: false`. The k3d namespace enforces Pod Security `restricted`, and the stores pass it.
+- **Config rendering:** the same templates compose uses.
+  - Postgres and Mongo run their `docker-entrypoint-initdb.d` scripts. These are delivered as **Secrets** (`secretGenerator`), not ConfigMaps. They contain no secret values, only the names of the password variables, but trivy KSV-0109 flags such names in a ConfigMap, and a Secret holds the gate without an exception.
+  - Redis and SeaweedFS render `redis.conf` / `s3.json` in a `render-config` init container (`alpine`, compose's `render.sh` unchanged) into a memory-backed `emptyDir`.
+  - The bucket names in `s3.json.tmpl` are `__S3_BUCKET_PREFIX__-*`, so identities are scoped to that environment's buckets.
+- **Copies:** the k8s copies live under `deploy/k8s/base/{store}/files/` (`common/files/render.sh`), because Kustomize's load restrictor forbids parent paths. `ci/lint-k8s.sh` check 6 fails if a copy differs from its compose original.
+- **Mongo:** the keyfile is written `0400` to `/tmp` from the secret, in a subshell so the restrictive umask does not reach `mongod`. A headless Service gives the replica-set member a stable name.
+- **Ingress (precise):**
+  - postgres ← ingestion, files, registry, cases, data-intel, migrate-postgres, registry-bootstrap;
+  - mongo ← events, migrate-mongo, mongo-rs-init (and itself);
+  - redis ← ingestion, files, registry, risk-scoring;
+  - objectstore ← files, ingestion, doc-extraction, events, data-intel, buckets Job and `ingress-nginx`.
+  - Stores have no egress beyond DNS. The backup CronJobs (9d) join the postgres, mongo and objectstore lists.
+
+## k3d parity (`make k3d-up` / `make k3d-down`)
+- **Cluster:** `scripts/dev/k3d.sh` creates `aegispulse-local` with one server (labelled worker) and one agent (`dedicated=storage`, tainted), the ADR-0015 layout. It never touches `~/.kube/config`; its kubeconfig is `~/.cache/aegispulse/k3d-kubeconfig`.
+- **Images:** `k3d image import` loads the `:local` images.
+- **Secrets:** built from `.env` by `scripts/dev/k3d_secrets.py` through `docker compose config` in memory, then piped to `kubectl apply -f -` without being printed.
+- **Apply order:** the stores, then the Jobs one by one.
+- **Overlay:** `overlays/k3d-local` (namespace `aegispulse-local`, Pod Security `restricted`) currently lists the store components and Jobs. 9a3 adds the runtimes, a broker and the topology and bootstrap Jobs.
+- **Observed:** on a brand-new pod, k3s's NetworkPolicy controller can refuse connections for a few seconds before its rules are programmed. The Jobs' retries (`backoffLimit`, Flyway `connectRetries`) absorb this.
 
 ## Validation (`ci/lint-k8s.sh`)
 1. `kustomize build` each overlay and `bootstrap/{dev,prod}` → `kubeconform -strict -summary`. CRDs (`InfisicalSecret`) are checked by the schema catalog or skipped by kind, with the reason stated.
 2. Cross-environment check: a dev render contains no `rmwhs.com` host, no namespace `aegispulse`, and no `aegispulse-prod` vhost or bucket; the prod render contains no `rmwhs-dev.space`, no `aegispulse-dev`; no `:latest` anywhere.
 3. `trivy config --severity HIGH,CRITICAL --exit-code 1` on the renders.
 4. `ci/check-resource-budget.sh` (NFR-03 per tier).
-5. Secret keys referenced ⊆ catalog folder keys; k8s template copies equal the compose originals.
+5. Secret keys referenced ⊆ catalog folder keys.
+6. k8s init copies equal the compose originals.
 
 ## Tests / evidence (9a)
 - `ci/lint-k8s.sh` output for dev, prod, bootstrap and k3d-local.
-- 9a2: `make k3d-up` brings the k3d-local overlay up, then `/readyz` for every runtime, a smoke request through the k3d ingress and `kubectl get pods -o wide`.
+- 9a2: `make k3d-up` (stores + Jobs) with `kubectl get pods -o wide`, the Job logs and a NetworkPolicy negative test: [phase-09a2](../evidence/phase-09a2.md).
+- 9a3: the runtimes on k3d, `/readyz` for each, a smoke request through the k3d ingress.
 - Cluster evidence (placement on `optiplex-tower`, dev and prod pods) comes with the first real apply after the MB steps.
 
 ## Open items (owner, before the first apply)

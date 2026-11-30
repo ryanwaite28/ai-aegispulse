@@ -8,6 +8,7 @@ packages/contracts/generated/
 **/.venv/
 .claude/
 deploy/compose/init/
+deploy/k8s/base/*/files/
 .vscode/
 .idea/
 .import_linter_cache/

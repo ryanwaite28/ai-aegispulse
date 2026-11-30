@@ -1,6 +1,8 @@
 // Asserts the RabbitMQ topology idempotently (PROJECT.md §6.5). Run with the aegis_topology user.
 // Usage: AMQP_URL=amqp://aegis_topology:...@host:5672/vhost tsx scripts/topology-assert.ts [--check]
 // --check: passive verification only (fails if anything is missing; never creates).
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import amqp from "amqplib";
 import { loadTopology, topologyViolations } from "../src/topology.js";
 
@@ -53,7 +55,9 @@ export async function assertTopology(
   }
 }
 
-const isMain = process.argv[1] !== undefined && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+// Real paths on both sides: in a `pnpm deploy` image the package is reached through a node_modules symlink, and a
+// plain comparison would turn the run into a silent no-op (exit 0, nothing done).
+const isMain = process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const url = process.env["AMQP_URL"];
   if (url === undefined || url === "") {

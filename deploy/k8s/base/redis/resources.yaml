@@ -1,0 +1,275 @@
+# Phase 9a2 (spec docs/specs/phase-09a-k8s-manifests.md). This YAML is the source of truth.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-redis
+  labels:
+    app.kubernetes.io/name: aegispulse-redis
+    app.kubernetes.io/component: datastore
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: storage
+automountServiceAccountToken: false
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aegispulse-redis
+  labels:
+    app.kubernetes.io/name: aegispulse-redis
+    app.kubernetes.io/component: datastore
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: storage
+spec:
+  selector:
+    app.kubernetes.io/name: aegispulse-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+      protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: aegispulse-redis
+  labels:
+    app.kubernetes.io/name: aegispulse-redis
+    app.kubernetes.io/component: datastore
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: storage
+spec:
+  serviceName: aegispulse-redis
+  replicas: 1
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aegispulse-redis
+        app.kubernetes.io/component: datastore
+        app.kubernetes.io/part-of: aegispulse
+        app.kubernetes.io/managed-by: kustomize
+        aegispulse.io/runtime: static
+        aegispulse.io/tier: storage
+    spec:
+      serviceAccountName: aegispulse-redis
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        dedicated: storage
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: storage
+          effect: NoSchedule
+      containers:
+        - name: redis
+          image: redis:8.10.3-alpine
+          imagePullPolicy: IfNotPresent
+          command:
+            - redis-server
+            - /rendered/redis/redis.conf
+          ports:
+            - name: redis
+              containerPort: 6379
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - redis-cli --user healthcheck --pass healthcheck --no-auth-warning ping
+                  | grep -q PONG
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - redis-cli --user healthcheck --pass healthcheck --no-auth-warning ping
+                  | grep -q PONG
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - redis-cli --user healthcheck --pass healthcheck --no-auth-warning ping
+                  | grep -q PONG
+            periodSeconds: 5
+            failureThreshold: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: rendered
+              mountPath: /rendered
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: templates
+          projected:
+            defaultMode: 292
+            sources:
+              - configMap:
+                  name: aegispulse-render-script
+                  items:
+                    - key: render.sh
+                      path: render.sh
+              - configMap:
+                  name: aegispulse-redis-templates
+                  items:
+                    - key: redis.conf.tmpl
+                      path: redis/redis.conf.tmpl
+        - name: rendered
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+      initContainers:
+        - name: render-config
+          image: alpine:3.24.4
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - /templates/render.sh
+          env:
+            - name: REDIS_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-redis-secrets
+                  key: REDIS_ADMIN_PASSWORD
+            - name: REDIS_PASSWORD_INGESTION
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-redis-secrets
+                  key: REDIS_PASSWORD_INGESTION
+            - name: REDIS_PASSWORD_FILES
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-redis-secrets
+                  key: REDIS_PASSWORD_FILES
+            - name: REDIS_PASSWORD_REGISTRY
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-redis-secrets
+                  key: REDIS_PASSWORD_REGISTRY
+            - name: REDIS_PASSWORD_RISK_SCORING
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-redis-secrets
+                  key: REDIS_PASSWORD_RISK_SCORING
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: templates
+              mountPath: /templates
+              readOnly: true
+            - name: rendered
+              mountPath: /rendered
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: aegispulse-redis
+          app.kubernetes.io/component: datastore
+          app.kubernetes.io/part-of: aegispulse
+          app.kubernetes.io/managed-by: kustomize
+          aegispulse.io/runtime: static
+          aegispulse.io/tier: storage
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 1Gi
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-redis-ingress
+  labels:
+    app.kubernetes.io/name: aegispulse-redis
+    app.kubernetes.io/component: networkpolicy
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: static
+    aegispulse.io/tier: storage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-redis
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegispulse-ingestion
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegispulse-files
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegispulse-registry
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegispulse-risk-scoring
+      ports:
+        - protocol: TCP
+          port: 6379
+  egress: []

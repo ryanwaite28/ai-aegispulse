@@ -65,6 +65,9 @@ images:
   - name: aegispulse-migrate
     newName: registry.rmwhs.com/apps/aegispulse/migrate
     newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
+  - name: aegispulse-tools
+    newName: registry.rmwhs.com/apps/aegispulse/tools
+    newTag: pending-ci # Phase 10 sets @sha256 digests (kustomize edit set image)
 patches:
   - target: { kind: Ingress, name: aegispulse-console }
     patch: |-
@@ -151,3 +154,38 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 1
+  - target: { kind: StatefulSet, name: aegispulse-postgres }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests
+        value: {cpu: 100m, memory: 256Mi}
+  - target: { kind: StatefulSet, name: aegispulse-mongo }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests
+        value: {cpu: 100m, memory: 384Mi}
+  - target: { kind: StatefulSet, name: aegispulse-redis }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests
+        value: {cpu: 25m, memory: 48Mi}
+  - target: { kind: StatefulSet, name: aegispulse-objectstore }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests
+        value: {cpu: 50m, memory: 128Mi}
+  - target: { kind: StatefulSet, name: aegispulse-postgres }
+    patch: |-
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 5Gi
+  - target: { kind: StatefulSet, name: aegispulse-mongo }
+    patch: |-
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 5Gi
+  - target: { kind: StatefulSet, name: aegispulse-objectstore }
+    patch: |-
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 15Gi

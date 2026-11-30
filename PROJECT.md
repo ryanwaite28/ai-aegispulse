@@ -878,7 +878,7 @@ metadata:
 | Deployments | 12 (§5.4) | application runtimes |
 | StatefulSets | postgres, mongo, redis, objectstore | data stores pinned to the storage node `optiplex-tower` (`dedicated: storage`) |
 | CronJobs | 9 (§5.1) | schedules via `workers/scheduler-trigger` and backup images |
-| Jobs | per-service Flyway migrations, Mongo index migrations, RabbitMQ topology assert, seed (dev: all seed tenants; prod: demo tenant only) | pre-rollout |
+| Jobs | per-service Flyway migrations (`aegispulse-migrate`), Mongo rs-init and index migrations (events image), RabbitMQ topology assert and buckets (`aegispulse-tools`), seed (dev: all seed tenants; prod: demo tenant only) | pre-rollout |
 | PVCs (`local-path`) | postgres 20Gi, mongo 20Gi, redis 1Gi, objectstore 60Gi, clamav-db 2Gi (`optiplex`, required worker affinity) | persistent data; storage-tier PVs live on `optiplex-tower`'s data SSD |
 | NetworkPolicies | default-deny ingress+egress; explicit allows (§5.7.5) | zero-trust network |
 | InfisicalSecret CRs | one per component | runtime secret sync |
@@ -1129,7 +1129,9 @@ aegispulse/
 │   └── llm/                           # ollama_offload.py: workstation-only local-LLM offload for agent sessions (docs/steering/local-llm.md); never shipped
 ├── deploy/
 │   ├── compose/docker-compose.yml     # local stack
-│   ├── k8s/base/                      # namespace, quotas, netpols, deployments, statefulsets, cronjobs, ingresses
+│   ├── docker/                        # shared Dockerfiles (node/java/python services, console, migrate, tools)
+│   ├── jobs/                          # @aegispulse/cluster-jobs → aegispulse-tools image: topology + bucket Jobs (§5.3)
+│   ├── k8s/base/                      # netpols, deployments, statefulsets, cronjobs, jobs, ingresses (bootstrap/: namespace, quotas)
 │   ├── k8s/overlays/{dev,prod,k3d-local}/
 │   └── observability/                 # OpenObserve dashboards + alert definitions as JSON
 ├── infra/
@@ -2746,7 +2748,7 @@ services:
   rabbitmq:          { image: rabbitmq:4.4.1-management-alpine, ports: ["5672:5672", "15672:15672"] }
   rabbitmq-init:     { image: curlimages/curl:8.23.0 }                # vhost aegispulse-local, aegis_topology, svc_* users + permissions
   objectstore:       { image: chrislusf/seaweedfs:4.54, ports: ["9000:8333"] }   # ADR-0011
-  objectstore-init:  { image: python:3.13-alpine }                    # buckets aegispulse-local-*, versioning on raw/backups
+  objectstore-init:  { image: aegispulse-tools:local }               # buckets aegispulse-local-*, versioning on raw/backups (same Job script as cluster)
   clamav:            { image: clamav/clamav:1.5.5-debian13-slim, ports: ["3310:3310"] }
   openobserve:       { image: openobserve/openobserve:v1.1.2, ports: ["5080:5080"] }   # distroless; health probed from host
   # Readiness: `make up` = `compose up -d` + scripts/dev/compose-wait.sh (services healthy, one-shot init jobs exit 0)
@@ -2962,7 +2964,7 @@ Mapping to the source roadmap ([docs/AEGIS_PULSE.md §8](docs/AEGIS_PULSE.md)): 
 
 #### Workstream: Local infrastructure
 - [x] `deploy/compose/docker-compose.yml` infra services (postgres, mongo rs0 + keyFile, redis, rabbitmq + init, objectstore + init, clamav, openobserve, config-render) with healthchecks. OpenObserve is probed from the host because its image is distroless.
-- [x] Init: `init/postgres/01-roles-schemas.sh` (5 schemas, `mig_*`/`svc_*`, default privileges, `backup_reader`), `init/mongo/01-users.js`, `init/redis/redis.conf.tmpl` (ACL per owner), `init/rabbitmq/init.sh` (vhost, topology user, least-privilege `svc_*`), `init/objectstore/{s3.json.tmpl,buckets.py}`. The Phase 0 plan named `definitions.json`/`buckets.sh`; replaced by API-driven init so passwords are never hashed into committed files.
+- [x] Init: `init/postgres/01-roles-schemas.sh` (5 schemas, `mig_*`/`svc_*`, default privileges, `backup_reader`), `init/mongo/01-users.js`, `init/redis/redis.conf.tmpl` (ACL per owner), `init/rabbitmq/init.sh` (vhost, topology user, least-privilege `svc_*`), `init/objectstore/s3.json.tmpl` (bucket creation moved to the `aegispulse-tools` image in Phase 9a2). The Phase 0 plan named `definitions.json`/`buckets.sh`; replaced by API-driven init so passwords are never hashed into committed files.
 - [x] `.env.example` (Section A generated secrets, Section B per-runtime variables) + `scripts/dev/gen-local-secrets.sh` + `make env`
 - [x] `make up` / `make down` / `make reset` verified on macOS (Docker 29.4.3, arm64). Isolation probes pass: cross-schema denial, DDL denial for `svc_*`, Mongo DB scoping, Redis key-prefix ACLs, RabbitMQ permissions, prefix-scoped S3.
 - [ ] `make up` verified on Linux. Pending: the CI pipeline runs lint/test/contract only (no compose), so this moves to the Phase 9 homelab runs.
@@ -3290,11 +3292,11 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 
 #### Workstream: Manifests (`deploy/k8s/base`, overlays)
 - [ ] Namespace, ResourceQuota, LimitRange, default-deny NetworkPolicy + per-component allows (§5.7.5) — 9a1: manifests written and validated offline (`deploy/k8s/bootstrap/{dev,prod}` for MB-07; `base/common` + per-component policies); applied after MB-07
-- [ ] StatefulSets for postgres, mongo (rs0 init Job), redis, objectstore with `dedicated: storage` nodeSelector + toleration and PVC sizes (§5.3) — reviewed before first apply (PVC node binding is permanent)
+- [ ] StatefulSets for postgres, mongo (rs0 init Job), redis, objectstore with `dedicated: storage` nodeSelector + toleration and PVC sizes (§5.3) — reviewed before first apply (PVC node binding is permanent) — 9a2: written and run on k3d (stores Ready on the tainted storage node, Pod Security `restricted`, NetworkPolicy negative test; [phase-09a2](docs/evidence/phase-09a2.md)); homelab apply after MB-07
 - [ ] Deployments/Services for every runtime with probes, security contexts, requests/limits (§5.4), `automountServiceAccountToken: false`, PDBs where replicas > 1 — 9a1: 11 runtimes + console + ClamAV written, validated (`make lint-k8s`); runtime verification needs the first apply
 - [ ] CronJobs (§5.1) running `scheduler-trigger` with SERVICE credentials; backup CronJobs (`pg_dump`, `mongodump`) to backups bucket — 9a1: the six implemented jobs' CronJobs written (schedules in the 9a spec); backups in 9d
 - [ ] Ingresses (`nginx-external`, `ssl-redirect: "false"`, SSE and body-size annotations §5.9) — 9a1: three Ingresses with per-overlay hosts; SSE path annotations with FR-SSE-01 (Phase 17)
-- [ ] Topology Job, migration Jobs, seed Job (demo tenant only) — 9a1: Postgres migration + registry bootstrap Jobs; topology, Mongo migration and seed Jobs (new `aegispulse-tools` image) in 9a2
+- [ ] Topology Job, migration Jobs, seed Job (demo tenant only) — 9a1: Postgres migration + registry bootstrap Jobs; 9a2: Mongo rs-init, Mongo migration (events image), buckets and topology Jobs (`aegispulse-tools` image), all but topology and bootstrap run on k3d; the tools image's topology run verified against compose; seed Job moved to 9c with `make env-reset`
 - [ ] `overlays/dev` (namespace `aegispulse-dev`, `*.rmwhs-dev.space` hosts, reduced requests, dev quota, `JWT_AUDIENCE=aegispulse-dev`), `overlays/prod` (namespace `aegispulse`, `*.rmwhs.com` hosts, full requests, gateway ×2), and `overlays/k3d-local`; a CI check fails if an overlay references the other environment's hostnames, namespace, vhost, or buckets
 - [ ] `ci/env-sleep.sh` / `env-wake` (dev only; refuses `prod`) + nightly schedule; `make env-reset ENV=dev`
 - [ ] Cross-environment isolation test: from a dev pod, connections to prod services and datastores fail; a dev-issued JWT is rejected by prod (`aud` and keys differ)
@@ -3317,7 +3319,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] Audit chain-head anchoring (ADR-0019 follow-up): the nightly verify also writes each tenant's verified head (seq, hash) to the backups bucket, outside cases' write reach, and verification compares against the latest anchor so tail truncation or restore-from-an-old-backup is detected
 
 **Phase 9 exit evidence:** `kubectl get pods -n aegispulse-dev -o wide` and `-n aegispulse -o wide` (storage pods on `optiplex-tower` with PVs on its data SSD; stateless pods on `optiplex`, spilling to `elitedesk-800` only under pressure), all `/readyz` 200 via both domains, MVP E2E suite passing against `rmwhs-dev.space` and smoke against `rmwhs.com`, cross-environment isolation test output, `kubectl describe node` allocations within budget, restore drill log.
-**Phase note:** status `IN PROGRESS` (2026-11-30). Slice 9a1 (runtimes, edge, CronJobs, Jobs, overlays, `ci/lint-k8s.sh`) is source-implemented and validated offline ([spec](docs/specs/phase-09a-k8s-manifests.md)). Next: 9a2 (data stores, tools image, k3d parity). The first cluster apply follows the owner's MB-07, MB-08, MB-09, MB-10, MB-11, MB-15 and MB-16.
+**Phase note:** status `IN PROGRESS` (2026-11-30). Slice 9a1 (runtimes, edge, CronJobs, Jobs, overlays, `ci/lint-k8s.sh`) is source-implemented and validated offline ([spec](docs/specs/phase-09a-k8s-manifests.md)). Slice 9a2 (data stores, `aegispulse-tools`, store Jobs, `make k3d-up`) is source-implemented and run on a local k3d cluster ([evidence](docs/evidence/phase-09a2.md)). Next: 9a3 (runtimes on k3d, security and architecture review of 9a). The first cluster apply follows the owner's MB-07, MB-08, MB-09, MB-10, MB-11, MB-15 and MB-16.
 
 ---
 

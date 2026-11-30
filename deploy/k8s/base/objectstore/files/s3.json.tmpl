@@ -1,0 +1,21 @@
+{
+  "identities": [
+    { "name": "admin", "credentials": [{ "accessKey": "__S3_ADMIN_ACCESS_KEY__", "secretKey": "__S3_ADMIN_SECRET_KEY__" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"] },
+    { "name": "files", "credentials": [{ "accessKey": "__S3_FILES_ACCESS_KEY__", "secretKey": "__S3_FILES_SECRET_KEY__" }],
+      "actions": ["Read:__S3_BUCKET_PREFIX__-raw/*", "Write:__S3_BUCKET_PREFIX__-raw/*", "List:__S3_BUCKET_PREFIX__-raw",
+                  "Read:__S3_BUCKET_PREFIX__-quarantine/*", "Write:__S3_BUCKET_PREFIX__-quarantine/*", "List:__S3_BUCKET_PREFIX__-quarantine",
+                  "Read:__S3_BUCKET_PREFIX__-artifacts/*", "Write:__S3_BUCKET_PREFIX__-artifacts/*"] },
+    { "name": "ingestion", "credentials": [{ "accessKey": "__S3_INGESTION_ACCESS_KEY__", "secretKey": "__S3_INGESTION_SECRET_KEY__" }],
+      "actions": ["Write:__S3_BUCKET_PREFIX__-raw/raw/webhooks/*", "Read:__S3_BUCKET_PREFIX__-raw/raw/webhooks/*",
+                  "List:__S3_BUCKET_PREFIX__-raw/raw/webhooks/*"] },
+    { "name": "doc_extraction", "credentials": [{ "accessKey": "__S3_DOC_EXTRACTION_ACCESS_KEY__", "secretKey": "__S3_DOC_EXTRACTION_SECRET_KEY__" }],
+      "actions": ["Write:__S3_BUCKET_PREFIX__-artifacts/*", "Read:__S3_BUCKET_PREFIX__-artifacts/*"] },
+    { "name": "events", "credentials": [{ "accessKey": "__S3_EVENTS_ACCESS_KEY__", "secretKey": "__S3_EVENTS_SECRET_KEY__" }],
+      "actions": ["Write:__S3_BUCKET_PREFIX__-archive/*", "Read:__S3_BUCKET_PREFIX__-archive/*", "List:__S3_BUCKET_PREFIX__-archive"] },
+    { "name": "data_intel", "credentials": [{ "accessKey": "__S3_DATA_INTEL_ACCESS_KEY__", "secretKey": "__S3_DATA_INTEL_SECRET_KEY__" }],
+      "actions": ["Write:__S3_BUCKET_PREFIX__-analytics/*", "Read:__S3_BUCKET_PREFIX__-analytics/*", "List:__S3_BUCKET_PREFIX__-analytics"] },
+    { "name": "backup", "credentials": [{ "accessKey": "__S3_BACKUP_ACCESS_KEY__", "secretKey": "__S3_BACKUP_SECRET_KEY__" }],
+      "actions": ["Write:__S3_BUCKET_PREFIX__-backups/*", "List:__S3_BUCKET_PREFIX__-backups"] }
+  ]
+}

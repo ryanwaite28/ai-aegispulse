@@ -8,6 +8,7 @@ packages:
   - "workers/*"
   - "packages/ts-platform"
   - "packages/contracts"
+  - "deploy/jobs"
   - "apps/*"
   - "scripts"
   - "tests"
