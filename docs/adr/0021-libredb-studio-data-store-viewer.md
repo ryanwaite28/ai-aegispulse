@@ -93,3 +93,21 @@ We will register AegisPulse's **PostgreSQL** and **MongoDB** in LibreDB Studio, 
   - no `connectionString` on types that refuse it.
 - **k3d** (`make k3d-up` with `PG_STUDIO_PASSWORD` / `MONGO_STUDIO_PASSWORD` present): `studio_reader` can SELECT across tenants and is refused INSERT/DDL; Mongo `studio_reader` can find and is refused insert. The NetworkPolicy admits a pod in a namespace labelled `libredb-studio`, and still blocks other namespaces.
 - **Homelab (MB-17):** the operator reports "done"; the agent verifies read-only that the entries load in Studio's "Seed sources" card (no undefined variables), via the owner's screenshot or report.
+
+## Addendum (2026-11-30): security and architecture review of 9a/9e
+The review changed the decision's implementation as follows (all k3d-verified, [phase-09a3](../evidence/phase-09a3.md)):
+1. **No `pg_read_all_data`.** Each schema's `afterMigrate.sql` grants `studio_reader` the schema's USAGE plus **column-level** SELECT on every table, except secret-bearing columns: `password_hash`, `secret_hash`, `token_sha256`, `ciphertext`, `wrapped_data_key` and `nonce`. It runs after every migrate, so new tables are covered, and it is a no-op where the role does not exist. The role also gets `lock_timeout = 2s` and `idle_in_transaction_session_timeout = 60s`, so a viewer session cannot stall a migration. These are session defaults that the role can override; the grants are the enforcement.
+2. **Cross-tenant SECURITY DEFINER functions were executable by PUBLIC** in every environment (a pre-existing ADR-0016 defect).
+   - The earlier per-function `REVOKE … FROM PUBLIC` ran as `mig_*` after ownership had moved to `{schema}_platform`, and Postgres skipped it with only a warning.
+   - The new migrations (ingestion V7, files V6, registry V9, cases V12, analytics V3) revoke as the owner.
+   - The Postgres migration suite now asserts that no definer function is PUBLIC-executable and that `backup_reader` cannot call them.
+3. **The network allow names the Studio pods**, not the namespace: `app.kubernetes.io/name=libredb-studio` and `app.kubernetes.io/instance=libredb`. `register.sh` checks these labels on the live Deployment, and `ci/lint-k8s.sh` allowlists exactly this cross-namespace rule plus `ingress-nginx`.
+4. **No AI-agent access:** every entry has `mcp: false` and no agent credentials (lint-enforced).
+5. **Prod registration precondition.** Cloudflare Access (SSO + MFA) must protect `libredb.rmwhs.com`. `register.sh register prod` refuses without `LIBREDB_PROD_ACCESS_GATED=yes`, which the operator sets after confirming it. Dev may register before that.
+6. **Lifecycle (MB-17 runbook).**
+   - `remove` drops the Studio entries. The operator then runs `ALTER ROLE studio_reader NOLOGIN` (admin) and drops the Mongo user's roles.
+   - Rotation: change the password in Infisical, run `ALTER ROLE … PASSWORD` / `db.changeUserPassword` as admin, then re-run `register.sh`. The init scripts run only on an empty volume.
+7. **Accepted, recorded:**
+   - Studio queries are logged with their literals (`log_statement = 'all'`), which can include PII. Phase 18 log shipping must apply OpenObserve redaction and retention to the Postgres log stream.
+   - Data-store traffic is plaintext in-cluster, including the Studio reads (§5.6 homelab scope).
+   - The Mongo `read` role covers the whole events database, including archived payloads. These are post-scan and severity-classified; restricting them by collection would leave the viewer unable to explain a case.

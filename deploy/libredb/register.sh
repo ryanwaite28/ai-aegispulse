@@ -29,6 +29,12 @@ esac
 [[ $# -gt 0 ]] || usage
 for env in "$@"; do [[ "$env" == dev || "$env" == prod ]] || usage; done
 [[ -n "${KUBECONFIG:-}" ]] || { echo "register: set KUBECONFIG explicitly (cluster standard)" >&2; exit 2; }
+# Prod precondition (ADR-0021, security review M3): Studio's own login must not be the only gate in front of tenant-wide
+# prod data. The operator confirms Cloudflare Access (SSO + MFA) protects libredb.rmwhs.com before registering prod.
+if [[ "$cmd" == register && " $* " == *" prod "* && "${LIBREDB_PROD_ACCESS_GATED:-}" != yes ]]; then
+  echo "register: prod needs Cloudflare Access (SSO + MFA) on libredb.rmwhs.com first; then re-run with LIBREDB_PROD_ACCESS_GATED=yes (MB-17)" >&2
+  exit 3
+fi
 merge lint >/dev/null || { echo "register: deploy/libredb/aegispulse-connections.yaml fails lint" >&2; merge lint; exit 1; }
 
 # --- Step 0 (context doc): the shared seeding bootstrap is an owner decision on a shared Helm release; never done here.
@@ -45,6 +51,14 @@ extraEnvFrom to the install script's values, helm upgrade via the script), then 
 EOF
   exit 3
 fi
+
+# The store NetworkPolicies admit only pods labelled like the Studio Deployment (ADR-0021); a mismatch would silently
+# block every connection, so check the live pod template before registering.
+labels="$(kubectl -n "$studio_ns" get deploy "$deploy" -o 'jsonpath={.spec.template.metadata.labels}')"
+for want in '"app.kubernetes.io/name":"libredb-studio"' '"app.kubernetes.io/instance":"libredb"'; do
+  [[ "$labels" == *"$want"* ]] || {
+    echo "register: Studio pods lack $want; update STUDIO in the store NetworkPolicies (ADR-0021) first" >&2; exit 3; }
+done
 
 ns_of() { [[ "$1" == prod ]] && echo aegispulse || echo aegispulse-dev; }
 secret_value() { # namespace secret key → value on stdout (captured by the caller, never printed)

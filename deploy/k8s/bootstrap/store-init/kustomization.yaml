@@ -1,0 +1,16 @@
+# Data-store init scripts (compose's deploy/compose/init/{postgres,mongo}, byte-identical: ci/lint-k8s.sh check 6) as
+# Secrets with fixed names, applied by the operator with the other cluster-admin objects (MB-07), never by CI: the CI
+# deployer has no access to Secrets (PROJECT.md §5.7.1). They hold no secret values (the scripts read env), and are used
+# only when a store volume is first initialised; a store pod without them fails fast (missing volume source).
+# Included by bootstrap/{dev,prod}; applied into aegispulse-local by scripts/dev/k3d.sh.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+generatorOptions:
+  disableNameSuffixHash: true
+secretGenerator:
+  - name: aegispulse-postgres-initdb
+    files:
+      - files/01-roles-schemas.sh
+  - name: aegispulse-mongo-initdb
+    files:
+      - files/01-users.js

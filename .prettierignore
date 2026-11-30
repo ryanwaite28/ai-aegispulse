@@ -9,6 +9,7 @@ packages/contracts/generated/
 .claude/
 deploy/compose/init/
 deploy/k8s/base/*/files/
+deploy/k8s/bootstrap/store-init/files/
 .vscode/
 .idea/
 .import_linter_cache/

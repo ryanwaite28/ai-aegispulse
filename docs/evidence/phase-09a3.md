@@ -87,3 +87,38 @@ Two scheduled `file-sweep` runs (19:15 and 19:30) failed with `DEPENDENCY_UNAVAI
 - **OpenObserve:** OTLP export is disabled on k3d (`OTEL_SDK_DISABLED`); telemetry is verified with MB-10.
 - **The MVP E2E suite against k3d:** not run, because the suite targets the compose endpoints. The Phase 9 exit runs it against `rmwhs-dev.space`.
 - **`scheduler-trigger` reports `version: dev`:** its tools-profile image is built without `GIT_SHA`. Cosmetic; Phase 10 CI builds pass the SHA.
+
+## Review fixes (security-reviewer + architecture-reviewer, 2026-11-30), re-verified on a clean k3d cluster
+Verdicts: **security** APPROVE WITH FIXES (3 major, 7 minor). **Architecture** DOES NOT CONFORM until its 1 blocker was fixed (plus 5 majors).
+
+Running the system found the review's most serious issue was larger than reported: the security review read the migration source and believed PUBLIC EXECUTE was revoked. It was not.
+
+| Finding | Fix | Runtime proof |
+|---|---|---|
+| A-blocker: dev quota smaller than dev limits | Quotas raised: dev 2 CPU / 6Gi / 20Gi, prod limits 24Gi. New `ci/lib/quota_check.py` compares the worst case (all pods + Jobs + CronJobs + one surge pod) with each quota | dev 1760m/5504Mi/19392Mi, prod 3070m/7904Mi/19776Mi, all within quota |
+| **Pre-existing (ADR-0016): all 19 cross-tenant definer functions were PUBLIC-executable**, including `registry.add_service_account_secret` | Migrations ingestion V7, files V6, registry V9, cases V12, analytics V3 revoke *as the owner* | Before: `public-acl` 19/19 on k3d. After: 0/19, and 0 executable by `studio_reader` / `backup_reader`. Migration suite 26/26 with two new assertions. All 6 CronJobs still succeed |
+| S-M3 / A-4: `studio_reader` read secret material | No `pg_read_all_data`; `afterMigrate.sql` grants column-level SELECT without hash/ciphertext/key/nonce columns; `lock_timeout` and `idle_in_transaction_session_timeout` defaults; `mcp: false` (lint); prod registration requires Cloudflare Access (`LIBREDB_PROD_ACCESS_GATED`) | Users visible across tenants with email; `password_hash`, `token_sha256`, `secret_hash`, `ciphertext` all `permission denied`; definer function and audit_log delete refused |
+| S-M2 / A-5: any pod in `libredb-studio` could reach the stores | Allow narrowed to the Studio pods (`name=libredb-studio`, `instance=libredb`); lint allowlist of cross-namespace ingress; `register.sh` checks the live labels | Studio-labelled pod: postgres/mongo OPEN, redis BLOCKED. Another pod in `libredb-studio`: all BLOCKED |
+| S-M1: no Pod Security on the dev/prod namespaces | `enforce/audit/warn: restricted` on both bootstrap Namespaces; lint requires it on every rendered Namespace | k3d namespace runs every workload under `restricted` |
+| (found while fixing M1) the CI deployer cannot create Secrets, but the init scripts were Secrets in base | Moved to operator-applied `deploy/k8s/bootstrap/store-init` (MB-07) with fixed names; still byte-identical to compose (check 6) | Clean k3d run with store-init applied first: stores initialise |
+| A-2, A-3: undeclared env vars / deploy sub-trees | §10.4 cluster-bootstrap block; §6.1 tree; `docs/steering/structure.md`; lint: `k3d-platform` never in dev/prod | lint-k8s green |
+| A-6: Job names `-{sha}` in the spec vs fixed in manifests | Names fixed; rollouts delete-previous → apply → wait (spec, §9.3 step 5, Phase 10 checklist) | `make k3d-up` uses exactly that |
+| A-8: Job egress to any AegisPulse pod | Restricted to the four stores on their ports | All Jobs complete on clean k3d |
+| S-m2: Mongo admin password on argv | rs-init reads it from the environment inside `mongosh --nodb` | `rs0 ready (attempt 1)` |
+
+The other minors are tracked as PROJECT.md Phase 9 "Review follow-ups" (9b/9c/Phase 10): egress precision, objects host WAF, the real-IP check, Infisical identity scoping, mirrored third-party images by digest, keyfile in memory, and npm in the final stage. The deployer keeps `persistentvolumeclaims` because the ClamAV signature PVC is standalone.
+
+**Not run:** a k3d test that the migration-role defaults stop a Studio session from stalling Flyway (the defaults are set; the grants remain the enforcement).
+
+### Suites for the review-fix commit
+- `make lint` 0, `make typecheck` 0, `make test-unit` 0, `make lint-k8s` (checks 1–7 + quota) green.
+- Integration (Testcontainers) per package:
+  - contracts 5/5; `tests` 32/32 (Postgres migration suite 26/26, with the two new definer-function assertions);
+  - ts-platform 28/28; events 32/32; files 21/21; ingestion 16/16;
+  - Java `integrationTest` BUILD SUCCESSFUL; Python integration passed.
+- **Two regressions from 9a2, found by these suites (CI runs no integration suites) and fixed:**
+  1. `packages/ts-platform/tests/integration/env.ts` filled every `s3.json.tmpl` placeholder with random hex, so the new `__S3_BUCKET_PREFIX__` scoped every object-store identity to non-existent buckets. It now pins `aegispulse-local`.
+  2. The py-platform readiness test hard-coded analytics "V2 current / V3 missing". It now derives the newest migration from disk.
+- **Environment noise, recorded honestly:**
+  - Docker Desktop was strained after the long k3d session: two containers were stuck in `Created`, and RabbitMQ containers missed their 30 s startup log wait. ts-platform and events each failed one full run this way and passed on the rerun (28/28, 32/32).
+  - One ad-hoc run used Node 22 instead of the pinned 24 (undici `invalid content-length header`); files passed 21/21 on Node 24.

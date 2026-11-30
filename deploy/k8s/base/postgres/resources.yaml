@@ -303,6 +303,10 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: libredb-studio
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: libredb-studio
+              app.kubernetes.io/instance: libredb
       ports:
         - protocol: TCP
           port: 5432

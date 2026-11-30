@@ -28,6 +28,7 @@ const latestVersion = (s: (typeof schemas)[number]): number =>
   );
 const secret = (): string => randomBytes(16).toString("hex");
 const env: Record<string, string> = { PG_BACKUP_PASSWORD: secret() };
+const adminPassword = secret();
 for (const s of schemas) {
   env[`PG_MIG_PASSWORD_${s.toUpperCase()}`] = secret();
   env[`PG_SVC_PASSWORD_${s.toUpperCase()}`] = secret();
@@ -53,7 +54,7 @@ describe("PostgreSQL migrations + role model (ADR-0005, NFR-06)", () => {
       .withNetworkAliases("postgres")
       .withDatabase("aegispulse")
       .withUsername("aegis_admin")
-      .withPassword(secret())
+      .withPassword(adminPassword)
       .withEnvironment(env)
       .withCopyFilesToContainer([
         {
@@ -195,6 +196,30 @@ describe("PostgreSQL migrations + role model (ADR-0005, NFR-06)", () => {
       await other.end();
     },
   );
+
+  it("leaves no SECURITY DEFINER function executable by PUBLIC in any schema (ADR-0016; 9a review)", async () => {
+    const c = await connect("aegis_admin", adminPassword);
+    const r = await c.query<{ fn: string }>(
+      `select p.oid::regprocedure::text as fn
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.prosecdef and n.nspname in ('ingestion','files','registry','cases','analytics')
+          and (p.proacl is null or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0))`,
+    );
+    expect(r.rows).toEqual([]);
+    const total = await c.query<{ n: number }>(
+      `select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.prosecdef and n.nspname in ('ingestion','files','registry','cases','analytics')`,
+    );
+    expect(total.rows[0]?.n).toBeGreaterThan(0);
+    await c.end();
+  });
+
+  it("refuses the cross-tenant definer functions to backup_reader, which has USAGE on every schema", async () => {
+    const c = await connect("backup_reader", env["PG_BACKUP_PASSWORD"] ?? "");
+    await expect(c.query("select registry.purge_expired_idempotency_records()")).rejects.toThrow(/permission denied/);
+    await expect(c.query("select cases.audit_chains_all()")).rejects.toThrow(/permission denied/);
+    await c.end();
+  });
 
   it("grants backup_reader read-only access across schemas", async () => {
     const c = await connect("backup_reader", env["PG_BACKUP_PASSWORD"] ?? "");

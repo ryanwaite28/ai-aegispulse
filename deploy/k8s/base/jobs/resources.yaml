@@ -217,11 +217,28 @@ spec:
     - Ingress
     - Egress
   ingress: []
+  # pre-rollout Jobs reach only the data stores (migrations, rs-init, buckets, bootstrap); broker egress is
+  # aegispulse-jobs-broker-egress
   egress:
     - to:
         - podSelector:
-            matchLabels:
-              app.kubernetes.io/part-of: aegispulse
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - aegispulse-postgres
+                  - aegispulse-mongo
+                  - aegispulse-redis
+                  - aegispulse-objectstore
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 27017
+        - protocol: TCP
+          port: 6379
+        - protocol: TCP
+          port: 8333
 
 ---
 apiVersion: v1
@@ -293,10 +310,14 @@ spec:
             # minutes to program (phase-09a2 evidence); the Job's backoffLimit covers longer outages.
             - |
               for attempt in $(seq 1 60); do
-                if mongosh --quiet --norc --host aegispulse-mongo-0.aegispulse-mongo:27017 \
-                  -u aegis_admin -p "$MONGO_ADMIN_PASSWORD" --authenticationDatabase admin \
-                  --eval "try { rs.status().ok } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'aegispulse-mongo-0.aegispulse-mongo:27017'}]}).ok }" \
-                  | grep -q 1; then
+                # the password is read from the environment inside mongosh, never passed on argv (visible in ps)
+                if mongosh --quiet --norc --nodb --eval "
+                  const db = connect('mongodb://aegis_admin:' + encodeURIComponent(process.env.MONGO_ADMIN_PASSWORD)
+                    + '@aegispulse-mongo-0.aegispulse-mongo:27017/admin?directConnection=true');
+                  let s; try { s = db.adminCommand({ replSetGetStatus: 1 }) } catch (e) { s = { ok: 0 } }
+                  if (s.ok !== 1) s = db.adminCommand({ replSetInitiate: { _id: 'rs0',
+                    members: [{ _id: 0, host: 'aegispulse-mongo-0.aegispulse-mongo:27017' }] } });
+                  print(s.ok)" | grep -qx 1; then
                   echo "mongo-rs-init: rs0 ready (attempt $attempt)"; exit 0
                 fi
                 sleep 5

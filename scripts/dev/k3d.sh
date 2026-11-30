@@ -82,6 +82,8 @@ render="$(mktemp)"; trap 'rm -f "$render"' EXIT
 kustomize build "$root/deploy/k8s/overlays/k3d-local" > "$render"
 kubectl apply -f "$render" -l '!app.kubernetes.io/component' >/dev/null # namespace, shared ConfigMaps, base policies
 "${py[@]}" "$root/scripts/dev/k3d_secrets.py" render "$render" | kubectl apply -f - >/dev/null
+# store init scripts: operator-applied with the cluster-admin bootstrap on dev/prod (MB-07)
+kustomize build "$root/deploy/k8s/bootstrap/store-init" | kubectl -n "$ns" apply -f - >/dev/null
 kubectl apply -f "$render" -l 'app.kubernetes.io/component=datastore' >/dev/null
 kubectl apply -f "$render" -l 'app.kubernetes.io/component=networkpolicy' >/dev/null
 for s in postgres mongo redis objectstore; do

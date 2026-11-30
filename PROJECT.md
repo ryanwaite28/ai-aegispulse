@@ -870,8 +870,8 @@ metadata:
 
 | Category | Resource | Purpose |
 |---|---|---|
-| Namespace | `aegispulse` (prod) | prod workloads; `ResourceQuota` (requests.cpu 3.5, requests.memory 9Gi, limits.memory 18Gi) + `LimitRange` defaults |
-| Namespace | `aegispulse-dev` (dev) | dev workloads; `ResourceQuota` (requests.cpu 1.5, requests.memory 5Gi, limits.memory 10Gi) + `LimitRange` defaults |
+| Namespace | `aegispulse` (prod) | prod workloads; `ResourceQuota` (requests.cpu 3.5, requests.memory 9Gi, limits.memory 24Gi) + `LimitRange` defaults. Quotas cover the worst case: every pod, plus pre-rollout Jobs and CronJobs together, plus one rollout surge pod (`ci/lib/quota_check.py`); the NFR-03 per-tier request budgets remain the scheduling rule |
+| Namespace | `aegispulse-dev` (dev) | dev workloads; `ResourceQuota` (requests.cpu 2, requests.memory 6Gi, limits.memory 20Gi) + `LimitRange` defaults; limits equal prod's (§5.4), so the limits quota is sized for them |
 | Ingress | `aegispulse-console` → `aegispulse.rmwhs.com` (prod) / `aegispulse.rmwhs-dev.space` (dev) | console static site |
 | Ingress | `aegispulse-api` → `aegispulse-api.rmwhs.com` (prod) / `aegispulse-api.rmwhs-dev.space` (dev) | gateway (incl. `/webhooks/*`, SSE with `proxy-buffering: off`, `proxy-read-timeout: 3600`) |
 | Ingress | `aegispulse-objects` → `aegispulse-objects.rmwhs.com` (prod) / `aegispulse-objects.rmwhs-dev.space` (dev) | object store S3 API for presigned PUT/GET only (`proxy-body-size: 100m`) |
@@ -973,8 +973,8 @@ Dead-letter routing note: `{queue}.dlq` queues are bound to `aegispulse.dlx` wit
 | `svc_analytics` | DML on `analytics.*` (data-intel's runtime role; roles follow `svc_{schema}`) |
 | `{schema}_platform` (×5) | `NOLOGIN BYPASSRLS`; owns only the migration-defined `SECURITY DEFINER` functions for cross-tenant operations, with the table privileges they need; `mig_{schema}` is a member `WITH INHERIT FALSE, SET TRUE` (to assign ownership); created by the DB bootstrap (superuser), ADR-0016 |
 | `backup_reader` | `pg_read_all_data` (backup CronJob only) |
-| `studio_reader` | `LOGIN BYPASSRLS CONNECTION LIMIT 3`, `pg_read_all_data`; `default_transaction_read_only = on`, `statement_timeout = 30s`, `log_statement = 'all'`. LibreDB Studio read-only viewer, cluster only (created by the DB bootstrap when Infisical provides `PG_STUDIO_PASSWORD`), ADR-0021 |
-No `svc_*` or `mig_*` role has cross-schema privileges; RLS enabled with `FORCE ROW LEVEL SECURITY` on tenant tables; no `svc_*` role can bypass RLS (ADR-0016). The read-only `backup_reader` and `studio_reader` are the only cross-schema logins (ADR-0021).
+| `studio_reader` | `LOGIN BYPASSRLS CONNECTION LIMIT 3`; per-schema USAGE + **column-level** SELECT without secret-bearing columns (`password_hash`, `secret_hash`, `token_sha256`, `ciphertext`, `wrapped_data_key`, `nonce`), re-granted by each schema's `afterMigrate.sql`; defaults `default_transaction_read_only = on`, `statement_timeout = 30s`, `lock_timeout = 2s`, `idle_in_transaction_session_timeout = 60s`, `log_statement = 'all'`. LibreDB Studio read-only viewer, cluster only (created by the DB bootstrap when Infisical provides `PG_STUDIO_PASSWORD`), ADR-0021 |
+No `svc_*` or `mig_*` role has cross-schema privileges; RLS enabled with `FORCE ROW LEVEL SECURITY` on tenant tables; no `svc_*` role can bypass RLS (ADR-0016). The read-only `backup_reader` and `studio_reader` are the only cross-schema logins (ADR-0021). Cross-tenant `SECURITY DEFINER` functions are executable only by their schema's `svc_*` role, never PUBLIC; a migration revokes and grants on them *as the owner* (`SET LOCAL ROLE {schema}_platform`), asserted by the migration suite.
 
 #### 5.7.3 MongoDB, Redis, RabbitMQ, Object Store Principals
 | Principal | Scope |
@@ -983,6 +983,7 @@ No `svc_*` or `mig_*` role has cross-schema privileges; RLS enabled with `FORCE 
 | Mongo `mig_events` | `readWrite` + `dbAdmin` on `aegispulse_events`; used only by migrate-mongo (Job / `make migrate`) |
 | Mongo `backup` | `backup` role |
 | Mongo `studio_reader` | `read` on `aegispulse_events`; LibreDB Studio viewer, cluster only (ADR-0021) |
+| Mongo `aegis_admin` / object store `admin` | **bootstrap-only**: root of the store (mongo init + rs-init Job; s3.json render + buckets Job). Never given to a runtime |
 | Redis ACL `ingestion` | `~whk:* ~idem:ingestion:* +@read +@write +@string -@dangerous` |
 | Redis ACL `files` | `~upload:* ~file:* ~quota:files:*` |
 | Redis ACL `risk_scoring` | `~feat:*` |
@@ -1132,9 +1133,13 @@ aegispulse/
 ├── deploy/
 │   ├── compose/docker-compose.yml     # local stack
 │   ├── docker/                        # shared Dockerfiles (node/java/python services, console, migrate, tools)
-│   ├── jobs/                          # @aegispulse/cluster-jobs → aegispulse-tools image: topology + bucket Jobs (§5.3)
-│   ├── k8s/base/                      # netpols, deployments, statefulsets, cronjobs, jobs, ingresses (bootstrap/: namespace, quotas)
+│   ├── jobs/                          # @aegispulse/cluster-jobs → aegispulse-tools image: topology + bucket Jobs (§5.3); infrastructure tooling, not a service runtime
+│   ├── k8s/base/                      # netpols, deployments, statefulsets, cronjobs, jobs, ingresses
 │   ├── k8s/overlays/{dev,prod,k3d-local}/
+│   ├── k8s/components/dev-sizing/     # Kustomize Component: dev requests/PVCs/replicas, shared by dev + k3d-local
+│   ├── k8s/bootstrap/{base,dev,prod}/ # cluster-admin only (MB-07): namespaces, ResourceQuota, LimitRange, CI deployer RBAC
+│   ├── k8s/k3d-platform/              # k3d-only RabbitMQ stand-in (+ init Job); never referenced by dev/prod (lint)
+│   ├── libredb/                       # LibreDB Studio seed entries + operator registration script (ADR-0021)
 │   └── observability/                 # OpenObserve dashboards + alert definitions as JSON
 ├── infra/
 │   └── terraform/aws-reference/       # documentation-grade reference only; never applied by CI
@@ -2620,7 +2625,7 @@ Merge-request pipeline: `.pre → lint → test → contract → build → scan`
 2. `cosign verify --key $COSIGN_PUBLIC_KEY` every image digest; abort on failure.
 3. `kustomize edit set image` with `@sha256:` digests in `deploy/k8s/overlays/{dev|prod}`.
 4. Apply `InfisicalSecret` CRs + ConfigMaps; wait for Secrets to exist.
-5. Run `aegispulse-topology` Job (RabbitMQ assert), then migration Jobs (`aegispulse-migrate-{svc}-{sha}`) sequentially; wait `kubectl wait --for=condition=complete --timeout=300s`; abort on failure (no app rollout).
+5. Run the pre-rollout Jobs in §5.3 order: `aegispulse-mongo-rs-init`, `aegispulse-topology` (RabbitMQ assert), `aegispulse-migrate-postgres`, `aegispulse-migrate-mongo`, `aegispulse-buckets` (+ `aegispulse-registry-bootstrap` at first deploy, MB-15). Names are fixed: each is delete-previous → apply → `kubectl wait --for=condition=complete --timeout=300s`; abort on failure (no app rollout).
 6. `kubectl apply -k` overlay; `kubectl rollout status` each Deployment (timeout 300 s); on failure run `ci/rollback.sh` automatically for app Deployments (migrations are backward-compatible by NFR-13).
 7. Record deployed digests to `deploy/releases/{env}/{sha}.json` artifact (used by rollback and by the prod promotion check).
 
@@ -2823,12 +2828,12 @@ CASES_URL=http://cases:8085                        # gateway, orchestrator, sche
 RISK_SCORING_URL=http://risk-scoring:8086          # orchestrator
 
 # ── object store ──────────────────────────────────────────────────────
-S3_ENDPOINT=http://objectstore:9000
+S3_ENDPOINT=http://objectstore:8333                # in-network S3 port (compose maps it to host 9000; cluster: aegispulse-objectstore:8333)
 S3_REGION=us-east-1
 S3_FORCE_PATH_STYLE=true
 S3_ACCESS_KEY_ID=<per-service>                     # [secret]
 S3_SECRET_ACCESS_KEY=<per-service>                 # [secret]
-S3_BUCKET_PREFIX=aegispulse-local
+S3_BUCKET_PREFIX=aegispulse-local                  # aegispulse-{local|dev|prod}; per-overlay env-config on cluster, scopes s3.json identities
 
 # ── ingestion ─────────────────────────────────────────────────────────
 INGESTION_KEK_BASE64=<32-byte key>                 # [secret] wraps webhook secret data keys
@@ -2864,6 +2869,15 @@ NTFY_TOKEN=<secret>                                 # [secret]
 
 # ── demo ──────────────────────────────────────────────────────────────
 DEMO_MODE_ALLOWED=true
+
+# ── cluster bootstrap Jobs and data-store init (Phase 9; not in local .env) ─
+MONGO_MIGRATE_URI=mongodb://mig_events:<secret>@…   # migrate-mongo Job; composed in-pod from mongo.MONGO_MIG_EVENTS_PASSWORD (also make migrate locally)
+AMQP_URL_TOPOLOGY=amqp://aegis_topology:<secret>@…  # [secret] topology Job; Infisical reference to rabbitmq.RABBITMQ_TOPOLOGY_PASSWORD
+MONGO_ADMIN_PASSWORD=<secret>                       # [secret] mongo init + rs-init Job only (bootstrap principal aegis_admin, §5.7.3)
+S3_ADMIN_ACCESS_KEY / S3_ADMIN_SECRET_KEY=<secret>  # [secret] object-store render + buckets Job only (bootstrap identity admin, §5.7.3)
+PG_STUDIO_PASSWORD=<secret>                         # [secret] postgres init only; creates studio_reader when set (ADR-0021)
+MONGO_STUDIO_PASSWORD=<secret>                      # [secret] mongo init only; creates studio_reader when set (ADR-0021)
+OTEL_SDK_DISABLED=true                              # registry bootstrap Job, scheduler-trigger CronJobs and the k3d-local overlay (no telemetry export)
 ```
 Local values are generated by `make env` (`scripts/dev/gen-local-secrets.sh`) and never come from Infisical, so a laptop never holds dev or prod secrets (NFR-06). In dev and prod every `[secret]` value is synced from the matching Infisical environment by the Operator into `aegispulse-{component}-secrets`; non-secret values live in ConfigMaps.
 
@@ -3322,6 +3336,14 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] 🛑 MANUAL (MB-17) LibreDB Studio seeding bootstrap if not done (shared release, owner confirms), then `deploy/libredb/register.sh register dev` after the dev apply and `register prod` after the prod apply; report "done" and the Seed sources status
 - [ ] Evidence: the four AegisPulse connections load with no undefined variables; a `studio_reader` query appears in the Postgres log; a write attempt from Studio fails
 
+#### Workstream: Review follow-ups (security + architecture review of 9a/9e, 2026-11-30)
+- [ ] 9c: egress precision. Replace the runtimes' and CronJobs' "any AegisPulse pod" egress with explicit destination pods and ports from the §5.7.4 caller matrix. Narrow registry ingress to its listed callers. The orchestrator's 443 egress goes to the ntfy destination only. Every `0.0.0.0/0` exception also excludes `169.254.0.0/16`, `127.0.0.0/8` and `0.0.0.0/8`
+- [ ] 9c / MB-11: objects host. A Cloudflare WAF rule admits only presigned requests (`X-Amz-Signature`) and blocks bucket-level/list operations; the object-store `admin` identity is used only by the buckets Job
+- [ ] 9c: read-only check that `nginx-external` trusts `CF-Connecting-IP` from cloudflared, so `limit-rps` is per client and not global. Record it in the evidence
+- [ ] 9b: each Infisical operator identity can read only its own environment (a dev CI token must not be able to sync prod secrets into `aegispulse-dev` via an `InfisicalSecret` CR)
+- [ ] Phase 10: third-party images (postgres, mongo, redis, alpine, seaweedfs, clamav, node base) are mirrored to `registry.rmwhs.com` and pinned by digest in the overlays; the prod digest-only lint covers every image
+- [ ] Minor hardening: the Mongo keyfile goes in a `medium: Memory` emptyDir; strip npm/corepack from the Node final stages (or correct the Dockerfile comments)
+
 #### Workstream: Backup & restore
 - [ ] Restore drill (from prod backups) into `aegispulse-restore-test`; audit chain verify after restore (NFR-12)
 - [ ] Audit chain-head anchoring (ADR-0019 follow-up): the nightly verify also writes each tenant's verified head (seq, hash) to the backups bucket, outside cases' write reach, and verification compares against the latest anchor so tail truncation or restore-from-an-old-backup is detected
@@ -3336,6 +3358,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 #### Workstream: Pipeline
 - [ ] Full `.gitlab-ci.yml` (§9.2) with per-runtime `rules:changes`, caches (pnpm store, Gradle, uv)
 - [ ] `ci/build.sh` (kaniko, `--cache=true`, tags `$CI_COMMIT_SHORT_SHA`, outputs digest file)
+- [ ] Deploy runs the pre-rollout Jobs in §5.3 order, each as delete-previous → apply → wait `complete` (fixed Job names; pod templates are immutable; 9a spec), before the Deployments roll
 - [ ] `ci/deploy.sh`, `ci/rollback.sh`, `ci/smoke.sh`, `ci/release.sh` per §9.2/§9.6
 
 #### Workstream: Security gates

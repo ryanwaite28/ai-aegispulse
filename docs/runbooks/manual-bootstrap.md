@@ -36,6 +36,11 @@ Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisica
 
 ## MB-07 — Namespaces and CI deployer (Phase 9)
 Scripted as idempotent `deploy/bootstrap/*.sh` in Phase 9 (§9.3 1–2). The operator runs them with cluster-admin. The agent never holds cluster-admin.
+- **What it applies:** `kustomize build deploy/k8s/bootstrap/{dev,prod}`:
+  - the Namespace with Pod Security `restricted`;
+  - the ResourceQuota and LimitRange;
+  - the CI deployer ServiceAccount, Role and RoleBinding;
+  - the store init-script Secrets `aegispulse-{postgres,mongo}-initdb`. CI cannot create Secrets (§5.7.1), and the stores fail fast without them.
 - **Report back:** "MB-07 done". The deployer tokens go straight into GitLab variables (MB-12), never through the agent.
 - **Verify:** `kubectl get ns aegispulse aegispulse-dev`; `kubectl -n aegispulse-dev get sa aegispulse-ci-deployer`.
 
@@ -61,14 +66,23 @@ Follow PROJECT.md §9.3 steps 6–9. The agent prepares the scripts, manifests a
 1. **Check the one-time seeding bootstrap** (the "Step 0" commands in `docs/libredb-studio-context.md`).
    - If it is not done, it changes the **shared** `libredb` Helm release: confirm, then follow that section. Change the install script's values, then `helm upgrade` through the script.
    - `register.sh` detects this state and stops with these directions.
-2. **Register dev** after the dev apply: `deploy/libredb/register.sh register dev`. Repeat with `register prod` after the prod apply.
+2. **Register dev** after the dev apply: `deploy/libredb/register.sh register dev`.
+   - The script first checks that the Studio pods carry `app.kubernetes.io/name=libredb-studio` and `app.kubernetes.io/instance=libredb`, which the store NetworkPolicies admit. If they don't, it stops.
+3. **Prod, only once Cloudflare Access (SSO + MFA) protects `libredb.rmwhs.com`:** `LIBREDB_PROD_ACCESS_GATED=yes deploy/libredb/register.sh register prod`. Without the variable the script refuses (ADR-0021 addendum).
    - The script reads the passwords from the synced Secrets without printing them.
    - It merge-patches only `AEGISPULSE_*` keys, rewrites only `aegispulse-*` seed entries, and restarts Studio only when credentials changed.
-3. **Check the UI.** Sign in to `https://libredb.rmwhs.com`.
+4. **Check the UI.** Sign in to `https://libredb.rmwhs.com`.
    - Group **AegisPulse** shows `AegisPulse dev (Postgres)` / `(MongoDB events)`, and the prod pair once registered.
    - The admin **Seed sources** card reports no undefined variables.
 
-**Undo:** `deploy/libredb/register.sh remove dev prod`.
+**Undo:** `deploy/libredb/register.sh remove dev prod`, then disable the logins as admin in each environment:
+- Postgres: `ALTER ROLE studio_reader NOLOGIN;`
+- Mongo: `db.getSiblingDB('admin').revokeRolesFromUser('studio_reader', [{role: 'read', db: 'aegispulse_events'}])`
+
+**Rotate:**
+1. Change `PG_STUDIO_PASSWORD` / `MONGO_STUDIO_PASSWORD` in Infisical.
+2. As admin, set the same value with `ALTER ROLE studio_reader PASSWORD …` / `db.changeUserPassword('studio_reader', …)`. Run it from a shell that reads the value from the synced Secret, never typed.
+3. Re-run `register.sh register <env>`. The store init scripts run only on an empty volume, so they never pick up a rotation.
 
 **Report back:** "MB-17 done for dev|prod" plus any Seed sources message. No credentials, and no screenshots showing data.
 

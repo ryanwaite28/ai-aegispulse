@@ -6,6 +6,11 @@ metadata:
   labels:
     app.kubernetes.io/part-of: aegispulse
     aegispulse.io/env: dev
+    # Pod Security Admission: the namespace's deployer token cannot run privileged/hostPath pods (security review M1)
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
 
 ---
 apiVersion: v1
@@ -15,9 +20,9 @@ metadata:
   namespace: aegispulse-dev
 spec:
   hard:
-    requests.cpu: 1500m
-    requests.memory: 5Gi
-    limits.memory: 10Gi
+    requests.cpu: 2000m
+    requests.memory: 6Gi
+    limits.memory: 20Gi
 
 ---
 apiVersion: v1
@@ -67,7 +72,7 @@ rules:
       - services
       - configmaps
       - serviceaccounts
-      - persistentvolumeclaims
+      - persistentvolumeclaims # the standalone ClamAV signature PVC (StatefulSet claims are created by the controller)
     verbs:
       - get
       - list

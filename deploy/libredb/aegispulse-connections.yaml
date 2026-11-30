@@ -15,6 +15,7 @@ connections:
     roles: ["admin"]
     managed: true
     readOnly: true
+    mcp: false # no AI-agent access to a tenant-wide connection (security review M3)
     environment: development
     group: "AegisPulse"
   - id: aegispulse-dev-mongo
@@ -24,6 +25,7 @@ connections:
     roles: ["admin"]
     managed: true
     readOnly: true
+    mcp: false # no AI-agent access to a tenant-wide connection (security review M3)
     environment: development
     group: "AegisPulse"
   - id: aegispulse-prod-postgres
@@ -37,6 +39,7 @@ connections:
     roles: ["admin"]
     managed: true
     readOnly: true
+    mcp: false # no AI-agent access to a tenant-wide connection (security review M3)
     environment: production
     group: "AegisPulse"
   - id: aegispulse-prod-mongo
@@ -46,5 +49,6 @@ connections:
     roles: ["admin"]
     managed: true
     readOnly: true
+    mcp: false # no AI-agent access to a tenant-wide connection (security review M3)
     environment: production
     group: "AegisPulse"

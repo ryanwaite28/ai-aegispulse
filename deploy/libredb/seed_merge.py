@@ -53,6 +53,8 @@ def lint(conns: list[Connection]) -> list[str]:
             errors.append(f"{cid}: roles must be ['admin']")
         if c.get("managed") is not True or c.get("readOnly") is not True:
             errors.append(f"{cid}: managed and readOnly must be true")
+        if c.get("mcp") is not False or "agentUser" in c or "agentPassword" in c:
+            errors.append(f"{cid}: mcp must be false and no agent credentials (no AI-agent access)")
         env = cid.removeprefix(PREFIX).split("-")[0]
         if ENVS.get(env) != c.get("environment"):
             errors.append(f"{cid}: environment must be {ENVS.get(env)}")
@@ -176,6 +178,7 @@ def selftest() -> int:
         "lint rejects a literal password": bool(lint([{**ours()[0], "password": "hunter2hunter2"}])),
         "lint rejects a cross-env reference": bool(lint([{**ours()[0], "password": "${AEGISPULSE_PROD_PG_PASSWORD}"}])),
         "lint rejects roles ['*']": bool(lint([{**ours()[0], "roles": ["*"]}])),
+        "lint rejects agent access": bool(lint([{**ours()[0], "mcp": True}])),
     }
     for name, ok in checks.items():
         print(f"{'ok  ' if ok else 'FAIL'} - {name}")

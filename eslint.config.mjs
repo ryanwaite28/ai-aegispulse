@@ -32,7 +32,7 @@ export default tseslint.config(
   },
   {
     // mongosh init scripts run inside the MongoDB shell, which provides these globals.
-    files: ["deploy/compose/init/mongo/**/*.js", "deploy/k8s/base/mongo/files/*.js"],
+    files: ["deploy/compose/init/mongo/**/*.js", "deploy/k8s/bootstrap/store-init/files/*.js"],
     languageOptions: { globals: { db: "readonly", process: "readonly", print: "readonly" } },
   },
   {

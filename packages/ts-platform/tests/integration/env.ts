@@ -181,7 +181,9 @@ export interface ObjectStoreEnv {
  */
 export async function startObjectStore(): Promise<ObjectStoreEnv> {
   const { readFileSync } = await import("node:fs");
-  const secrets: Record<string, string> = {};
+  // S3_BUCKET_PREFIX is configuration, not a secret: the identities are scoped to aegispulse-local-* buckets, the names
+  // the suites create (Phase 9a2 templated the prefix; a random value would scope them to buckets that never exist).
+  const secrets: Record<string, string> = { S3_BUCKET_PREFIX: "aegispulse-local" };
   const conf = readFileSync(join(repoRoot, "deploy/compose/init/objectstore/s3.json.tmpl"), "utf8").replace(
     /__([A-Z0-9_]+)__/g,
     (_m: string, name: string) => (secrets[name] ??= randomBytes(16).toString("hex")),

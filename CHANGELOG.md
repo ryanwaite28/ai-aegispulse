@@ -43,6 +43,16 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Phases 7 and 8 are **COMPLETE** on `feature/project` (pipeline #51 green at `6f6c1da`): [phase-08](docs/evidence/phase-08.md), [phase-07](docs/evidence/phase-07.md). The four exit demos pass on a clean-state stack, E2E is 367/367, and all review findings are addressed.
 
 ### Docs
+- **ADR-0021 addendum** records the review outcomes.
+- **`PROJECT.md`:**
+  - §5.3 quotas;
+  - §5.7.2 `studio_reader` and the definer-function rule;
+  - §5.7.3 bootstrap-only admin principals;
+  - §6.1 deploy tree;
+  - §10.4 cluster bootstrap variables;
+  - §9.3 Job order with fixed names;
+  - Phase 9 "Review follow-ups".
+- **Runbook:** MB-07 store-init Secrets; MB-17 label check, prod precondition, undo and rotation.
 - ADR-0021 and the PROJECT.md amendment:
   - §5.7.2/§5.7.3 `studio_reader`, §5.7.5 `libredb-studio` ingress, platform services;
   - Phase 9 workstream "Data-store viewer" (9e), MB-17.
@@ -65,6 +75,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Namespace quotas could reject planned pods:**
+  - Dev limits exceeded the 10Gi quota; prod had no room for a rollout surge.
+  - Quotas are now sized for the worst case (all pods + Jobs + CronJobs + one surge pod), checked by `ci/lib/quota_check.py` in `make lint-k8s`.
+  - Dev is 2 CPU / 6Gi / 20Gi; prod limits are 24Gi.
 - Phase 9a3, found running every runtime on k3d:
   - **Registry bootstrap Job** lacked `REDIS_URL` / `AMQP_URL` and broker egress. The new `aegispulse-jobs-broker-egress` policy covers it and the topology Job.
   - **ClamAV** could not start non-root: the image's `/init` needs root, and the uid was 100 instead of 1000. A ConfigMap start script now runs it as uid 1000 on a read-only root FS.
@@ -92,6 +106,17 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Cases, migration `V8`:** index on `cases.previous_case_id`.
 
 ### Security
+- **Cross-tenant SECURITY DEFINER functions were executable by PUBLIC** in every environment (pre-existing since ADR-0016).
+  - **Cause:** the per-function `REVOKE … FROM PUBLIC` ran as `mig_*` after ownership had moved to `{schema}_platform`, so Postgres skipped it with only a warning.
+  - **Impact:** any role with USAGE on a schema could call them, including `registry.add_service_account_secret`.
+  - **Fix:** new migrations (ingestion V7, files V6, registry V9, cases V12, analytics V3) revoke as the owner. The migration suite asserts no definer function is PUBLIC-executable and `backup_reader` cannot call them.
+  - Found by running the 9a/9e review fixes on k3d.
+- 9a/9e review (security-reviewer, architecture-reviewer):
+  - **`studio_reader`:** no longer has `pg_read_all_data`. It gets column-level grants without secret-bearing columns (from `afterMigrate.sql`), lock/idle timeouts, and `mcp: false`; prod registration requires Cloudflare Access.
+  - **Network:** the Studio network allow names the Studio pods, with a lint allowlist for cross-namespace ingress. Job egress is limited to the data stores.
+  - **Namespaces:** dev/prod enforce Pod Security `restricted` (lint-enforced).
+  - **Init scripts:** they moved to the operator-applied `bootstrap/store-init`, because the CI deployer has no Secret access.
+  - **Mongo:** the admin password is no longer on argv.
 - **Replay proof (ADR-0018 re-review M-1):**
   - the dead-letter registry stamps `x-aegis-replay-of: <deadLetterId>` on every replay;
   - all three kits refuse a delivery that is carried by the replayer and names another producer unless it has that header (`PRODUCER_NOT_ALLOWED`);

@@ -9,6 +9,7 @@ import json
 import re
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import aio_pika
@@ -92,9 +93,12 @@ async def test_readiness_checks_against_real_dependencies(
     pool: AsyncConnectionPool[AsyncConnection], broker: Broker
 ) -> None:
     await postgres_ping_check(pool)()
-    await flyway_version_check(pool, "analytics", "2")()
-    with pytest.raises(RuntimeError, match="need >= V3"):
-        await flyway_version_check(pool, "analytics", "3")()
+    # the newest analytics migration on disk (applied by the conftest) passes; one above it does not
+    migrations = Path(__file__).resolve().parents[4] / "services/data-intel/db/migrations"
+    latest = max(int(m.group(1)) for f in migrations.iterdir() if (m := re.match(r"V(\d+)__", f.name)))
+    await flyway_version_check(pool, "analytics", str(latest))()
+    with pytest.raises(RuntimeError, match=f"need >= V{latest + 1}"):
+        await flyway_version_check(pool, "analytics", str(latest + 1))()
     client = AmqpClient(
         broker.runtime_url, service="data-intel-test", publishes_to=[ExchangeName.AEGISPULSE_INTELLIGENCE]
     )

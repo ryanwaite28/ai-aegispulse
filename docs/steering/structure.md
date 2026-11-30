@@ -20,6 +20,11 @@
 | A shared technical helper | `packages/{ts,java,py}-platform/` | infra libraries | business vocabulary (case, tenant rules, scoring) |
 | A scheduled job | `workers/scheduler-trigger` job entry (calls one internal action) + CronJob manifest | `ts-platform/http-client`, auth | DB clients, business logic |
 | A K8s resource | `deploy/k8s/base/{component}/` + overlay patches | — | secrets, `:latest`, privileged |
+| Shared overlay patches (e.g. dev sizing) | `deploy/k8s/components/{name}/` (Kustomize Component) | — | environment hosts, namespaces |
+| Cluster-admin objects (namespaces, quotas, deployer RBAC) | `deploy/k8s/bootstrap/{base,dev,prod}/` (MB-07, never CI) | — | workloads |
+| k3d-only stand-ins for platform services | `deploy/k8s/k3d-platform/` (applied only by `scripts/dev/k3d.sh`) | — | references from `overlays/{dev,prod}` (lint-enforced) |
+| A one-shot Job no single runtime owns | `deploy/jobs/` (`@aegispulse/cluster-jobs`, `aegispulse-tools` image): infrastructure tooling, not a service | contracts, infra SDKs | business logic, service-owned data |
+| LibreDB Studio registration | `deploy/libredb/` (ADR-0021; operator-run) | — | literal credentials |
 | A CI step | `ci/{verb}-{thing}.sh` + one job line in `.gitlab-ci.yml` | — | inline multi-line shell in YAML |
 | A test | unit: next to the code; integration: `services/{svc}/tests/integration/`; cross-service: `tests/e2e/`; security/chaos/load: `tests/{security,chaos,load}/` | Testcontainers | mocks for DB/broker in integration tests |
 | A design rationale | `docs/adr/NNNN-*.md` | — | decisions not reflected in PROJECT.md |
