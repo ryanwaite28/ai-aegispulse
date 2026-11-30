@@ -10,7 +10,7 @@ Source of truth: `PROJECT.md` §9 (pipeline, deploy, bootstrap), §3 NFR-08/NFR-
 ## Pipeline rules
 - `.gitlab-ci.yml` stays declarative. Logic goes in `ci/{verb}-{thing}.sh` (shellcheck clean, `set -euo pipefail`), runnable locally.
 - Stages: `.pre → lint → test → contract → build → scan → sign → deploy → verify → release` (§9.2).
-- MR pipelines never deploy. `main` auto-deploys to **dev** (`aegispulse-dev`, `*.rmwhs-dev.space`) and runs dev verification. `deploy:prod` (protected environment, manual) or a `v*` tag promotes the **same digests** to **prod** (`aegispulse`, `*.rmwhs.com`). Nothing is rebuilt (ADR-0014).
+- MR pipelines never deploy. `feature/project` (and `hotfix/*`) auto-deploys to **dev** (`aegispulse-dev`, `*.rmwhs-dev.space`) and runs dev verification. `main` advances only by the owner's fast-forward from `feature/project`. There, `deploy:prod` (protected environment, manual) or a `v*` tag promotes the **same digests** dev verified for that SHA to **prod** (`aegispulse`, `*.rmwhs.com`). Nothing is rebuilt (ADR-0014, ADR-0020, PROJECT.md §9.8).
 - Use per-runtime `rules:changes`. Cache the pnpm store, Gradle, and uv.
 - The runner uses tags `default`, `generic` and the kubernetes executor. Never use privileged mode or DinD.
 

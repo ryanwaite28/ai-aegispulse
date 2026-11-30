@@ -12,7 +12,7 @@
 | **Messaging library** | [docs/libs/RXJS_RABBITMQ.md](docs/libs/RXJS_RABBITMQ.md) (`rxjs-rabbitmq`) |
 | **Authoring guide** | [docs/PROJECT_TEMPLATE_GUIDE.md](docs/PROJECT_TEMPLATE_GUIDE.md) |
 | **Document status** | v1.0 — baseline, all requirements `PENDING` |
-| **Last updated** | 2026-11-30 (§11.0 gate item 1: green pipeline on `feature/project`; `main` only for tested states, owner-merged; Phases 7 and 8 COMPLETE) · 2026-11-29 (ADR-0019 keyed audit chain: FR-AUD-01/03, §7.4 `hash_alg`/`hash_key_id` + `audit_chain_cutover`, §10.4 `AUDIT_HMAC_KEYS`/`AUDIT_HMAC_KEY_ID`, §9.3 Infisical; FR-AUD-03 head-hash check + weekly full re-verification) · 2026-11-29 (ADR-0018 broker-authenticated producers: §5.7.3 per-principal grants + topic permissions, §6.4 `user_id` + `x-aegis-producer`, §6.5 topic `aegispulse.retry` + kit producer check, §8.4 `PRODUCER_NOT_ALLOWED`, §9.3 MB-09; §10.4 internal service URLs; §5.1 case sweep CronJobs; FR-AUD-02 platform-scope chain) · 2026-11-24 (Phase 8: `fx-static-v1` as contract reference file; Phase 7: §7.6 `dead_letters` registry fields, FR-MSG-03 replay path, §6.5 raw consumer; DLQ headers `x-aegis-error-message`/`-stack-hash`, `ops.audit.dead_letter_resolved`; envelope `classification.source_trust_level` for §1.4.3; `ops.audit.file_deleted` for FR-FILE-12 / FR-AUD-02; §5.1 CronJob `aegispulse-cron-secret-expiry`, 9 CronJobs; §5.7.3 ingestion object-store list grant for FR-WHK-08) · 2026-11-23 (JVM heap 50%; ADR-0017 SERVICE secret reconciliation; client-credentials rate limit; JWKS source; changePassword session keep; `registry.tenant.deactivated`; FR-TEN-09) |
+| **Last updated** | 2026-11-30 (ADR-0020 repository and branch strategy: new §9.8, §9.1/§9.2/§9.6, MB-12, §11.0 gate items 1 and 8, status vocabulary) · 2026-11-30 (§11.0 gate item 1: green pipeline on `feature/project`; `main` only for tested states, owner-merged; Phases 7 and 8 COMPLETE) · 2026-11-29 (ADR-0019 keyed audit chain: FR-AUD-01/03, §7.4 `hash_alg`/`hash_key_id` + `audit_chain_cutover`, §10.4 `AUDIT_HMAC_KEYS`/`AUDIT_HMAC_KEY_ID`, §9.3 Infisical; FR-AUD-03 head-hash check + weekly full re-verification) · 2026-11-29 (ADR-0018 broker-authenticated producers: §5.7.3 per-principal grants + topic permissions, §6.4 `user_id` + `x-aegis-producer`, §6.5 topic `aegispulse.retry` + kit producer check, §8.4 `PRODUCER_NOT_ALLOWED`, §9.3 MB-09; §10.4 internal service URLs; §5.1 case sweep CronJobs; FR-AUD-02 platform-scope chain) · 2026-11-24 (Phase 8: `fx-static-v1` as contract reference file; Phase 7: §7.6 `dead_letters` registry fields, FR-MSG-03 replay path, §6.5 raw consumer; DLQ headers `x-aegis-error-message`/`-stack-hash`, `ops.audit.dead_letter_resolved`; envelope `classification.source_trust_level` for §1.4.3; `ops.audit.file_deleted` for FR-FILE-12 / FR-AUD-02; §5.1 CronJob `aegispulse-cron-secret-expiry`, 9 CronJobs; §5.7.3 ingestion object-store list grant for FR-WHK-08) · 2026-11-23 (JVM heap 50%; ADR-0017 SERVICE secret reconciliation; client-credentials rate limit; JWKS source; changePassword session keep; `registry.tenant.deactivated`; FR-TEN-09) |
 
 ---
 
@@ -604,7 +604,7 @@ Each NFR is a measurable policy. "Evidence" names the automated or runtime check
 
 | Concern | Local | Dev (homelab, `rmwhs-dev.space`) | Prod (homelab, `rmwhs.com`) | Reference production (AWS) |
 |---|---|---|---|---|
-| Deployed by | `make up` | automatically on every `main` pipeline | manual promotion of dev-verified digests, or `v*` tag | — |
+| Deployed by | `make up` | automatically on every `feature/project` pipeline (ADR-0020) | owner fast-forwards a dev-verified commit to `main`, then manual `deploy:prod` or `v*` tag (same digests) | — |
 | TLS | none (localhost) | Cloudflare edge | Cloudflare edge | ALB/ACM + mesh mTLS |
 | Replicas | 1 | 1 (can scale to zero when idle) | 1 (2 for gateway) | ≥ 2 + HPA |
 | Resource requests | n/a | reduced (dev budget §5.4) | full (prod budget §5.4) | autoscaled |
@@ -2550,8 +2550,8 @@ Error:
 |---|---|---|---|
 | `local` | development, integration and E2E tests | Docker Compose on developer machine (optional k3d) | `make up` |
 | `ci` | unit/integration tests with Testcontainers inside runner pods | GitLab Runner kubernetes executor (namespace `gitlab-runner`) | pipeline |
-| `dev` | integration/runtime verification, DAST target, chaos/load/soak, resettable data | k3s namespace `aegispulse-dev`, `*.rmwhs-dev.space` | pipeline on every `main` commit (automatic) |
-| `prod` | the portfolio deployment and public demo; never chaos-tested or reset | k3s namespace `aegispulse`, `*.rmwhs.com` | manual promotion of dev-verified digests, or `v*` tag |
+| `dev` | integration/runtime verification, DAST target, chaos/load/soak, resettable data | k3s namespace `aegispulse-dev`, `*.rmwhs-dev.space` | pipeline on every `feature/project` commit (automatic; ADR-0020). Before the Phase 10 pipeline exists: the bootstrap scripts, against dev only |
+| `prod` | the portfolio deployment and public demo; never chaos-tested or reset | k3s namespace `aegispulse`, `*.rmwhs.com` | only from `main`: the owner fast-forwards a dev-verified `feature/project` commit, then manual `deploy:prod` or a `v*` tag promotes the same digests (§9.8) |
 | AWS production | reference only (documented, never provisioned) | EKS (§4.2, §5.8) | — |
 
 ### 9.2 CI/CD (GitLab)
@@ -2609,7 +2609,7 @@ env:sleep:dev:       { stage: deploy-dev, script: [./ci/env-sleep.sh dev], rules
 release:             { stage: release, script: [./ci/release.sh], rules: [{ if: $CI_COMMIT_TAG }] }  # GitLab Release + notes from CHANGELOG
 ```
 
-Merge-request pipeline: `.pre → lint → test → contract → build → scan` (no sign/deploy). `main`: sign → **auto-deploy to dev** → dev verification (smoke, active ZAP, NetworkPolicy) → **manual `deploy:prod`** (gated on dev verification, GitLab protected environment `prod`) → prod smoke. Tags `vX.Y.Z`: promote the already-verified digests of that commit to prod and publish a GitLab Release. Prod never receives a digest that hasn't passed dev verification (`ci/deploy.sh prod` checks `deploy/releases/dev/{sha}.json` exists and is marked verified).
+Merge-request pipeline: `.pre → lint → test → contract → build → scan` (no sign/deploy). `feature/project` (and `hotfix/*`): build → scan → sign → **auto-deploy to dev** → dev verification (smoke, active ZAP, NetworkPolicy). `main` (advanced only by fast-forward, §9.8): no rebuild → **manual `deploy:prod`** of the digests dev verified for that SHA (GitLab protected environment `prod`) → prod smoke. Tags `vX.Y.Z`: promote the already-verified digests of that commit to prod and publish a GitLab Release. Prod never receives a digest that hasn't passed dev verification (`ci/deploy.sh prod` checks `deploy/releases/dev/{sha}.json` exists and is marked verified).
 
 **Deploy script (`ci/deploy.sh`) sequence:**
 1. Resolve the target (`dev` → namespace `aegispulse-dev`, overlay `dev`, token `AEGIS_DEPLOY_SA_TOKEN_DEV`; `prod` → `aegispulse`, overlay `prod`, `AEGIS_DEPLOY_SA_TOKEN_PROD`) and configure kubectl (namespace-scoped; cluster standard §3.5).
@@ -2634,7 +2634,7 @@ Scripted in `deploy/bootstrap/*.sh`; each script is idempotent and re-read befor
 5. 🛑 MANUAL (MB-09) RabbitMQ: create vhosts `aegispulse-dev` and `aegispulse-prod`, users per service per vhost (§5.7.3, suffix `-dev` for dev users) with the vhost **and topic** permissions from `packages/contracts/generated/broker/{vhost,topic}-permissions.txt` (ADR-0018), `aegis_topology` user, policies (DLQ max-length), enable `rabbitmq_prometheus` if not enabled. No user gets the `impersonator` tag.
 6. 🛑 MANUAL (MB-11) Cloudflare: add public hostnames `aegispulse`, `aegispulse-api`, `aegispulse-objects` under **both** `rmwhs.com` (prod) and `rmwhs-dev.space` (dev) to the existing tunnel → `ingress-nginx`; WAF rules (§5.9) on both zones.
 7. 🛑 MANUAL (MB-10) OpenObserve: create org/streams, ingestion token (stored in Infisical), import dashboards/alerts from `deploy/observability/`.
-8. 🛑 MANUAL (MB-12) GitLab: protect `main` and `v*` tags, require MR approvals + passing pipeline; create environments `dev` and `prod` (`prod` **protected**, deploy requires maintainer approval); set CI variables (§9.2) with environment scopes; add a nightly pipeline schedule for `env:sleep:dev`.
+8. 🛑 MANUAL (MB-12) GitLab: protect `main` (merge requests only, **fast-forward merge method**, pipeline must succeed, owner approval, no direct pushes), protect `feature/project` (no force-push or deletion; maintainers push) and `v*` tags (ADR-0020); create environments `dev` and `prod` (`prod` **protected**, deploy requires maintainer approval); set CI variables (§9.2) with environment scopes; add a nightly pipeline schedule for `env:sleep:dev`.
 9. 🛑 MANUAL (MB-13) Generate cosign key pair (`cosign generate-key-pair`), store private key + password in GitLab variables, commit public key to `deploy/cosign.pub`.
 
 ### 9.4 Tooling & Module Assessment
@@ -2673,7 +2673,7 @@ Scripted in `deploy/bootstrap/*.sh`; each script is idempotent and re-read befor
 
 ### 9.6 Release, Versioning & Rollback
 - SemVer tags `vMAJOR.MINOR.PATCH` for the platform; every MR adds a line under `## [Unreleased]` in `CHANGELOG.md` (Keep a Changelog). Release job moves Unreleased to the tag section.
-- Promotion: dev → prod promotes identical digests (no rebuild); prod deploys are manual or tag-driven only.
+- Promotion: dev → prod promotes identical digests (no rebuild): `main` advances only by fast-forward to a dev-verified `feature/project` commit, so the SHA and digest set are the ones dev verified; prod deploys are manual or tag-driven only (§9.8).
 - Rollback: `ci/rollback.sh <env> <previous-sha>` re-applies the digest set from `deploy/releases/{env}/{sha}.json`; database migrations are never rolled back (forward-fix only).
 - Rollback drill once per phase from Phase 10 onward (evidence in `docs/evidence/`).
 
@@ -2683,6 +2683,30 @@ Scripted in `deploy/bootstrap/*.sh`; each script is idempotent and re-read befor
 - **Dashboards**: Pipeline Overview (ingress rate, latency, rejections), Messaging (queue depth, consumer lag, retries, DLQ), Classification (stage mix, disagreement, overrides), Cases (opened/escalated/resolved, policy outcomes), Platform (CPU/mem per pod vs limits, OOMs, restarts).
 
 ---
+
+### 9.8 Repository & Branch Strategy (ADR-0020)
+| Branch / ref | Role | Who writes | Pipeline | Deploys to |
+|---|---|---|---|---|
+| `feature/project` | integration line: the full build-out (implementation, deployment, testing, monitoring) | agent and owner, every slice, pushed to `origin` (GitLab) and `github` | lint, test, contract, build, scan; from Phase 10 sign → **deploy-dev** → verify-dev | **dev** (always its head) |
+| `main` | release line: only working, tested states | owner only, by a **fast-forward** merge request from `feature/project` (never a direct push) | release checks only, no rebuild → manual **deploy-prod** → verify-prod | **prod** |
+| `vX.Y.Z` tag | release marker on `main` | owner | release job (CHANGELOG section, digest record) → prod | prod (same digests) |
+| `hotfix/<id>` | prod fix branched from `main` | agent or owner | as `feature/project` | dev for verification; prod after the owner merges it to `main` |
+| `spike/<topic>` (optional) | short-lived experiment off `feature/project` | agent | as `feature/project`, no deploy | — |
+
+Rules:
+1. **Every slice** is committed to `feature/project` and pushed to both remotes when its definition of done is met. Nothing is ever pushed to `main`.
+2. **Release candidates:**
+   - When a phase reaches `COMPLETE` (from Phase 9: `COMPLETE (dev)`), the agent may open a **draft** merge request `feature/project` → `main` titled `Release candidate: <phases> (<sha>)`, linking the phase evidence, the dev verification and the pipeline.
+   - The owner decides whether and when to merge it, fast-forward only, and when to tag.
+   - The agent never merges, approves or tags.
+3. **Releases:**
+   - After a fast-forward, prod receives exactly the digests dev verified for that SHA.
+   - The release evidence (`docs/evidence/release-vX.Y.Z.md`) records the prod smoke for every phase it carries. That moves those phases from `COMPLETE (dev)` to `RUNTIME-VERIFIED`.
+4. **Hotfixes:**
+   - Branch `hotfix/<id>` from `main`, verify it in dev, and the owner merges it to `main`.
+   - In the next slice the agent merges `main` back into `feature/project`, so the next fast-forward stays possible.
+5. **Mirror.** The GitHub remote mirrors the same branches for visibility. It has no CI and is never a deploy source. GitLab is the system of record for pipelines, registry and environments.
+6. **History.** No force-push or history rewrite on `feature/project`, `main` or tags; only the owner may approve an exception (§12 destructive actions).
 
 ## 10. Local Development
 
@@ -2877,7 +2901,7 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 
 ### 11.0 Completion Gate, Evidence & Status Ledger
 
-**Status vocabulary** (per FR and per phase): `PENDING` → `SCAFFOLDED` (route/file shells) → `SOURCE-IMPLEMENTED` → `MIGRATION-ADDED` → `UNIT-VERIFIED` → `INTEGRATION-VERIFIED` (real Postgres/Mongo/Redis/RabbitMQ/object store via Testcontainers or compose) → `RUNTIME-VERIFIED` (running entrypoints in compose **and** dev, promoted to prod with smoke passing, exercised over HTTP/broker, evidence attached). Never mark a spec `[x]` because files or route shells exist.
+**Status vocabulary** (per FR and per phase): `PENDING` → `SCAFFOLDED` (route/file shells) → `SOURCE-IMPLEMENTED` → `MIGRATION-ADDED` → `UNIT-VERIFIED` → `INTEGRATION-VERIFIED` (real Postgres/Mongo/Redis/RabbitMQ/object store via Testcontainers or compose) → `RUNTIME-VERIFIED` (running entrypoints in compose **and** dev, promoted to prod with smoke passing, exercised over HTTP/broker, evidence attached; prod is reached at releases, §9.8, so phases between releases stop at `COMPLETE (dev)`). Never mark a spec `[x]` because files or route shells exist.
 
 **Runtime Completion Gate** — a phase is complete only when all apply:
 1. Source + migrations pushed to the working branch `feature/project` with a green GitLab pipeline; contracts regenerated with no diff. (Owner branching rule, 2026-11-30: `feature/project` carries the full build-out — implementation, deployment, testing, monitoring; `main` receives only working, tested states of the system, merged when the owner decides, not per phase.)
@@ -2887,7 +2911,7 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 5. Security checks for the phase pass (authz matrix, cross-tenant, input limits, secret handling).
 6. Operations: logs/traces/metrics visible in OpenObserve for the phase's flows; alerts defined where §9.7 requires.
 7. UI/client items (if any) exercised by Playwright.
-8. From Phase 9 on: dev verification green and the same digests promoted to prod with prod smoke passing.
+8. From Phase 9 on: dev verification green on the phase's `feature/project` commit. The promotion of the same digests to prod and the prod smoke are verified at the next release (`main` fast-forward, §9.8) and recorded in `docs/evidence/release-vX.Y.Z.md`. Until then the phase status is `COMPLETE (dev)`.
 9. Phase exit evidence committed to `docs/evidence/phase-{NN}.md` using the template (commands, outputs, endpoints exercised, environment, commit SHA, date, artifact links).
 
 **Status ledger** (update in the same MR that changes status; mirrored in `CHANGELOG.md`):
@@ -3313,7 +3337,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] `.trivyignore`/ZAP exceptions require expiry date + ticket reference (`ci/check-exceptions.sh`)
 
 #### Workstream: Process
-- [ ] Protected branches/tags, MR approval rule, pipeline-must-succeed
+- [ ] Protected branches/tags (§9.8: `main` fast-forward only, `feature/project` no force-push), MR approval rule, pipeline-must-succeed; workflow rules: `deploy-dev` for `feature/project` and `hotfix/*` only, `deploy-prod` for `main` and `v*` only, no `build` on `main` (digest reuse), asserted by `check:guardrails`
 - [ ] Rollback drill executed
 
 **Phase 10 exit evidence:** green main pipeline with all stages; Gitleaks/SAST/Sonar/Trivy/ZAP report artifacts; cosign verify log; rollback drill log.

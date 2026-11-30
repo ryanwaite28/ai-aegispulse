@@ -31,6 +31,12 @@ When a phase or spec slice reaches the definition of done **and all tests pass**
 2. Push to **both** remotes: `git push origin feature/project` (GitLab pipelines) and `git push github feature/project` (upstream).
 3. Continue with the next slice. Do not ask.
 
+## Branches and releases (ADR-0020, PROJECT.md §9.8)
+- Work only on `feature/project`. Never push to, merge into or tag `main`, and never force-push.
+- Phase exit: from Phase 9, a phase is `COMPLETE (dev)` when its gate is met and dev verification is green on its commit. You may then open a **draft** merge request `feature/project` → `main` titled `Release candidate: <phases> (<sha>)` that links the evidence and the pipelines. The owner merges (fast-forward only) and tags. Don't ask for the merge; mention the draft MR in the status report.
+- After an owner hotfix lands on `main`, merge `main` back into `feature/project` in the next slice, before anything else.
+- Verify pipelines and the state of `main` read-only (GitLab API by project id); a release's prod smoke goes into `docs/evidence/release-vX.Y.Z.md`.
+
 Never commit with failing or skipped-because-broken tests, secrets, `.env*` files, or unverified claims. If tests fail, fix them first (see below). A partial slice is not committed unless the owner asks.
 
 ## When tests fail or a bug is found

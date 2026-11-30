@@ -57,7 +57,8 @@ make demo             # end-to-end scenario
 - `make eval`: golden-dataset evaluation (Python model changes)
 - `make images`: build all container images locally
 - `make k3d-up`: optional parity cluster
-- Deployment happens only through the GitLab pipeline: `main` → dev automatically, then manual/tag promotion → prod. Never `kubectl apply` by hand except for the bootstrap scripts.
+- Branches (ADR-0020, `PROJECT.md` §9.8): every slice goes to `feature/project`, pushed to both remotes. It is the integration line and deploys to **dev** automatically (from Phase 10). `main` is the release line: only the owner advances it, by a fast-forward merge request, and only `main`/`v*` deploy to **prod** (same digests). The agent may open a draft release-candidate MR at a phase exit, but never merges, pushes to `main`, or tags.
+- Deployment happens only through the GitLab pipeline. Never `kubectl apply` by hand except for the bootstrap scripts.
 
 ## File Conventions
 - Gateway module + controller: `gateway/nest-http/src/modules/{domain}/{domain}.module.ts`, `{domain}.controller.ts`

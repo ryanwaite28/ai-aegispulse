@@ -16,6 +16,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Phases 7 and 8 are **COMPLETE** on `feature/project` (pipeline #51 green at `6f6c1da`): [phase-08](docs/evidence/phase-08.md), [phase-07](docs/evidence/phase-07.md). The four exit demos pass on a clean-state stack, E2E is 367/367, and all review findings are addressed.
 
 ### Docs
+- ADR-0020 repository and branch strategy (`PROJECT.md` §9.8, §9.1, §9.2, §9.6, MB-12, §11.0 gate items 1 and 8, status vocabulary; `CLAUDE.md`; project-manager skill).
+  - `feature/project` is the integration line and auto-deploys to dev (from Phase 10).
+  - `main` is the release line, advanced only by the owner's fast-forward merge requests, so prod gets exactly the dev-verified digests.
+  - The agent may open draft release-candidate merge requests at phase exits, but never merges or tags.
+  - Hotfixes branch from `main` and are merged back.
+  - Phases between releases are `COMPLETE (dev)`; prod smoke is recorded per release.
+  - ADR-0014's promotion trigger is superseded.
 - `PROJECT.md` §11.0 gate item 1 (owner, 2026-11-30): "green pipeline on `feature/project`". `main` receives only working, tested states, merged by the owner.
 - `PROJECT.md` amendments (2026-11-29):
   - ADR-0018 in §5.7.3, §6.4, §6.5, §8.4 (`PRODUCER_NOT_ALLOWED`) and §9.3 MB-09; the MB-09 runbook names the generated permission tables.

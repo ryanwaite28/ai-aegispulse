@@ -1,6 +1,6 @@
 # ADR-0014 — Dev and prod environments on one cluster, separated by domain
 
-- **Status:** Accepted
+- **Status:** Accepted · promotion trigger superseded by [ADR-0020](0020-repository-and-branch-strategy.md) (dev deploys from `feature/project`; prod only from `main` fast-forwards and `v*` tags)
 - **Date:** 2026-11-22
 - **Deciders:** Ryan M. Waite
 - **PROJECT.md sections affected:** §1.5, §3 (NFR-03, NFR-05, NFR-06, NFR-18), §4.3, §5.1, §5.3, §5.4, §5.6, §5.7, §5.9, §8.1, §9.1–§9.3, §9.5–§9.7, §10.4, §11 (gate, Phase 9, 18, 19, 20), §12, §13, §14, Appendix A17

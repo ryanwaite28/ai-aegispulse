@@ -12,6 +12,12 @@ need uv --version "brew install uv"
 need gitleaks version "brew install gitleaks"
 need shellcheck --version "brew install shellcheck"
 need jq --version "brew install jq"
+# Phase 9 manifest validation (docs/steering/tech.md pins): kustomize build | kubeconform, trivy config, k3d parity.
+need kubectl version "brew install kubectl"
+need kustomize version "brew install kustomize"
+need kubeconform -v "brew install kubeconform"
+need trivy --version "brew install trivy"
+need k3d version "brew install k3d"
 node_major=$(node --version 2>/dev/null | sed 's/^v\([0-9]*\).*/\1/' || echo 0)
 [[ "$node_major" == "24" ]] || { echo "  node: need major 24 (found $node_major). The Makefile prepends Homebrew node@24 if installed."; missing=1; }
 java_major=$(java -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/' || echo 0)

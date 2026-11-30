@@ -32,6 +32,7 @@ Verified 2026-11-22 against the npm registry, PyPI, Maven Central, services.grad
 | ClamAV | stable | **`clamav/clamav:1.5.5-debian13-slim`** | plain `1.5.5` tag is amd64-only |
 | OpenObserve | current | **`openobserve/openobserve:v1.1.2`** | distroless image, so health is probed from the host |
 | React / Vite | 19 / current | **19.3.1 / 8.3.8** | pinned in `apps/console` (Phase 19) |
+| Kubernetes tooling (Phase 9) | — | **kubectl ≥ 1.34 (client) · kustomize 5.8.3 · kubeconform 0.8.0 · trivy 0.76.2 · k3d 5.9.0** | `make bootstrap` checks them; release dates verified ≥ 14 days old (2026-06-04, 2026-11-05, 2026-06-02, 2026-10-08); cluster is k3s 1.37 (MB-14 aligns the server minor) |
 | CI images | — | `node:24.22.3-alpine3.24`, `zricethezav/gitleaks:v8.30.1`, `koalaman/shellcheck-alpine:v0.11.0`, `gradle:9.9.2-jdk25` (wrapper generation) | |
 
 ## Key libraries
