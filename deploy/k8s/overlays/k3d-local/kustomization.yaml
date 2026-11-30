@@ -1,50 +1,66 @@
-# Phase 9a k3d-local parity overlay (spec docs/specs/phase-09a-k8s-manifests.md): the same base on a throwaway k3d
-# cluster (`make k3d-up`). Namespace aegispulse-local, local images imported with `k3d image import`, Secrets built from
-# the local .env by scripts/dev/k3d_secrets.py (no Infisical Operator). 9a2 scope: data stores and their Jobs; the
-# runtimes join in 9a3.
+# Phase 9a k3d-local parity overlay (spec docs/specs/phase-09a-k8s-manifests.md): the whole base with the dev sizing, on a
+# throwaway k3d cluster (`make k3d-up`). Namespace aegispulse-local, local images imported with `k3d image import`,
+# Secrets built from the local .env by scripts/dev/k3d_secrets.py (no Infisical Operator), a k3d-only broker in
+# namespace rabbitmq (deploy/k8s/k3d-platform). No OpenObserve: OTLP export is disabled.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: aegispulse-local
 resources:
   - namespace.yaml
-  - ../../base/common
-  - ../../base/postgres
-  - ../../base/mongo
-  - ../../base/redis
-  - ../../base/objectstore
-  - ../../base/jobs
+  - ../../base
+components:
+  - ../../components/dev-sizing
 configMapGenerator:
   - name: aegispulse-env-config
     options:
       disableNameSuffixHash: true
     literals:
       - AEGIS_ENV=local
+      - JWT_AUDIENCE=aegispulse
+      - JWT_ISSUER=aegispulse-registry
+      - LOG_LEVEL=info
+      - OTEL_SDK_DISABLED=true
+      - OTEL_TRACES_EXPORTER=none
+      - OTEL_METRICS_EXPORTER=none
+      - OTEL_LOGS_EXPORTER=none
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+      - OTEL_SERVICE_NAMESPACE=aegispulse
       - S3_ENDPOINT=http://aegispulse-objectstore:8333
       - S3_REGION=us-east-1
       - S3_FORCE_PATH_STYLE=true
       - S3_BUCKET_PREFIX=aegispulse-local
+      - PUBLIC_OBJECTS_URL=http://localhost:9000
+      - JWT_SIGNING_KEY_CURRENT_KID=local-2026-11
 images:
-  - name: aegispulse-events
-    newTag: local
-  - name: aegispulse-tools
-    newTag: local
-  - name: aegispulse-migrate
-    newTag: local
-  - name: aegispulse-registry
-    newTag: local
+  - { name: aegispulse-gateway, newTag: local }
+  - { name: aegispulse-ingestion, newTag: local }
+  - { name: aegispulse-files, newTag: local }
+  - { name: aegispulse-events, newTag: local }
+  - { name: aegispulse-registry, newTag: local }
+  - { name: aegispulse-cases, newTag: local }
+  - { name: aegispulse-risk-scoring, newTag: local }
+  - { name: aegispulse-scanner, newName: aegispulse-sensitivity-scanner, newTag: local }
+  - { name: aegispulse-doc-extraction, newTag: local }
+  - { name: aegispulse-data-intel, newTag: local }
+  - { name: aegispulse-orchestrator, newTag: local }
+  - { name: aegispulse-console, newTag: local }
+  - { name: aegispulse-scheduler-trigger, newTag: local }
+  - { name: aegispulse-migrate, newTag: local }
+  - { name: aegispulse-tools, newTag: local }
 patches:
-  # Not in 9a2's k3d scope: the platform-admin bootstrap needs the registry runtime, the topology Job a broker.
-  - target: { kind: Job, name: aegispulse-registry-bootstrap }
+  # k3d has no nginx-external controller; the Ingresses are applied for parity and need valid local hosts
+  - target: { kind: Ingress, name: aegispulse-console }
     patch: |-
-      $patch: delete
-      apiVersion: batch/v1
-      kind: Job
-      metadata:
-        name: aegispulse-registry-bootstrap
-  - target: { kind: Job, name: aegispulse-topology }
+      - op: replace
+        path: /spec/rules/0/host
+        value: aegispulse.localhost
+  - target: { kind: Ingress, name: aegispulse-api }
     patch: |-
-      $patch: delete
-      apiVersion: batch/v1
-      kind: Job
-      metadata:
-        name: aegispulse-topology
+      - op: replace
+        path: /spec/rules/0/host
+        value: aegispulse-api.localhost
+  - target: { kind: Ingress, name: aegispulse-objects }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: aegispulse-objects.localhost

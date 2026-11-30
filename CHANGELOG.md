@@ -13,6 +13,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- Phase 9a3 ([evidence](docs/evidence/phase-09a3.md)): `make k3d-up` runs the complete k3d-local overlay on a clean cluster.
+  - **What runs:** every runtime, ClamAV, the CronJobs, the stores and all pre-rollout Jobs, with a k3d-only RabbitMQ configured from the generated grants.
+  - **Secrets:** `k3d_secrets.py render` builds exactly the referenced keys.
+  - **Smoke:** `make k3d-smoke` covers gateway `/readyz`, JWKS and the console.
+  - **Sizing:** the dev overlay's sizing moved into `deploy/k8s/components/dev-sizing`, shared with k3d-local; the dev render is byte-identical.
 - Phase 9e source (ADR-0021, [spec](docs/specs/phase-09e-libredb-studio.md)), the LibreDB Studio read-only data-store viewer for dev and prod:
   - **Viewer logins:** Postgres and Mongo `studio_reader`, created by the store init scripts only when their catalog passwords exist.
   - **Network:** `libredb-studio` namespace ingress on 5432 and 27017 only.
@@ -60,6 +65,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- Phase 9a3, found running every runtime on k3d:
+  - **Registry bootstrap Job** lacked `REDIS_URL` / `AMQP_URL` and broker egress. The new `aegispulse-jobs-broker-egress` policy covers it and the topology Job.
+  - **ClamAV** could not start non-root: the image's `/init` needs root, and the uid was 100 instead of 1000. A ConfigMap start script now runs it as uid 1000 on a read-only root FS.
+  - **k3d-local** lacked Ingress host patches.
 - Mongo rs-init Job retries in the container for up to 5 min, and Mongo migrations get `backoffLimit: 6`. On k3s, NetworkPolicy rules for a recreated store pod took more than 5 minutes to apply.
 - Phase 9a2, found running the manifests on k3d:
   - **Node images** declared `USER node`, which Kubernetes `runAsNonRoot` cannot verify, so the kubelet would refuse them. They now use `USER 1000:1000`, the same user.

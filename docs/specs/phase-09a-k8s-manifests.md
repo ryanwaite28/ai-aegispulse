@@ -5,7 +5,7 @@
 | Phase / slice | 9 / 9a (9a1 runtimes + edge + jobs; 9a2 data stores + tools image + store Jobs, k3d-verified; 9a3 runtimes on k3d + security review) |
 | Requirements | PROJECT.md §5.1–§5.7, §5.9, §9.1–§9.3, §9.8; NFR-03, NFR-05, NFR-06, NFR-11, NFR-15; ADR-0006, ADR-0014, ADR-0015, ADR-0018, ADR-0020 |
 | Owner runtime(s) | `deploy/k8s/`, `deploy/jobs/` (`aegispulse-tools`), `ci/lint-k8s.sh`, `ci/check-resource-budget.sh`, `scripts/dev/k3d.sh` |
-| Status | 9a1 SOURCE-IMPLEMENTED, validated offline. 9a2 SOURCE-IMPLEMENTED and run on k3d (`make k3d-up`: four stores Ready on the tainted storage node, all store Jobs complete, NetworkPolicy negative test). `make lint-k8s`: kubeconform 110/111/6/6 valid, trivy 0 HIGH/CRITICAL, budget OK, isolation OK, secret refs ⊆ catalog, init copies = compose. 9a3 PENDING |
+| Status | 9a1 + 9a2 + 9a3 SOURCE-IMPLEMENTED and run on k3d: every runtime Ready, all pre-rollout Jobs, CronJobs end to end, smoke 200 ([9a2](../evidence/phase-09a2.md), [9a3](../evidence/phase-09a3.md)). `make lint-k8s` green. Pending: security + architecture review of 9a/9e; homelab apply after the MB steps |
 
 ## Scope
 Kubernetes resources for every Phase 0–8 runtime, as Kustomize, validated without a cluster: `kustomize build | kubeconform -strict`, `trivy config`, the resource budget, and the cross-environment check. Nothing is applied to the homelab cluster in 9a. The first apply follows the owner's manual steps MB-07, MB-08, MB-09, MB-10, MB-11, MB-15 and MB-16.
@@ -101,7 +101,10 @@ Each CronJob runs `scheduler-trigger` with the SERVICE credentials (`aegispulse-
 - **Images:** `k3d image import` loads the `:local` images.
 - **Secrets:** built from `.env` by `scripts/dev/k3d_secrets.py` through `docker compose config` in memory, then piped to `kubectl apply -f -` without being printed.
 - **Apply order:** the stores, then the Jobs one by one.
-- **Overlay:** `overlays/k3d-local` (namespace `aegispulse-local`, Pod Security `restricted`) currently lists the store components and Jobs. 9a3 adds the runtimes, a broker and the topology and bootstrap Jobs.
+- **Overlay:** `overlays/k3d-local` (namespace `aegispulse-local`, Pod Security `restricted`) is the whole base with `components/dev-sizing`, which `overlays/dev` uses too. It adds local env-config with OTLP disabled, `:local` images and `*.localhost` Ingress hosts.
+- **Broker:** k3d gets its own RabbitMQ (`deploy/k8s/k3d-platform`, never applied to dev or prod), configured by compose's `init.sh` from the generated grants: users first, topic permissions after the topology Job.
+- **Secrets:** `scripts/dev/k3d_secrets.py render` builds exactly the keys the render references, taking values from the matching compose service and rewriting composed URLs to in-cluster hosts.
+- **`make k3d-smoke`** port-forwards the gateway and console (k3d has no `nginx-external` controller).
 - **Observed:** on a brand-new pod, k3s's NetworkPolicy controller can refuse connections for a few seconds before its rules are programmed. The Jobs' retries (`backoffLimit`, Flyway `connectRetries`) absorb this.
 
 ## Validation (`ci/lint-k8s.sh`)
@@ -115,7 +118,7 @@ Each CronJob runs `scheduler-trigger` with the SERVICE credentials (`aegispulse-
 ## Tests / evidence (9a)
 - `ci/lint-k8s.sh` output for dev, prod, bootstrap and k3d-local.
 - 9a2: `make k3d-up` (stores + Jobs) with `kubectl get pods -o wide`, the Job logs and a NetworkPolicy negative test: [phase-09a2](../evidence/phase-09a2.md).
-- 9a3: the runtimes on k3d, `/readyz` for each, a smoke request through the k3d ingress.
+- 9a3: every runtime Ready (`/readyz`), CronJobs end to end, `make k3d-smoke`: [phase-09a3](../evidence/phase-09a3.md).
 - Cluster evidence (placement on `optiplex-tower`, dev and prod pods) comes with the first real apply after the MB steps.
 
 ## Open items (owner, before the first apply)

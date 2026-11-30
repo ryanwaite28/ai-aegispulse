@@ -61,9 +61,10 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
-        runAsUser: 100
-        runAsGroup: 101
-        fsGroup: 101
+        runAsUser: 1000 # the image's clamav user
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -77,13 +78,11 @@ spec:
         - name: clamav
           image: clamav/clamav:1.5.5-debian13-slim
           imagePullPolicy: IfNotPresent
-          env:
-            - name: CLAMD_CONF_StreamMaxLength
-              value: 520M
-            - name: CLAMD_CONF_MaxFileSize
-              value: 520M
-            - name: CLAMD_CONF_MaxScanSize
-              value: 520M
+          # files/start.sh replaces the image's root-only /init (chown, sed -i on /etc); it also sets the FR-FILE-05/13
+          # stream limits (520M) that compose passes as CLAMD_CONF_* variables
+          command:
+            - /bin/sh
+            - /opt/aegispulse/start.sh
           ports:
             - name: clamd
               containerPort: 3310
@@ -120,16 +119,19 @@ spec:
           volumeMounts:
             - name: db
               mountPath: /var/lib/clamav
-            - name: run
-              mountPath: /run/clamav
             - name: tmp
               mountPath: /tmp
+            - name: start
+              mountPath: /opt/aegispulse
+              readOnly: true
       volumes:
         - name: db
           persistentVolumeClaim:
             claimName: aegispulse-clamav-db
-        - name: run
-          emptyDir: {}
+        - name: start
+          configMap:
+            name: aegispulse-clamav-start
+            defaultMode: 0555
         - name: tmp
           emptyDir:
             sizeLimit: 1Gi

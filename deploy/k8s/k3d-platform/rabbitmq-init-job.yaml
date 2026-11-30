@@ -1,0 +1,29 @@
+# Runs deploy/compose/init/rabbitmq/init.sh against the k3d broker (ConfigMaps created by scripts/dev/k3d.sh from the
+# compose script and packages/contracts/generated/broker). REQUIRE_TOPIC_PERMISSIONS is set by the script per run.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rabbitmq-init
+  namespace: rabbitmq
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: init
+          image: curlimages/curl:8.23.0
+          command: ["/bin/sh", "/init/init.sh"]
+          envFrom:
+            - secretRef: { name: rabbitmq-env }
+          env:
+            - { name: REQUIRE_TOPIC_PERMISSIONS, value: "0" }
+          volumeMounts:
+            - { name: init, mountPath: /init }
+            - { name: grants, mountPath: /grants }
+      volumes:
+        - name: init
+          configMap: { name: rabbitmq-init-script }
+        - name: grants
+          configMap: { name: rabbitmq-grants }

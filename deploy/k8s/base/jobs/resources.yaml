@@ -163,6 +163,19 @@ spec:
                 secretKeyRef:
                   name: aegispulse-registry-secrets
                   key: PLATFORM_ADMIN_BOOTSTRAP_PASSWORD
+            # the bootstrap command starts the full registry context (Redis, broker), as compose's registry-bootstrap
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-registry-secrets
+                  key: REDIS_URL
+            - name: AMQP_URL
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-registry-secrets
+                  key: AMQP_URL
+            - name: OTEL_SDK_DISABLED
+              value: "true"
           envFrom:
             - configMapRef:
                 name: aegispulse-env-config
@@ -564,13 +577,18 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: aegispulse-topology-egress
+  name: aegispulse-jobs-broker-egress
   labels:
     app.kubernetes.io/part-of: aegispulse
 spec:
+  # Jobs that talk to the broker: topology (declares it) and registry-bootstrap (starts the registry context)
   podSelector:
-    matchLabels:
-      app.kubernetes.io/name: aegispulse-topology
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - aegispulse-topology
+          - aegispulse-registry-bootstrap
   policyTypes:
     - Egress
   egress:

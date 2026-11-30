@@ -121,7 +121,7 @@ eval: ## Golden-dataset evaluation
 	$(call not_yet,Phase 16)
 
 # ---------------------------------------------------------------- runtime helpers
-.PHONY: dev images demo demo-webhook demo-upload demo-dlq demo-mvp check-dlq-alert chaos trigger k3d-up k3d-down env-sleep env-wake env-reset
+.PHONY: dev images demo demo-webhook demo-upload demo-dlq demo-mvp check-dlq-alert chaos trigger k3d-up k3d-smoke k3d-down env-sleep env-wake env-reset
 dev: ## Run one service natively with hot reload against the compose stack (SERVICE=name; Ctrl-C restores the container)
 	@test -n "$(SERVICE)" || { echo "usage: make dev SERVICE=<name>" >&2; exit 2; }
 	@scripts/dev/dev-service.sh $(SERVICE)
@@ -144,8 +144,10 @@ chaos: ## Chaos scenario (SCENARIO=name; dev/local only)
 trigger: ## Run a scheduler-trigger job against the local stack (JOB=name, e.g. ingestion-secret-expiry)
 	@test -n "$(JOB)" || { echo "usage: make trigger JOB=<job>" >&2; exit 2; }
 	$(COMPOSE) --profile tools run --rm --build scheduler-trigger $(JOB)
-k3d-up: ## k3d parity cluster: k3d-local overlay (data stores + Jobs; runtimes in 9a3), images from `make images`
+k3d-up: ## k3d parity cluster: the k3d-local overlay (stores, Jobs, every runtime) on a throwaway cluster; images from `make images`
 	@scripts/dev/k3d.sh up
+k3d-smoke: ## Smoke the k3d cluster through port-forwards (gateway /readyz + JWKS, console)
+	@scripts/dev/k3d.sh smoke
 k3d-down: ## Delete the k3d parity cluster
 	@scripts/dev/k3d.sh down
 env-sleep env-wake env-reset: ## Dev namespace sleep/wake/reset (refuses prod)
