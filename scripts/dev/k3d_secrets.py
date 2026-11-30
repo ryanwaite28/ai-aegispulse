@@ -9,6 +9,8 @@ Usage: uv run --no-project --with pyyaml==6.0.4 python scripts/dev/k3d_secrets.p
 """
 
 import base64
+import hashlib
+import hmac
 import json
 import subprocess
 import sys
@@ -18,6 +20,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 NAMESPACE = "aegispulse-local"
+# Cluster-only catalog keys that local compose never has (ADR-0021 viewer roles). k3d derives throwaway values from the
+# local admin password (stable across `make k3d-up` runs, so they keep matching the role created at first init); they
+# exist only inside the k3d Secret.
+CLUSTER_ONLY = {"PG_STUDIO_PASSWORD": "POSTGRES_ADMIN_PASSWORD", "MONGO_STUDIO_PASSWORD": "MONGO_ADMIN_PASSWORD"}
 
 
 def compose_env() -> dict[str, str]:
@@ -43,6 +49,9 @@ def main(folders: list[str]) -> int:
         sys.stderr.write(f"k3d_secrets: unknown or missing folder(s): {unknown or 'none given'}\n")
         return 2
     env = compose_env()
+    for key, base in CLUSTER_ONLY.items():
+        if key not in env and base in env:
+            env[key] = hmac.new(env[base].encode(), f"k3d:{key}".encode(), hashlib.sha256).hexdigest()[:48]
     docs = []
     for folder in folders:
         keys = [k for k, gen in catalog[folder].items() if gen != "reference"]

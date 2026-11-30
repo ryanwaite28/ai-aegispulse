@@ -22,5 +22,6 @@
 | [0018](0018-broker-authenticated-producers.md) | Broker-authenticated producers: least-privilege publish grants and a consumer-side producer check | Accepted |
 | [0019](0019-keyed-audit-hash-chain.md) | Keyed audit hash chain (HMAC-SHA256, key outside the database) | Accepted |
 | [0020](0020-repository-and-branch-strategy.md) | Repository and branch strategy: `feature/project` → dev, fast-forward `main` → prod | Accepted |
+| [0021](0021-libredb-studio-data-store-viewer.md) | LibreDB Studio as the read-only data-store viewer for dev and prod | Accepted |
 
 New ADRs: copy `0000-template.md`, take the next number, and amend `PROJECT.md` in the same MR (`/new-adr`).

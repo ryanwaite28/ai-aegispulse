@@ -155,6 +155,12 @@ spec:
                 secretKeyRef:
                   name: aegispulse-postgres-secrets
                   key: PG_SVC_PASSWORD_ANALYTICS
+            - name: PG_STUDIO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-postgres-secrets
+                  key: PG_STUDIO_PASSWORD
+                  optional: true
           ports:
             - name: postgres
               containerPort: 5432
@@ -290,6 +296,13 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: aegispulse-registry-bootstrap
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: libredb-studio
       ports:
         - protocol: TCP
           port: 5432

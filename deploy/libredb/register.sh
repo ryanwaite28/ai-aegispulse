@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Registers AegisPulse's Postgres + MongoDB with the cluster's shared LibreDB Studio (ADR-0021, MB-17,
+# spec docs/specs/phase-09e-libredb-studio.md, context docs/libredb-studio-context.md).
+#
+#   KUBECONFIG=~/.kube/config deploy/libredb/register.sh register dev [prod]
+#   KUBECONFIG=~/.kube/config deploy/libredb/register.sh remove dev [prod]
+#   deploy/libredb/register.sh selftest          (offline: merge logic against a fixture; no cluster)
+#
+# Operator-run only (never CI, never the agent): it reads each environment's synced store Secrets and writes two shared
+# objects in namespace libredb-studio. It touches only aegispulse-* seed entries and AEGISPULSE_* credential keys;
+# other projects' entries are kept. Credentials travel by pipe/environment only: never argv, never echoed, never on disk.
+# Requires: kubectl, python3 with PyYAML (as the LibreDB context doc assumes).
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+studio_ns=libredb-studio
+deploy=libredb-libredb-studio
+cm=libredb-seed-connections
+secret=libredb-seed-credentials
+merge() { python3 "$here/seed_merge.py" "$@"; }
+
+usage() { echo "usage: $0 register|remove dev|prod... | selftest" >&2; exit 2; }
+cmd="${1:-}"; [[ $# -gt 0 ]] && shift
+python3 -c 'import yaml' 2>/dev/null || { echo "register: python3 needs PyYAML" >&2; exit 2; }
+case "$cmd" in
+  selftest) merge selftest; merge lint && echo "lint: ok"; exit 0 ;;
+  register|remove) ;;
+  *) usage ;;
+esac
+[[ $# -gt 0 ]] || usage
+for env in "$@"; do [[ "$env" == dev || "$env" == prod ]] || usage; done
+[[ -n "${KUBECONFIG:-}" ]] || { echo "register: set KUBECONFIG explicitly (cluster standard)" >&2; exit 2; }
+merge lint >/dev/null || { echo "register: deploy/libredb/aegispulse-connections.yaml fails lint" >&2; merge lint; exit 1; }
+
+# --- Step 0 (context doc): the shared seeding bootstrap is an owner decision on a shared Helm release; never done here.
+if ! kubectl -n "$studio_ns" get deploy "$deploy" >/dev/null 2>&1; then
+  echo "register: deployment $studio_ns/$deploy not found; is LibreDB Studio installed?" >&2; exit 3
+fi
+if ! kubectl -n "$studio_ns" get configmap "$cm" >/dev/null 2>&1 \
+  || ! kubectl -n "$studio_ns" get secret "$secret" >/dev/null 2>&1 \
+  || ! kubectl -n "$studio_ns" get deploy "$deploy" -o yaml | grep -q libredb-seed; then
+  cat >&2 <<EOF
+register: LibreDB Studio seed connections are not enabled yet (one-time, shared release).
+Follow "Step 0: One-time bootstrap" in docs/libredb-studio-context.md (create $secret and $cm, add seedConnections +
+extraEnvFrom to the install script's values, helm upgrade via the script), then re-run this command.
+EOF
+  exit 3
+fi
+
+ns_of() { [[ "$1" == prod ]] && echo aegispulse || echo aegispulse-dev; }
+secret_value() { # namespace secret key → value on stdout (captured by the caller, never printed)
+  kubectl -n "$1" get secret "$2" -o "jsonpath={.data.$3}" | base64 -d
+}
+
+creds_changed=0
+if [[ "$cmd" == register ]]; then
+  for env in "$@"; do
+    ns="$(ns_of "$env")"; up="$(echo "$env" | tr '[:lower:]' '[:upper:]')"
+    pg="$(secret_value "$ns" aegispulse-postgres-secrets PG_STUDIO_PASSWORD)"
+    mg="$(secret_value "$ns" aegispulse-mongo-secrets MONGO_STUDIO_PASSWORD)"
+    [[ -n "$pg" && -n "$mg" ]] || { echo "register: $ns lacks PG_STUDIO_PASSWORD/MONGO_STUDIO_PASSWORD (re-run the Infisical seeder, MB-06)" >&2; exit 1; }
+    export "AEGISPULSE_${up}_PG_PASSWORD=$pg"
+    export "AEGISPULSE_${up}_MONGO_URI=mongodb://studio_reader:${mg}@aegispulse-mongo.${ns}.svc.cluster.local:27017/aegispulse_events?authSource=admin&directConnection=true"
+    unset pg mg
+  done
+  set +e
+  patch="$(kubectl -n "$studio_ns" get secret "$secret" -o json | merge creds "$@")"; rc=$?
+  set -e
+  if [[ $rc -eq 0 ]]; then
+    printf '%s' "$patch" | kubectl -n "$studio_ns" patch secret "$secret" --type merge --patch-file /dev/stdin >/dev/null
+    creds_changed=1; echo "register: credentials updated ($*)"
+  elif [[ $rc -eq 10 ]]; then echo "register: credentials unchanged ($*)"
+  else exit "$rc"; fi
+  unset patch
+else
+  set +e
+  patch="$(kubectl -n "$studio_ns" get secret "$secret" -o json | merge uncreds "$@")"; rc=$?
+  set -e
+  if [[ $rc -eq 0 ]]; then
+    printf '%s' "$patch" | kubectl -n "$studio_ns" patch secret "$secret" --type json --patch-file /dev/stdin >/dev/null
+    creds_changed=1; echo "register: credentials removed ($*)"
+  elif [[ $rc -ne 10 ]]; then exit "$rc"; fi
+fi
+
+# --- seed file: read-modify-apply; only aegispulse-{env}-* entries change
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; chmod 700 "$work"
+kubectl -n "$studio_ns" get configmap "$cm" -o 'jsonpath={.data.seed-connections\.yaml}' > "$work/current.yaml"
+if [[ "$cmd" == register ]]; then merge merge "$@" < "$work/current.yaml" > "$work/seed.yaml"
+else merge remove "$@" < "$work/current.yaml" > "$work/seed.yaml"; fi
+python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$work/seed.yaml"
+kubectl -n "$studio_ns" create configmap "$cm" --from-file=seed-connections.yaml="$work/seed.yaml" \
+  --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+echo "register: seed entries updated ($cmd: $*); Studio picks them up within ~3 min"
+
+if [[ $creds_changed -eq 1 ]]; then
+  kubectl -n "$studio_ns" rollout restart "deploy/$deploy" >/dev/null
+  kubectl -n "$studio_ns" rollout status "deploy/$deploy" --timeout=180s
+fi
+echo "register: done. Verify in the Studio UI: group AegisPulse, and the admin 'Seed sources' card shows no undefined variables."

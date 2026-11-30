@@ -12,7 +12,7 @@
 | **Messaging library** | [docs/libs/RXJS_RABBITMQ.md](docs/libs/RXJS_RABBITMQ.md) (`rxjs-rabbitmq`) |
 | **Authoring guide** | [docs/PROJECT_TEMPLATE_GUIDE.md](docs/PROJECT_TEMPLATE_GUIDE.md) |
 | **Document status** | v1.0 — baseline, all requirements `PENDING` |
-| **Last updated** | 2026-11-30 (ADR-0020 repository and branch strategy: new §9.8, §9.1/§9.2/§9.6, MB-12, §11.0 gate items 1 and 8, status vocabulary) · 2026-11-30 (§11.0 gate item 1: green pipeline on `feature/project`; `main` only for tested states, owner-merged; Phases 7 and 8 COMPLETE) · 2026-11-29 (ADR-0019 keyed audit chain: FR-AUD-01/03, §7.4 `hash_alg`/`hash_key_id` + `audit_chain_cutover`, §10.4 `AUDIT_HMAC_KEYS`/`AUDIT_HMAC_KEY_ID`, §9.3 Infisical; FR-AUD-03 head-hash check + weekly full re-verification) · 2026-11-29 (ADR-0018 broker-authenticated producers: §5.7.3 per-principal grants + topic permissions, §6.4 `user_id` + `x-aegis-producer`, §6.5 topic `aegispulse.retry` + kit producer check, §8.4 `PRODUCER_NOT_ALLOWED`, §9.3 MB-09; §10.4 internal service URLs; §5.1 case sweep CronJobs; FR-AUD-02 platform-scope chain) · 2026-11-24 (Phase 8: `fx-static-v1` as contract reference file; Phase 7: §7.6 `dead_letters` registry fields, FR-MSG-03 replay path, §6.5 raw consumer; DLQ headers `x-aegis-error-message`/`-stack-hash`, `ops.audit.dead_letter_resolved`; envelope `classification.source_trust_level` for §1.4.3; `ops.audit.file_deleted` for FR-FILE-12 / FR-AUD-02; §5.1 CronJob `aegispulse-cron-secret-expiry`, 9 CronJobs; §5.7.3 ingestion object-store list grant for FR-WHK-08) · 2026-11-23 (JVM heap 50%; ADR-0017 SERVICE secret reconciliation; client-credentials rate limit; JWKS source; changePassword session keep; `registry.tenant.deactivated`; FR-TEN-09) |
+| **Last updated** | 2026-11-30 (ADR-0021 LibreDB Studio read-only viewer: §5.7.2/§5.7.3 `studio_reader`, §5.7.5 `libredb-studio` ingress, platform services, Phase 9 workstream 9e, MB-17) · 2026-11-30 (ADR-0020 repository and branch strategy: new §9.8, §9.1/§9.2/§9.6, MB-12, §11.0 gate items 1 and 8, status vocabulary) · 2026-11-30 (§11.0 gate item 1: green pipeline on `feature/project`; `main` only for tested states, owner-merged; Phases 7 and 8 COMPLETE) · 2026-11-29 (ADR-0019 keyed audit chain: FR-AUD-01/03, §7.4 `hash_alg`/`hash_key_id` + `audit_chain_cutover`, §10.4 `AUDIT_HMAC_KEYS`/`AUDIT_HMAC_KEY_ID`, §9.3 Infisical; FR-AUD-03 head-hash check + weekly full re-verification) · 2026-11-29 (ADR-0018 broker-authenticated producers: §5.7.3 per-principal grants + topic permissions, §6.4 `user_id` + `x-aegis-producer`, §6.5 topic `aegispulse.retry` + kit producer check, §8.4 `PRODUCER_NOT_ALLOWED`, §9.3 MB-09; §10.4 internal service URLs; §5.1 case sweep CronJobs; FR-AUD-02 platform-scope chain) · 2026-11-24 (Phase 8: `fx-static-v1` as contract reference file; Phase 7: §7.6 `dead_letters` registry fields, FR-MSG-03 replay path, §6.5 raw consumer; DLQ headers `x-aegis-error-message`/`-stack-hash`, `ops.audit.dead_letter_resolved`; envelope `classification.source_trust_level` for §1.4.3; `ops.audit.file_deleted` for FR-FILE-12 / FR-AUD-02; §5.1 CronJob `aegispulse-cron-secret-expiry`, 9 CronJobs; §5.7.3 ingestion object-store list grant for FR-WHK-08) · 2026-11-23 (JVM heap 50%; ADR-0017 SERVICE secret reconciliation; client-credentials rate limit; JWKS source; changePassword session keep; `registry.tenant.deactivated`; FR-TEN-09) |
 
 ---
 
@@ -706,7 +706,7 @@ Internet ─▶ Cloudflare (TLS, WAF, 100 MB body cap) ─▶ cloudflared tunnel
 └───────────────────────────────────────────┬──────────────────────────────────────────────┘
       shared cluster services: rabbitmq (vhosts aegispulse-prod, aegispulse-dev) · infisical (+ operator; envs prod, dev)
       openobserve (logs/metrics/traces) · trivy-operator · gitlab + runner (kaniko)
-      uptime-kuma + ntfy (installed in Phase 18 if absent)
+      uptime-kuma + ntfy (installed in Phase 18 if absent) · libredb-studio (read-only data-store viewer, ADR-0021)
 ```
 
 | Concern | Production (reference) | Portfolio (homelab dev + prod) |
@@ -973,7 +973,8 @@ Dead-letter routing note: `{queue}.dlq` queues are bound to `aegispulse.dlx` wit
 | `svc_analytics` | DML on `analytics.*` (data-intel's runtime role; roles follow `svc_{schema}`) |
 | `{schema}_platform` (×5) | `NOLOGIN BYPASSRLS`; owns only the migration-defined `SECURITY DEFINER` functions for cross-tenant operations, with the table privileges they need; `mig_{schema}` is a member `WITH INHERIT FALSE, SET TRUE` (to assign ownership); created by the DB bootstrap (superuser), ADR-0016 |
 | `backup_reader` | `pg_read_all_data` (backup CronJob only) |
-No role has cross-schema privileges; RLS enabled with `FORCE ROW LEVEL SECURITY` on tenant tables; no `svc_*` role can bypass RLS (ADR-0016).
+| `studio_reader` | `LOGIN BYPASSRLS CONNECTION LIMIT 3`, `pg_read_all_data`; `default_transaction_read_only = on`, `statement_timeout = 30s`, `log_statement = 'all'`. LibreDB Studio read-only viewer, cluster only (created by the DB bootstrap when Infisical provides `PG_STUDIO_PASSWORD`), ADR-0021 |
+No `svc_*` or `mig_*` role has cross-schema privileges; RLS enabled with `FORCE ROW LEVEL SECURITY` on tenant tables; no `svc_*` role can bypass RLS (ADR-0016). The read-only `backup_reader` and `studio_reader` are the only cross-schema logins (ADR-0021).
 
 #### 5.7.3 MongoDB, Redis, RabbitMQ, Object Store Principals
 | Principal | Scope |
@@ -981,6 +982,7 @@ No role has cross-schema privileges; RLS enabled with `FORCE ROW LEVEL SECURITY`
 | Mongo `svc_events` | `readWrite` on DB `aegispulse_events` (no `dbAdmin`: cannot alter validators/indexes) |
 | Mongo `mig_events` | `readWrite` + `dbAdmin` on `aegispulse_events`; used only by migrate-mongo (Job / `make migrate`) |
 | Mongo `backup` | `backup` role |
+| Mongo `studio_reader` | `read` on `aegispulse_events`; LibreDB Studio viewer, cluster only (ADR-0021) |
 | Redis ACL `ingestion` | `~whk:* ~idem:ingestion:* +@read +@write +@string -@dangerous` |
 | Redis ACL `files` | `~upload:* ~file:* ~quota:files:*` |
 | Redis ACL `risk_scoring` | `~feat:*` |
@@ -1010,7 +1012,7 @@ No role has cross-schema privileges; RLS enabled with `FORCE ROW LEVEL SECURITY`
 - Identical policy sets in `aegispulse` and `aegispulse-dev`. Every allow rule selects pods **within its own namespace** (or named platform namespaces below). There are no rules between `aegispulse-dev` and `aegispulse`, so dev pods can't reach prod pods or datastores, and the reverse.
 - Ingress to gateway and console only from `ingress-nginx` namespace; objectstore S3 port 8333 (SeaweedFS; compose maps it to host 9000) from `ingress-nginx` (presigned) and from files/ingestion/doc-extraction/events/data-intel/backup.
 - Service ingress (8081–8090) only from gateway, orchestrator, scheduler CronJobs, and the specific callers in §5.7.4.
-- Datastore ingress only from owners: postgres ← ingestion, files, registry, cases, data-intel, migration Jobs, backup; mongo ← events, mongo-migrate, backup; redis ← ingestion, files, registry, risk-scoring; clamav ← files.
+- Datastore ingress only from owners: postgres ← ingestion, files, registry, cases, data-intel, migration Jobs, backup; mongo ← events, mongo-migrate, mongo rs-init, backup; redis ← ingestion, files, registry, risk-scoring; clamav ← files. Postgres :5432 and mongo :27017 also accept the platform namespace `libredb-studio` (read-only viewer logins, ADR-0021); nothing else is reachable from it.
 - Egress: all pods → kube-dns; → `rabbitmq` namespace 5672 (messaging services + gateway); → `openobserve` OTLP 5080; ingestion + files → internet 443 (connectors/attachments; SSRF guard in code); orchestrator → ntfy; scanner → LLM provider 443 only when `SCANNER_LLM_ENABLED`.
 
 ### 5.8 Reference Production Mapping (AWS)
@@ -3314,12 +3316,18 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] Stateless workloads carry the preferred `node-role.kubernetes.io/worker` affinity; ClamAV the required one; placement asserted in evidence
 - [ ] Cloudflare hostnames for both domains + WAF rules; verify via `curl -H "Host: …"` inside cluster first (cluster playbook)
 
+#### Workstream: Data-store viewer (LibreDB Studio, ADR-0021, [spec](docs/specs/phase-09e-libredb-studio.md))
+- [x] 9e source: `studio_reader` (Postgres, `BYPASSRLS` read-only, logged) and Mongo `studio_reader` (`read`) created by the store init scripts when their catalog passwords exist; NetworkPolicy ingress from namespace `libredb-studio` on 5432/27017 only; seed entries `deploy/libredb/aegispulse-connections.yaml` (4 connections: dev + prod × Postgres + Mongo; admin-only, managed, read-only); `deploy/libredb/register.sh` (operator-run merge into the shared seed objects); `ci/lint-libredb.sh` in `make lint-k8s`. k3d-verified: roles read-only, cross-namespace policy ([phase-09a2](docs/evidence/phase-09a2.md))
+- [ ] 🛑 MANUAL (MB-06 re-run) Infisical seeder generates `PG_STUDIO_PASSWORD` and `MONGO_STUDIO_PASSWORD` in dev and prod **before** the first store apply (init scripts run once per volume)
+- [ ] 🛑 MANUAL (MB-17) LibreDB Studio seeding bootstrap if not done (shared release, owner confirms), then `deploy/libredb/register.sh register dev` after the dev apply and `register prod` after the prod apply; report "done" and the Seed sources status
+- [ ] Evidence: the four AegisPulse connections load with no undefined variables; a `studio_reader` query appears in the Postgres log; a write attempt from Studio fails
+
 #### Workstream: Backup & restore
 - [ ] Restore drill (from prod backups) into `aegispulse-restore-test`; audit chain verify after restore (NFR-12)
 - [ ] Audit chain-head anchoring (ADR-0019 follow-up): the nightly verify also writes each tenant's verified head (seq, hash) to the backups bucket, outside cases' write reach, and verification compares against the latest anchor so tail truncation or restore-from-an-old-backup is detected
 
 **Phase 9 exit evidence:** `kubectl get pods -n aegispulse-dev -o wide` and `-n aegispulse -o wide` (storage pods on `optiplex-tower` with PVs on its data SSD; stateless pods on `optiplex`, spilling to `elitedesk-800` only under pressure), all `/readyz` 200 via both domains, MVP E2E suite passing against `rmwhs-dev.space` and smoke against `rmwhs.com`, cross-environment isolation test output, `kubectl describe node` allocations within budget, restore drill log.
-**Phase note:** status `IN PROGRESS` (2026-11-30). Slice 9a1 (runtimes, edge, CronJobs, Jobs, overlays, `ci/lint-k8s.sh`) is source-implemented and validated offline ([spec](docs/specs/phase-09a-k8s-manifests.md)). Slice 9a2 (data stores, `aegispulse-tools`, store Jobs, `make k3d-up`) is source-implemented and run on a local k3d cluster ([evidence](docs/evidence/phase-09a2.md)). Next: 9a3 (runtimes on k3d, security and architecture review of 9a). The first cluster apply follows the owner's MB-07, MB-08, MB-09, MB-10, MB-11, MB-15 and MB-16.
+**Phase note:** status `IN PROGRESS` (2026-11-30). Slice 9a1 (runtimes, edge, CronJobs, Jobs, overlays, `ci/lint-k8s.sh`) is source-implemented and validated offline ([spec](docs/specs/phase-09a-k8s-manifests.md)). Slice 9a2 (data stores, `aegispulse-tools`, store Jobs, `make k3d-up`) is source-implemented and run on a local k3d cluster ([evidence](docs/evidence/phase-09a2.md)). Slice 9e source (LibreDB Studio viewer, ADR-0021) is implemented and k3d-verified; its registration (MB-17) follows each environment's first apply. Next: 9a3 (runtimes on k3d, security and architecture review of 9a and 9e). The first cluster apply follows the owner's MB-06 re-run (studio passwords), MB-07, MB-08, MB-09, MB-10, MB-11, MB-15 and MB-16.
 
 ---
 

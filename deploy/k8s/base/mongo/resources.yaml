@@ -128,6 +128,12 @@ spec:
                 secretKeyRef:
                   name: aegispulse-mongo-secrets
                   key: MONGO_BACKUP_PASSWORD
+            - name: MONGO_STUDIO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-mongo-secrets
+                  key: MONGO_STUDIO_PASSWORD
+                  optional: true
           ports:
             - name: mongo
               containerPort: 27017
@@ -234,6 +240,13 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: aegispulse-mongo-rs-init
+      ports:
+        - protocol: TCP
+          port: 27017
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: libredb-studio
       ports:
         - protocol: TCP
           port: 27017

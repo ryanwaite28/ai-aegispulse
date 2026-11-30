@@ -13,6 +13,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- Phase 9e source (ADR-0021, [spec](docs/specs/phase-09e-libredb-studio.md)), the LibreDB Studio read-only data-store viewer for dev and prod:
+  - **Viewer logins:** Postgres and Mongo `studio_reader`, created by the store init scripts only when their catalog passwords exist.
+  - **Network:** `libredb-studio` namespace ingress on 5432 and 27017 only.
+  - **Seed entries:** `deploy/libredb/aegispulse-connections.yaml`, four admin-only, managed, read-only connections.
+  - **Registration:** `deploy/libredb/register.sh`, an operator-run merge into the shared seed objects (MB-17).
+  - **Lint:** `ci/lint-libredb.sh`.
+  - Verified on k3d.
 - Phase 9a2 ([spec](docs/specs/phase-09a-k8s-manifests.md), [evidence](docs/evidence/phase-09a2.md)):
   - **Data stores:** StatefulSets for postgres, mongo (rs0), redis and the SeaweedFS object store, on the storage node with its toleration. Each has `local-path` volume claims sized per §5.4, numeric non-root users, a read-only root FS, and precise ingress policies with no egress. Config is rendered from the compose templates, with lint-enforced copies.
   - **`aegispulse-tools` image** (`deploy/jobs`, `deploy/docker/tools.Dockerfile`) for the topology and bucket Jobs. Compose's `objectstore-init` uses it too, replacing the run-time `pip install boto3`.
@@ -31,6 +38,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Phases 7 and 8 are **COMPLETE** on `feature/project` (pipeline #51 green at `6f6c1da`): [phase-08](docs/evidence/phase-08.md), [phase-07](docs/evidence/phase-07.md). The four exit demos pass on a clean-state stack, E2E is 367/367, and all review findings are addressed.
 
 ### Docs
+- ADR-0021 and the PROJECT.md amendment:
+  - §5.7.2/§5.7.3 `studio_reader`, §5.7.5 `libredb-studio` ingress, platform services;
+  - Phase 9 workstream "Data-store viewer" (9e), MB-17.
+  - The owner's "dev and QA" maps to dev and prod (there is no QA environment, ADR-0020).
 - Phase 9a spec `docs/specs/phase-09a-k8s-manifests.md`:
   - layout, configuration split, NetworkPolicy design, CronJob schedules, pre-rollout Jobs and the `aegispulse-tools` image decision, data-store rendering, and the `ci/lint-k8s.sh` checks;
   - clarification: the object store's in-cluster port is 8333 (§5.7.5 said 9000, compose's host mapping).
@@ -49,6 +60,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- Mongo rs-init Job retries in the container for up to 5 min, and Mongo migrations get `backoffLimit: 6`. On k3s, NetworkPolicy rules for a recreated store pod took more than 5 minutes to apply.
 - Phase 9a2, found running the manifests on k3d:
   - **Node images** declared `USER node`, which Kubernetes `runAsNonRoot` cannot verify, so the kubelet would refuse them. They now use `USER 1000:1000`, the same user.
   - **`render.sh`** now follows ConfigMap-volume symlinks.

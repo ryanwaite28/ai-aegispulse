@@ -1,0 +1,21 @@
+# Fixture: a shared seed file that already holds another project's entry and a stale AegisPulse entry.
+version: "1"
+defaults:
+  managed: true
+connections:
+  - id: otherapp-postgres
+    name: "Other app (Postgres)"
+    type: postgres
+    host: "otherapp-postgres.otherapp.svc.cluster.local"
+    port: 5432
+    database: "otherapp"
+    user: "reader"
+    password: "${OTHERAPP_DB_PASSWORD}"
+    roles: ["admin"]
+  - id: aegispulse-old
+    name: "stale entry"
+    type: postgres
+    host: "old"
+    port: 5432
+    password: "${AEGISPULSE_DEV_OLD}"
+    roles: ["admin"]

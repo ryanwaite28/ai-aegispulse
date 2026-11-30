@@ -101,13 +101,52 @@ Both runs above used a read-only root FS with `/tmp` as tmpfs.
 - `ci/tests/run.sh` 12/12.
 - Host `pnpm topology:assert --check` against compose still verifies.
 
+## 9e LibreDB Studio viewer (k3d)
+These are the source parts of [phase-09e](../specs/phase-09e-libredb-studio.md) (ADR-0021). The Postgres and Mongo volumes were recreated so the init scripts ran. k3d derives throwaway viewer passwords from the local admin passwords; they are never printed.
+```text
+postgres init: studio_reader created
+mongo init: studio_reader created
+
+-- as studio_reader (Postgres)
+tenants visible: 1
+rls tables readable: 31
+role: bypassrls=true connlimit=3 default_transaction_read_only=on,statement_timeout=30s,log_statement=all
+insert into registry.tenants …            → ERROR: cannot execute INSERT in a read-only transaction
+set default_transaction_read_only = off; insert … → ERROR: permission denied for table tenants
+delete from cases.audit_log               → ERROR: permission denied for table audit_log
+create table public.t(x int)              → ERROR: cannot execute CREATE TABLE in a read-only transaction
+
+-- as studio_reader (Mongo, aegispulse_events)
+collections: 8 ; find: ok ; insert: Unauthorized ; admin.system.users: Unauthorized ; other db: Unauthorized
+
+-- NetworkPolicy, probes from other namespaces
+libredb-studio -> aegispulse-postgres:5432 OPEN
+libredb-studio -> aegispulse-mongo:27017 OPEN
+libredb-studio -> aegispulse-redis:6379 BLOCKED
+libredb-studio -> aegispulse-objectstore:8333 BLOCKED
+not-studio -> aegispulse-postgres:5432 BLOCKED      (and mongo, redis, objectstore BLOCKED)
+
+$ ci/lint-libredb.sh   (in make lint-k8s, check 7)   → lint-libredb: ok
+$ seed_merge.py selftest → 13/13 ok:
+  - other project's entry kept;
+  - stale aegispulse entry replaced;
+  - idempotent;
+  - registering dev keeps prod, removing prod keeps dev;
+  - credential patch only for changed keys;
+  - lint rejects a literal password, a cross-environment reference, and roles ['*'].
+```
+- **Not shown:** an RLS-bypass read of a tenant row. The k3d stores hold no tenant data yet, so the bypass is shown by the role attribute, not by a row. 9a3, with the runtimes and seed, can show it with data.
+- **Not run:** `register.sh` against a real Studio. It needs the shared release and the operator (MB-17); only its merge logic is tested offline.
+- **Cleanup:** the classifier blocked deleting the two probe namespaces (`libredb-studio`, `not-studio`), in line with the project's deny rule on namespace deletion. They remain in the throwaway k3d cluster until `make k3d-down`.
+
 ## Defects found and fixed in this slice
 1. **The Node images could not start on Kubernetes.** `USER node` is non-numeric, so `runAsNonRoot` cannot be verified and the kubelet refuses the container. `node-service.Dockerfile` and `tools.Dockerfile` now use `USER 1000:1000`, the same user. This was a 9a1 latent defect, found while building 9a2.
 2. **`render.sh` silently rendered to the wrong path on Kubernetes.** ConfigMap and projected volumes use `..data` → `..<timestamp>` symlinks, which plain `find` does not follow. It now uses `find -L … ! -path '*/..*'`, and compose output is unchanged (verified).
 3. **Mongo data files were created read-only.** The keyfile's `umask 0377` was inherited by `mongod`; it is now scoped to a subshell. Reaching that cause first meant fixing a second-order issue: a leftover read-only keyfile after a restart, now removed with `rm -f` before writing.
 4. **`topology-assert` was a silent no-op when run through a symlinked package path** (exit 0, nothing asserted). The main-module check now compares real paths, and the same fix is applied to `buckets.ts`.
 5. **The k3d script skipped the Jobs' shared ServiceAccount**, because of the migration label filter. It is now applied explicitly.
-6. **gitleaks false positives (`generic-api-key`) on `key: S3_…` reference lines.** Fixed without touching the allowlist:
+6. **Mongo rs-init exhausted its retries after the Mongo pod was recreated.** k3s took more than 5 minutes to program the new pod IP's NetworkPolicy rules. The Job now retries inside the container for up to 5 minutes per attempt, and the re-run reported `rs0 ready (attempt 2)`. The Mongo migration Job gets `backoffLimit: 6` (it is idempotent).
+7. **gitleaks false positives (`generic-api-key`) on `key: S3_…` reference lines.** Fixed without touching the allowlist:
    - the buckets Job and the object-store render container load the non-secret `aegispulse-env-config` with `envFrom`;
    - the render container loads its whole `aegispulse-objectstore-secrets` folder with `envFrom`, since its template uses every key;
    - `ci/lint-k8s.sh` check 5 now also validates `envFrom` Secret names against the catalog folders.

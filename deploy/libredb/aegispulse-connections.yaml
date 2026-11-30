@@ -1,0 +1,50 @@
+# AegisPulse entries for the shared LibreDB Studio seed file (ADR-0021, spec docs/specs/phase-09e-libredb-studio.md).
+# Merged into ConfigMap libredb-seed-connections (namespace libredb-studio) by deploy/libredb/register.sh, which keeps
+# every other project's entries. No secrets here: only whole-value ${AEGISPULSE_*} references, resolved from Secret
+# libredb-seed-credentials. Read-only, managed (credentials never reach the browser), Studio admins only.
+# ci/lint-libredb.sh enforces those rules. Environments: dev and prod (no QA environment exists, ADR-0020).
+connections:
+  - id: aegispulse-dev-postgres
+    name: "AegisPulse dev (Postgres)"
+    type: postgres
+    host: "aegispulse-postgres.aegispulse-dev.svc.cluster.local"
+    port: 5432
+    database: "aegispulse"
+    user: "studio_reader"
+    password: "${AEGISPULSE_DEV_PG_PASSWORD}"
+    roles: ["admin"]
+    managed: true
+    readOnly: true
+    environment: development
+    group: "AegisPulse"
+  - id: aegispulse-dev-mongo
+    name: "AegisPulse dev (MongoDB events)"
+    type: mongodb
+    connectionString: "${AEGISPULSE_DEV_MONGO_URI}"
+    roles: ["admin"]
+    managed: true
+    readOnly: true
+    environment: development
+    group: "AegisPulse"
+  - id: aegispulse-prod-postgres
+    name: "AegisPulse prod (Postgres)"
+    type: postgres
+    host: "aegispulse-postgres.aegispulse.svc.cluster.local"
+    port: 5432
+    database: "aegispulse"
+    user: "studio_reader"
+    password: "${AEGISPULSE_PROD_PG_PASSWORD}"
+    roles: ["admin"]
+    managed: true
+    readOnly: true
+    environment: production
+    group: "AegisPulse"
+  - id: aegispulse-prod-mongo
+    name: "AegisPulse prod (MongoDB events)"
+    type: mongodb
+    connectionString: "${AEGISPULSE_PROD_MONGO_URI}"
+    roles: ["admin"]
+    managed: true
+    readOnly: true
+    environment: production
+    group: "AegisPulse"

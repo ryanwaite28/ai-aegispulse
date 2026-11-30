@@ -276,10 +276,19 @@ spec:
           command:
             - bash
             - -c
-            - 'mongosh --quiet --norc --host aegispulse-mongo-0.aegispulse-mongo:27017
-              -u aegis_admin -p "$MONGO_ADMIN_PASSWORD" --authenticationDatabase admin
-              --eval "try { rs.status().ok } catch (e) { rs.initiate({_id:''rs0'',members:[{_id:0,host:''aegispulse-mongo-0.aegispulse-mongo:27017''}]}).ok
-              }" | grep -q 1 && echo ''mongo-rs-init: rs0 ready'''
+            # Retries in-container for up to 5 min: on k3s a recreated store pod's NetworkPolicy rules can take
+            # minutes to program (phase-09a2 evidence); the Job's backoffLimit covers longer outages.
+            - |
+              for attempt in $(seq 1 60); do
+                if mongosh --quiet --norc --host aegispulse-mongo-0.aegispulse-mongo:27017 \
+                  -u aegis_admin -p "$MONGO_ADMIN_PASSWORD" --authenticationDatabase admin \
+                  --eval "try { rs.status().ok } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'aegispulse-mongo-0.aegispulse-mongo:27017'}]}).ok }" \
+                  | grep -q 1; then
+                  echo "mongo-rs-init: rs0 ready (attempt $attempt)"; exit 0
+                fi
+                sleep 5
+              done
+              echo "mongo-rs-init: mongo not reachable after 5 min" >&2; exit 1
           env:
             - name: HOME
               value: /tmp
@@ -322,7 +331,7 @@ metadata:
     aegispulse.io/runtime: node
     aegispulse.io/tier: stateless
 spec:
-  backoffLimit: 1
+  backoffLimit: 6 # migrate-mongo is idempotent (schema_meta changelog); retries absorb store start-up
   ttlSecondsAfterFinished: 86400
   template:
     metadata:

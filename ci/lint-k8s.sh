@@ -6,6 +6,7 @@
 #   4. ci/check-resource-budget.sh (NFR-03 per node tier)
 #   5. secret keys referenced by each runtime ⊆ its Infisical catalog folder (deploy/infisical/secrets-catalog.yaml)
 #   6. data-store init copies under deploy/k8s/base/*/files equal their deploy/compose/init originals (one source of truth)
+#   7. ci/lint-libredb.sh: LibreDB Studio seed entries (ADR-0021)
 # Tools (docs/steering/tech.md): kustomize, kubeconform, trivy, uv. Exit non-zero on the first failing check group.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -91,4 +92,7 @@ for pair in "${copies[@]}"; do
 done
 [[ $fail -eq 0 ]] || exit 1
 echo "ok"
+
+echo "== 7. LibreDB Studio seed entries"
+"$root/ci/lint-libredb.sh"
 echo "lint-k8s: all checks passed"
