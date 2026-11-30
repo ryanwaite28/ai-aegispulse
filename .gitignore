@@ -38,3 +38,6 @@ docs/sessions/.errors.log
 .seed-state.json
 # local LLM offload usage counters (sizes and timings only, no content)
 .claude/ollama/usage.jsonl
+
+bin/
+.vscode/
