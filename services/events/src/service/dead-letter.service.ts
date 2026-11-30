@@ -229,7 +229,7 @@ export class DeadLetterService {
       try {
         await this.deps.replay.republish(doc.queue, {
           body: replayBody(doc),
-          headers: replayHeaders(doc.headers),
+          headers: replayHeaders(doc.headers, doc._id.toHexString()),
           // Poison has no eventId: a stable id per record lets a consumer recognise a repeated replay.
           messageId: doc.eventId ?? `dead-letter-${doc._id.toHexString()}`,
           correlationId: typeof envelope?.["correlationId"] === "string" ? envelope["correlationId"] : undefined,

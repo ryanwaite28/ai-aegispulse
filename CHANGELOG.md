@@ -21,6 +21,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Fixed
 - Phase 8 review fixes (architecture and security reviews):
+  - **Migration test:** `max(version)` over Flyway's text `version` column compared strings (`'9' > '11'`), so the migration-history assertion failed once cases reached V10; it now compares numerically.
   - **Audit cutover backfill (V11):** V10 snapshotted the cutover from `audit_chain_heads`. That table has FORCE RLS, so even the owning migration role read no rows, and every pre-V10 entry would have failed its next full or user verification. V11 backfills the cutover from the log (the highest unkeyed seq per chain), with FORCE lifted only inside the migration. Found at runtime: the local stack's cutover was empty despite 2,735 legacy entries.
   - **Postgres pools (ingestion, files):** a lost idle client crashed the runtime with an uncaught pool `error` (`57P01` from `pg_terminate_backend`, which `make migrate` triggers; also a DB restart or failover). The pools now log and replace the client (NFR-11). Both services had restarted 8 times on this stack.
   - **Events, dead-letter replay race:** a concurrent replay that lost the `WriteConflict` while the winner held the record ran out of instant retries and surfaced a raw Mongo error (500). It now backs off (25 → 200 ms) and returns `DEAD_LETTER_ALREADY_RESOLVED`, or a 409 `CONFLICT` if the record is still held (FR-MSG-03).
@@ -31,6 +32,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Cases, migration `V8`:** index on `cases.previous_case_id`.
 
 ### Security
+- **Replay proof (ADR-0018 re-review M-1):**
+  - the dead-letter registry stamps `x-aegis-replay-of: <deadLetterId>` on every replay;
+  - all three kits refuse a delivery that is carried by the replayer and names another producer unless it has that header (`PRODUCER_NOT_ALLOWED`);
+  - cases chains `replayOf` into the hashed audit entry, so a replayed audit fact traces to its `ops.audit.dead_letter_resolved` record.
+
+  This adds traceability, not prevention: a stolen `svc_events` credential can still fabricate an id, but the forged entry then names a dead letter that was never resolved.
 - **Keyed audit hash chain (ADR-0019, closes the security review M-3 residual):** new audit entries hash with HMAC-SHA256 under `AUDIT_HMAC_KEYS`, a key that never lives in the database. A holder of the cases DB credentials can no longer append or rewrite an entry that verifies.
   - **Rotation:** each entry records `hash_alg` and `hash_key_id`, and both are inside the hash.
   - **Legacy entries:** pre-V10 entries stay SHA-256 and verify only up to the migration-fixed `cases.audit_chain_cutover` (`svc_cases` read-only).

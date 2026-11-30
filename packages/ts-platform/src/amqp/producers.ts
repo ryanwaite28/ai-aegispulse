@@ -13,6 +13,9 @@ import { fileURLToPath } from "node:url";
 
 export const PRODUCER_HEADER = "x-aegis-producer";
 
+/** Set by the dead-letter registry on a replay (FR-MSG-03): the dead letter it resolves (ADR-0018 re-review M-1). */
+export const REPLAY_OF_HEADER = "x-aegis-replay-of";
+
 export interface PrincipalGrant {
   readonly name: string;
   readonly queuePrefix: string | null;
@@ -69,13 +72,20 @@ export function effectiveProducer(
   self: string,
   userId: string | undefined,
   header: string | undefined,
+  replayOf?: string,
 ): string {
   if (userId === undefined || userId === "") return "";
   const sender = basePrincipal(userId);
-  const carrier = sender === basePrincipal(self) || policy.replayers.has(sender);
+  const isSelf = sender === basePrincipal(self);
+  const carrier = isSelf || policy.replayers.has(sender);
   // A carrier's own original publish has no header (a runtime can consume what it produces, e.g. files):
   // then the carrier itself is the producer, and must be allowed for the event type like anyone else.
-  return carrier && header !== undefined && header !== "" ? basePrincipal(header) : sender;
+  if (!carrier || header === undefined || header === "") return sender;
+  const origin = basePrincipal(header);
+  // A replayer vouching for another producer must name the dead letter it replays; the id is traceable to the
+  // registry's ops.audit.dead_letter_resolved record (cases chains it into the audit entry).
+  if (!isSelf && origin !== sender && (replayOf === undefined || replayOf === "")) return "";
+  return origin;
 }
 
 /** The four event exchanges: a delivery published there must carry its eventType as the routing key (§6.7). */

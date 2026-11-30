@@ -265,6 +265,25 @@ describe("consumeEnvelopes (FR-MSG-01) as a configure-'^$' runtime user", () => 
     expect(dead.every((d) => d.properties.userId === "svc_files")).toBe(true); // republished as the consumer
   });
 
+  it("a replayer vouching for another producer must name the dead letter it replays (ADR-0018 re-review M-1)", async () => {
+    let calls = 0;
+    await start(async () => {
+      calls++;
+    });
+    // svc_events claims svc_files without x-aegis-replay-of: refused.
+    await publish(sampleEnvelope(), { "x-aegis-producer": "svc_files" }, "svc_events");
+    const dead = await waitFor(() => getOne(`${QUEUE}.dlq`));
+    expect(dead.properties.headers?.["x-aegis-error-code"]).toBe("PRODUCER_NOT_ALLOWED");
+    expect(calls).toBe(0);
+    // With the dead-letter id it is a replay of svc_files' event and is processed.
+    await publish(
+      sampleEnvelope(),
+      { "x-aegis-producer": "svc_files", "x-aegis-replay-of": "6b0c6c84f14ba0ae25a327de" },
+      "svc_events",
+    );
+    await waitFor(() => (calls === 1 ? true : undefined));
+  });
+
   it("keeps the verified producer across a retry (own user_id + x-aegis-producer), so the retry is processed", async () => {
     let calls = 0;
     await start(async () => {

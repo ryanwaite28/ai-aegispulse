@@ -37,8 +37,10 @@ class ProducerPolicyTest {
         .isEqualTo("svc_registry");
     assertThat(policy.effectiveProducer("svc_cases-dev", "svc_cases-dev", "svc_registry-dev"))
         .isEqualTo("svc_registry");
-    assertThat(policy.effectiveProducer("svc_cases", "svc_events", "svc_registry"))
+    assertThat(policy.effectiveProducer("svc_cases", "svc_events", "svc_registry", "dl-1"))
         .isEqualTo("svc_registry");
+    // M-1: the replayer vouching for someone else without naming the dead letter is nobody.
+    assertThat(policy.effectiveProducer("svc_cases", "svc_events", "svc_registry")).isEmpty();
     assertThat(policy.effectiveProducer("svc_cases", "svc_cases", null)).isEqualTo("svc_cases");
   }
 
@@ -70,7 +72,7 @@ class ProducerPolicyTest {
     ProducerPolicy real = ProducerPolicy.fromContract(JsonMapper.builder().build());
     assertThat(real.producersOf("txn.submitted")).containsExactly("svc_ingestion");
     assertThat(real.producersOf("registry.user.changed")).containsExactly("svc_registry");
-    assertThat(real.effectiveProducer("svc_cases", "svc_events", "svc_registry"))
+    assertThat(real.effectiveProducer("svc_cases", "svc_events", "svc_registry", "dl-1"))
         .isEqualTo("svc_registry");
   }
 }

@@ -17,6 +17,7 @@ from importlib import resources
 from urllib.parse import unquote, urlsplit
 
 PRODUCER_HEADER = "x-aegis-producer"
+REPLAY_OF_HEADER = "x-aegis-replay-of"  # the dead letter a replay resolves (FR-MSG-03, ADR-0018 re-review M-1)
 _BASE = re.compile(r"^(svc_[a-z_]+)(-[a-z0-9]+)?$")
 
 
@@ -25,14 +26,21 @@ class ProducerPolicy:
     allowed: dict[str, frozenset[str]]
     replayers: frozenset[str]
 
-    def effective_producer(self, self_user: str, user_id: str | None, header: object) -> str:
-        """The principal a delivery is attributable to, or "" when it carries no broker identity."""
+    def effective_producer(self, self_user: str, user_id: str | None, header: object, replay_of: object = None) -> str:
+        """The principal a delivery is attributable to, or "" when it carries no broker identity.
+
+        A replayer vouching for another producer must also name the dead letter it replays (``x-aegis-replay-of``).
+        """
         if not user_id:
             return ""
         sender = base_principal(user_id)
-        carrier = sender == base_principal(self_user) or sender in self.replayers
+        is_self = sender == base_principal(self_user)
         origin = header.decode("utf-8", "replace") if isinstance(header, bytes) else header
-        return base_principal(origin) if carrier and isinstance(origin, str) and origin else sender
+        if not (is_self or sender in self.replayers) or not isinstance(origin, str) or not origin:
+            return sender
+        vouched = base_principal(origin)
+        proven = bool(replay_of.decode("utf-8", "replace") if isinstance(replay_of, bytes) else replay_of)
+        return "" if not is_self and vouched != sender and not proven else vouched
 
     def is_allowed(self, producer: str, event_type: str) -> bool:
         return bool(producer) and producer in self.allowed.get(event_type, frozenset())

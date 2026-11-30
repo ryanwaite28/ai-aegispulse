@@ -31,6 +31,7 @@ import {
   effectiveProducer,
   PRODUCER_HEADER,
   producerAllowed,
+  REPLAY_OF_HEADER,
   routingMatches,
 } from "./producers.js";
 
@@ -455,6 +456,7 @@ export function consumeEnvelopes(options: ConsumeOptions): Subscription {
       self,
       typeof userId === "string" ? userId : undefined,
       headerString(headers, PRODUCER_HEADER),
+      headerString(headers, REPLAY_OF_HEADER),
     );
     let outcome: ConsumerOutcome;
     let envelope: CanonicalEnvelope;

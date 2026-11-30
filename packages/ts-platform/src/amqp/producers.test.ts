@@ -44,7 +44,12 @@ describe("producer authentication (ADR-0018)", () => {
   it("trusts x-aegis-producer only when the consumer itself (retry) or a replayer republished", () => {
     expect(effectiveProducer(policy, "svc_cases", "svc_cases", "svc_registry")).toBe("svc_registry"); // own retry
     expect(effectiveProducer(policy, "svc_cases-dev", "svc_cases-dev", "svc_registry-dev")).toBe("svc_registry");
-    expect(effectiveProducer(policy, "svc_cases", "svc_events", "svc_registry")).toBe("svc_registry"); // DLQ replay
+    expect(effectiveProducer(policy, "svc_cases", "svc_events", "svc_registry", "dl-1")).toBe("svc_registry"); // DLQ replay
+    // M-1: a replayer vouching for someone else without naming the dead letter is nobody.
+    expect(effectiveProducer(policy, "svc_cases", "svc_events", "svc_registry")).toBe("");
+    expect(effectiveProducer(policy, "svc_cases", "svc_events", "svc_registry", "")).toBe("");
+    // Self (own retry) needs no replay id.
+    expect(effectiveProducer(policy, "svc_cases", "svc_cases", "svc_registry")).toBe("svc_registry");
     expect(effectiveProducer(policy, "svc_cases", "svc_files", "svc_registry")).toBe("svc_files"); // not a carrier
     // No header: the sender itself (a runtime consuming its own events), still subject to the event-type check.
     expect(effectiveProducer(policy, "svc_cases", "svc_cases", undefined)).toBe("svc_cases");

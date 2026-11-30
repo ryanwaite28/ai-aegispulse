@@ -81,7 +81,8 @@ public final class EnvelopeListener implements ChannelAwareMessageListener {
         producers.effectiveProducer(
             publisher.self(),
             sender != null ? sender : message.getMessageProperties().getUserId(),
-            headers.get(ProducerPolicy.PRODUCER_HEADER));
+            headers.get(ProducerPolicy.PRODUCER_HEADER),
+            headers.get(ProducerPolicy.REPLAY_OF_HEADER));
     CanonicalEnvelope envelope;
     try {
       envelope = codec.decode(message.getBody());
@@ -120,13 +121,15 @@ public final class EnvelopeListener implements ChannelAwareMessageListener {
       return;
     }
     Object replayJob = headers.get(Headers.REPLAY_JOB);
+    Object replayOf = headers.get(ProducerPolicy.REPLAY_OF_HEADER);
     EnvelopeHandler.DeliveryContext context =
         new EnvelopeHandler.DeliveryContext(
             policy.queue(),
             retryCount,
             headerInt(headers, Headers.REPLAY_GENERATION),
             replayJob == null ? null : replayJob.toString(),
-            Boolean.TRUE.equals(message.getMessageProperties().getRedelivered()));
+            Boolean.TRUE.equals(message.getMessageProperties().getRedelivered()),
+            replayOf == null ? null : replayOf.toString());
     try (LogContext ignored =
         LogContext.open(envelope.correlationId(), envelope.tenantId(), envelope.eventId())) {
       String outcome;

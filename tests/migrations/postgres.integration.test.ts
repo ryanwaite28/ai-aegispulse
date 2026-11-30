@@ -105,7 +105,10 @@ describe("PostgreSQL migrations + role model (ADR-0005, NFR-06)", () => {
 
   it.each(schemas)("lets svc_%s read but never modify its migration history", async (s) => {
     const c = await svc(s);
-    const v = await c.query<{ v: string }>(`select max(version) as v from ${s}.flyway_schema_history`);
+    // version is text: compare numerically, or '9' > '11' once a schema reaches two-digit migrations.
+    const v = await c.query<{ v: string }>(
+      `select max(version::numeric)::text as v from ${s}.flyway_schema_history where version is not null`,
+    );
     expect(v.rows[0]?.v).toBe(String(latestVersion(s)));
     await expect(c.query(`delete from ${s}.flyway_schema_history`)).rejects.toThrow(/permission denied/);
     await c.end();

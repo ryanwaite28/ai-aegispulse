@@ -36,7 +36,9 @@ def test_original_deliveries_use_user_id_and_ignore_the_header() -> None:
 def test_header_trusted_only_from_self_or_a_replayer() -> None:
     assert POLICY.effective_producer("svc_cases", "svc_cases", b"svc_registry") == "svc_registry"
     assert POLICY.effective_producer("svc_cases-dev", "svc_cases-dev", "svc_registry-dev") == "svc_registry"
-    assert POLICY.effective_producer("svc_cases", "svc_events", "svc_registry") == "svc_registry"
+    assert POLICY.effective_producer("svc_cases", "svc_events", "svc_registry", "dl-1") == "svc_registry"
+    # M-1: the replayer vouching for someone else without naming the dead letter is nobody.
+    assert POLICY.effective_producer("svc_cases", "svc_events", "svc_registry") == ""
     assert POLICY.effective_producer("svc_cases", "svc_cases", None) == "svc_cases"
 
 

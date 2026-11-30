@@ -29,6 +29,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class ProducerPolicy {
   public static final String PRODUCER_HEADER = "x-aegis-producer";
+
+  /** The dead letter a replay resolves (FR-MSG-03, ADR-0018 re-review M-1). */
+  public static final String REPLAY_OF_HEADER = "x-aegis-replay-of";
+
   private static final Pattern BASE = Pattern.compile("^(svc_[a-z_]+)(-[a-z0-9]+)?$");
   private static final String RESOURCE = "/aegispulse/contracts/topology/aegispulse.topology.json";
 
@@ -74,13 +78,28 @@ public final class ProducerPolicy {
 
   /** The principal a delivery is attributable to, or "" when it carries no broker identity. */
   public String effectiveProducer(String self, @Nullable String userId, @Nullable Object header) {
+    return effectiveProducer(self, userId, header, null);
+  }
+
+  /**
+   * As above; a replayer vouching for another producer must also name the dead letter it replays
+   * ({@code x-aegis-replay-of}), else the delivery is attributable to no one.
+   */
+  public String effectiveProducer(
+      String self, @Nullable String userId, @Nullable Object header, @Nullable Object replayOf) {
     if (userId == null || userId.isEmpty()) {
       return "";
     }
     String sender = basePrincipal(userId);
-    boolean carrier = sender.equals(basePrincipal(self)) || replayers.contains(sender);
+    boolean isSelf = sender.equals(basePrincipal(self));
+    boolean carrier = isSelf || replayers.contains(sender);
     String origin = header == null ? "" : header.toString();
-    return carrier && !origin.isEmpty() ? basePrincipal(origin) : sender;
+    if (!carrier || origin.isEmpty()) {
+      return sender;
+    }
+    String vouched = basePrincipal(origin);
+    boolean proven = replayOf != null && !replayOf.toString().isEmpty();
+    return !isSelf && !vouched.equals(sender) && !proven ? "" : vouched;
   }
 
   /** The contract's producers of an event type (empty when none). */

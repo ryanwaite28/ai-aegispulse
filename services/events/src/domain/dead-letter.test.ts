@@ -116,17 +116,28 @@ describe("security (FR-MSG-03 review)", () => {
 describe("replay (FR-MSG-03)", () => {
   it("drops DLQ-only and broker headers and resets x-retry-count", () => {
     expect(
-      replayHeaders({
-        traceparent: "00-a-b-01",
-        "x-aegis-tenant": TENANT,
-        "x-retry-count": 3,
-        "x-aegis-error-code": "X",
-        "x-aegis-original-queue": "q",
-        "x-aegis-error-message": "m",
-        "x-aegis-error-stack-hash": "h",
-        "x-death": [],
-      }),
-    ).toEqual({ traceparent: "00-a-b-01", "x-aegis-tenant": TENANT, "x-retry-count": 0 });
+      replayHeaders(
+        {
+          traceparent: "00-a-b-01",
+          "x-aegis-tenant": TENANT,
+          "x-retry-count": 3,
+          "x-aegis-error-code": "X",
+          "x-aegis-original-queue": "q",
+          "x-aegis-error-message": "m",
+          "x-aegis-error-stack-hash": "h",
+          "x-death": [],
+          "x-aegis-producer": "svc_files",
+          "x-aegis-replay-of": "forged-id", // a stored value never survives: the record's own id is stamped
+        },
+        "6b0c6c84f14ba0ae25a327de",
+      ),
+    ).toEqual({
+      traceparent: "00-a-b-01",
+      "x-aegis-tenant": TENANT,
+      "x-retry-count": 0,
+      "x-aegis-producer": "svc_files",
+      "x-aegis-replay-of": "6b0c6c84f14ba0ae25a327de",
+    });
   });
 
   it("republishes the stored envelope, or the raw body of poison", () => {

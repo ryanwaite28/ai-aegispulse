@@ -42,7 +42,13 @@ from aegis_platform.errors import (
 )
 from aegis_platform.logging import get_logger, log_context
 from aegis_platform.outbox import OutboxMessage
-from aegis_platform.producers import PRODUCER_HEADER, connection_user, contract_producer_policy, routing_matches
+from aegis_platform.producers import (
+    PRODUCER_HEADER,
+    REPLAY_OF_HEADER,
+    connection_user,
+    contract_producer_policy,
+    routing_matches,
+)
 from aegis_platform.telemetry import extract_trace_context, inject_trace_headers, meter, tracer
 
 log = get_logger(__name__)
@@ -253,7 +259,9 @@ class AmqpClient:
         headers = dict(message.headers)
         retry_count = header_int(headers, RETRY_COUNT)
         queue = queue_policy.queue
-        producer = self._producers.effective_producer(self._self, message.user_id, headers.get(PRODUCER_HEADER))
+        producer = self._producers.effective_producer(
+            self._self, message.user_id, headers.get(PRODUCER_HEADER), headers.get(REPLAY_OF_HEADER)
+        )
         try:
             envelope = decode_envelope(message.body)
         except PoisonMessageError as e:

@@ -134,11 +134,18 @@ export function deadLetterFacts(delivery: DeadLetterDelivery): DeadLetterFacts {
 }
 
 /** Headers a replay republishes with: the original's, minus DLQ-only and broker headers, x-retry-count = 0. */
-export function replayHeaders(stored: Readonly<Record<string, unknown>>): Record<string, unknown> {
+/** The dead letter a replay resolves (ADR-0018 re-review M-1): consumers require it when the replayer vouches. */
+export const REPLAY_OF = "x-aegis-replay-of";
+
+export function replayHeaders(
+  stored: Readonly<Record<string, unknown>>,
+  deadLetterId: string,
+): Record<string, unknown> {
   const drop = new Set<string>([...DLQ_ONLY_HEADERS, ...BROKER_HEADERS]);
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(stored)) if (!drop.has(k)) out[k] = v;
   out[RETRY_COUNT] = 0;
+  out[REPLAY_OF] = deadLetterId; // always this record's id, never a stored value
   return out;
 }
 

@@ -76,6 +76,15 @@ public class AuditLogService {
   /** FR-AUD-02. Returns false for a duplicate (already chained) or a non-audit event. */
   @Transactional
   public boolean ingestAuditEvent(CanonicalEnvelope e) {
+    return ingestAuditEvent(e, null);
+  }
+
+  /**
+   * As above; a delivery replayed from the dead-letter registry chains the dead-letter id into the
+   * entry ({@code replayOf}, hashed), so every replayed audit fact traces to its resolution record.
+   */
+  @Transactional
+  public boolean ingestAuditEvent(CanonicalEnvelope e, @Nullable String replayOf) {
     Optional<AuditSubjects.Mapped> mapped =
         AuditSubjects.map(e.eventType(), e.payload(), e.producer());
     if (mapped.isEmpty()) {
@@ -100,7 +109,7 @@ public class AuditLogService {
                     null,
                     null,
                     null,
-                    AuditSubjects.afterState(e.payload()),
+                    withReplay(AuditSubjects.afterState(e.payload()), replayOf),
                     UUID.fromString(e.eventId())))
             .isPresent();
     if (appended) {
@@ -110,6 +119,15 @@ public class AuditLogService {
           .log("audit.ingested");
     }
     return appended;
+  }
+
+  /** The ingested after-state plus the dead letter a replay resolves (hashed into the chain). */
+  private static Map<String, @Nullable Object> withReplay(
+      Map<String, @Nullable Object> after, @Nullable String replayOf) {
+    if (replayOf != null && !replayOf.isEmpty()) {
+      after.put("replayOf", replayOf);
+    }
+    return after;
   }
 
   /**

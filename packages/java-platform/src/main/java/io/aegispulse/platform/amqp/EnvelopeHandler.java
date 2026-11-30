@@ -23,7 +23,8 @@ public interface EnvelopeHandler {
       int retryCount,
       int replayGeneration,
       @Nullable String replayJob,
-      boolean redelivered) {}
+      boolean redelivered,
+      @Nullable String replayOf) {} // dead letter this delivery replays (FR-MSG-03), else null
 
   Outcome handle(CanonicalEnvelope envelope, DeliveryContext context) throws Exception;
 }

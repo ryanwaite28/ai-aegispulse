@@ -732,6 +732,16 @@ class CasesIT {
 
   static void publish(String exchange, String routingKey, String body, @Nullable String userId)
       throws Exception {
+    publish(exchange, routingKey, body, userId, Map.of());
+  }
+
+  static void publish(
+      String exchange,
+      String routingKey,
+      String body,
+      @Nullable String userId,
+      Map<String, Object> headers)
+      throws Exception {
     try (com.rabbitmq.client.Connection c = Infra.adminConnection();
         com.rabbitmq.client.Channel ch = c.createChannel()) {
       ch.confirmSelect();
@@ -742,6 +752,7 @@ class CasesIT {
               .contentType("application/json")
               .deliveryMode(2)
               .userId(userId)
+              .headers(headers)
               .build(),
           body.getBytes(StandardCharsets.UTF_8));
       ch.waitForConfirmsOrDie(5_000);
@@ -885,6 +896,53 @@ class CasesIT {
       assertThat(dead.getProps().getHeaders().get("x-aegis-error-code").toString())
           .isEqualTo("PRODUCER_NOT_ALLOWED");
     }
+    assertChainValid(tenant);
+  }
+
+  @Test
+  void aReplayedAuditEventChainsItsDeadLetterIdAndAnUnprovenOneIsRefused_FR_AUD_02_ADR_0018()
+      throws Exception {
+    UUID tenant = UUID.randomUUID();
+    String unproven =
+        envelope(
+            UUID.randomUUID(),
+            "registry.user.changed",
+            tenant,
+            Map.of("userId", UUID.randomUUID().toString(), "changedFields", List.of("roles")));
+    // The replayer vouches for svc_registry without naming a dead letter: refused.
+    publish(
+        "aegispulse.domain",
+        "registry.user.changed",
+        unproven,
+        "svc_events",
+        Map.of("x-aegis-producer", "svc_registry"));
+    String replayed =
+        envelope(
+            UUID.randomUUID(),
+            "registry.user.changed",
+            tenant,
+            Map.of("userId", UUID.randomUUID().toString(), "changedFields", List.of("status")));
+    publish(
+        "aegispulse.domain",
+        "registry.user.changed",
+        replayed,
+        "svc_events",
+        Map.of(
+            "x-aegis-producer", "svc_registry", "x-aegis-replay-of", "6b0c6c84f14ba0ae25a327de"));
+    await(() ->
+        count(tenant, "SELECT count(*) FROM cases.audit_log WHERE tenant_id = ?", tenant) == 1);
+    Thread.sleep(500);
+    assertThat(count(tenant, "SELECT count(*) FROM cases.audit_log WHERE tenant_id = ?", tenant))
+        .isEqualTo(1);
+    String after =
+        inTenant(
+            tenant,
+            () ->
+                jdbc.sql("SELECT after_state->>'replayOf' FROM cases.audit_log WHERE tenant_id = ?")
+                    .param(tenant)
+                    .query(String.class)
+                    .single());
+    assertThat(after).isEqualTo("6b0c6c84f14ba0ae25a327de"); // hashed into the chain
     assertChainValid(tenant);
   }
 

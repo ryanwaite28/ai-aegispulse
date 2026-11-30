@@ -20,7 +20,7 @@ class AuditIngestConsumer {
     return listeners.container(
         QueueName.CASES_AUDIT_INGEST_Q,
         (envelope, ctx) ->
-            audit.ingestAuditEvent(envelope)
+            audit.ingestAuditEvent(envelope, ctx.replayOf())
                 ? EnvelopeHandler.Outcome.PROCESSED
                 : EnvelopeHandler.Outcome.DUPLICATE);
   }
