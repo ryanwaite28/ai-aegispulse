@@ -3,13 +3,14 @@
 # never prints a value). Called by gen-local-secrets.sh; run it by hand once for an older .env:
 #   scripts/dev/ensure-local-vars.sh [env-file]   (default: the repo's .env)
 # Keys (PROJECT.md §10.4): JWT_SIGNING_KEY_CURRENT_PEM (FR-AUTH-05), PLATFORM_ADMIN_BOOTSTRAP_PASSWORD (FR-TEN-09),
-# SERVICE_CLIENT_SECRET_{RUNTIME} for each §5.7.4 SERVICE account (FR-TEN-07, ADR-0017), INGESTION_KEK_BASE64 (FR-WHK-01).
+# SERVICE_CLIENT_SECRET_{RUNTIME} for each §5.7.4 SERVICE account (FR-TEN-07, ADR-0017), INGESTION_KEK_BASE64 (FR-WHK-01),
+# AUDIT_HMAC_KEYS + AUDIT_HMAC_KEY_ID (keyed audit chain, ADR-0019; a key is only added, never replaced: old entries need it).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 out="${1:-$root/.env}"
 [[ -f "$out" ]] || { echo "ensure-local-vars: $out missing; run 'make env' first" >&2; exit 1; }
 added=()
-managed=(JWT_SIGNING_KEY_CURRENT_PEM PLATFORM_ADMIN_BOOTSTRAP_PASSWORD INGESTION_KEK_BASE64)
+managed=(JWT_SIGNING_KEY_CURRENT_PEM PLATFORM_ADMIN_BOOTSTRAP_PASSWORD INGESTION_KEK_BASE64 AUDIT_HMAC_KEYS AUDIT_HMAC_KEY_ID)
 for runtime in GATEWAY INGESTION FILES EVENTS ORCHESTRATOR DOC_EXTRACTION RISK_SCORING DATA_INTEL SCHEDULER_TRIGGER; do
   managed+=("SERVICE_CLIENT_SECRET_${runtime}")
 done
@@ -88,6 +89,13 @@ if ! has INGESTION_KEK_BASE64 || ! kek_ok; then
   drop INGESTION_KEK_BASE64
   echo "INGESTION_KEK_BASE64=$(openssl rand -base64 32)" >> "$out"
   added+=(INGESTION_KEK_BASE64)
+fi
+if ! has AUDIT_HMAC_KEYS; then
+  # Never regenerated: losing a key makes the entries it signed unverifiable. Rotation appends kid:key and moves the id.
+  drop AUDIT_HMAC_KEY_ID
+  echo "AUDIT_HMAC_KEYS=local-1:$(openssl rand -base64 32)" >> "$out"
+  echo "AUDIT_HMAC_KEY_ID=local-1" >> "$out"
+  added+=(AUDIT_HMAC_KEYS AUDIT_HMAC_KEY_ID)
 fi
 for name in "${managed[@]}"; do
   [[ "$name" == SERVICE_CLIENT_SECRET_* ]] || continue

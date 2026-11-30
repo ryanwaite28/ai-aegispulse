@@ -509,6 +509,8 @@ services:
       REGISTRY_URL: http://registry:8084
       JWT_ISSUER: aegispulse-registry
       JWT_AUDIENCE: aegispulse
+      AUDIT_HMAC_KEYS: ${AUDIT_HMAC_KEYS:?run scripts/dev/ensure-local-vars.sh} # keyed audit chain (ADR-0019)
+      AUDIT_HMAC_KEY_ID: ${AUDIT_HMAC_KEY_ID:?run scripts/dev/ensure-local-vars.sh}
     ports: ["127.0.0.1:8085:8085"]
     read_only: true
     tmpfs: ["/tmp"]

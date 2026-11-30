@@ -21,6 +21,12 @@ import org.jspecify.annotations.Nullable;
 public final class AuditHash {
   public static final String GENESIS = "0".repeat(64);
 
+  /** Unkeyed (entries up to each chain's cutover, ADR-0019). */
+  public static final String SHA256 = "sha256";
+
+  /** Keyed: HMAC-SHA256 under a key that never lives in the database (ADR-0019). */
+  public static final String HMAC_SHA256 = "hmac-sha256";
+
   private AuditHash() {}
 
   public static String hash(Map<String, @Nullable Object> entryWithoutHash, String prevHash) {
@@ -31,6 +37,20 @@ public final class AuditHash {
       return HexFormat.of().formatHex(sha.digest());
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("SHA-256 unavailable", e);
+    }
+  }
+
+  /** {@code HMAC-SHA256(key, canonicalJSON(entry without hash) ‖ prevHash)} (ADR-0019). */
+  public static String hmac(
+      Map<String, @Nullable Object> entryWithoutHash, String prevHash, byte[] key) {
+    try {
+      javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+      mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"));
+      mac.update(canonical(entryWithoutHash).getBytes(StandardCharsets.UTF_8));
+      mac.update(prevHash.getBytes(StandardCharsets.US_ASCII));
+      return HexFormat.of().formatHex(mac.doFinal());
+    } catch (NoSuchAlgorithmException | java.security.InvalidKeyException e) {
+      throw new IllegalStateException("HmacSHA256 unavailable", e);
     }
   }
 

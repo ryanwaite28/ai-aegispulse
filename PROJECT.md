@@ -12,7 +12,7 @@
 | **Messaging library** | [docs/libs/RXJS_RABBITMQ.md](docs/libs/RXJS_RABBITMQ.md) (`rxjs-rabbitmq`) |
 | **Authoring guide** | [docs/PROJECT_TEMPLATE_GUIDE.md](docs/PROJECT_TEMPLATE_GUIDE.md) |
 | **Document status** | v1.0 — baseline, all requirements `PENDING` |
-| **Last updated** | 2026-11-29 (ADR-0018 broker-authenticated producers: §5.7.3 per-principal grants + topic permissions, §6.4 `user_id` + `x-aegis-producer`, §6.5 topic `aegispulse.retry` + kit producer check, §8.4 `PRODUCER_NOT_ALLOWED`, §9.3 MB-09; §10.4 internal service URLs; §5.1 case sweep CronJobs; FR-AUD-02 platform-scope chain) · 2026-11-24 (Phase 8: `fx-static-v1` as contract reference file; Phase 7: §7.6 `dead_letters` registry fields, FR-MSG-03 replay path, §6.5 raw consumer; DLQ headers `x-aegis-error-message`/`-stack-hash`, `ops.audit.dead_letter_resolved`; envelope `classification.source_trust_level` for §1.4.3; `ops.audit.file_deleted` for FR-FILE-12 / FR-AUD-02; §5.1 CronJob `aegispulse-cron-secret-expiry`, 9 CronJobs; §5.7.3 ingestion object-store list grant for FR-WHK-08) · 2026-11-23 (JVM heap 50%; ADR-0017 SERVICE secret reconciliation; client-credentials rate limit; JWKS source; changePassword session keep; `registry.tenant.deactivated`; FR-TEN-09) |
+| **Last updated** | 2026-11-29 (ADR-0019 keyed audit chain: FR-AUD-01/03, §7.4 `hash_alg`/`hash_key_id` + `audit_chain_cutover`, §10.4 `AUDIT_HMAC_KEYS`/`AUDIT_HMAC_KEY_ID`, §9.3 Infisical; FR-AUD-03 head-hash check + weekly full re-verification) · 2026-11-29 (ADR-0018 broker-authenticated producers: §5.7.3 per-principal grants + topic permissions, §6.4 `user_id` + `x-aegis-producer`, §6.5 topic `aegispulse.retry` + kit producer check, §8.4 `PRODUCER_NOT_ALLOWED`, §9.3 MB-09; §10.4 internal service URLs; §5.1 case sweep CronJobs; FR-AUD-02 platform-scope chain) · 2026-11-24 (Phase 8: `fx-static-v1` as contract reference file; Phase 7: §7.6 `dead_letters` registry fields, FR-MSG-03 replay path, §6.5 raw consumer; DLQ headers `x-aegis-error-message`/`-stack-hash`, `ops.audit.dead_letter_resolved`; envelope `classification.source_trust_level` for §1.4.3; `ops.audit.file_deleted` for FR-FILE-12 / FR-AUD-02; §5.1 CronJob `aegispulse-cron-secret-expiry`, 9 CronJobs; §5.7.3 ingestion object-store list grant for FR-WHK-08) · 2026-11-23 (JVM heap 50%; ADR-0017 SERVICE secret reconciliation; client-credentials rate limit; JWKS source; changePassword session keep; `registry.tenant.deactivated`; FR-TEN-09) |
 
 ---
 
@@ -426,9 +426,9 @@ Demonstrate principal-level systems architecture and engineering by delivering a
 
 ### 2.13 Immutable Compliance Audit Log (Owner: `services/cases`)
 
-- **FR-AUD-01**: Append-only `audit_log` entries: `actorType` (`USER|SERVICE|SYSTEM`), `actorId`, `actingAs?`, `action`, `subjectType`, `subjectId`, `triggerEventId?`, `triggerFileId?`, `modelVersion?`, `ruleVersion?`, `before`, `after`, `occurredAt`, per-tenant `seq`, `prevHash`, `hash = SHA-256(canonicalJSON(entry without hash) ‖ prevHash)`. Insert serialized per tenant via `pg_advisory_xact_lock`. The DB role has no `UPDATE`/`DELETE`/`TRUNCATE` grants and a trigger rejects them.
+- **FR-AUD-01**: Append-only `audit_log` entries: `actorType` (`USER|SERVICE|SYSTEM`), `actorId`, `actingAs?`, `action`, `subjectType`, `subjectId`, `triggerEventId?`, `triggerFileId?`, `modelVersion?`, `ruleVersion?`, `before`, `after`, `occurredAt`, per-tenant `seq`, `prevHash`, `hash = HMAC-SHA256(key, canonicalJSON(entry without hash, incl. hashAlg + hashKeyId) ‖ prevHash)` under a key that never lives in the database (`AUDIT_HMAC_KEYS`, ADR-0019; entries before the V10 cutover keep `SHA-256(canonicalJSON ‖ prevHash)` and verify only up to their chain's `audit_chain_cutover.last_unkeyed_seq`). Insert serialized per tenant via `pg_advisory_xact_lock`. The DB role has no `UPDATE`/`DELETE`/`TRUNCATE` grants and a trigger rejects them.
 - **FR-AUD-02**: Cases consumes audit-worthy events from other services (`registry.user.changed`, `registry.tenant.*`, `registry.service_account.changed`, `registry.auth.refresh_reuse_detected`, `registry.watchlist.changed`, `classification.overridden`, webhook source trust changes, quarantine downloads, file deletions (`ops.audit.file_deleted`), dead-letter replays/discards (`ops.audit.dead_letter_resolved`), replay jobs) into the same chain, idempotent by source `eventId`. Platform-scope events (envelope `tenantId = null`) are chained under the platform tenant id (FR-TEN-09). Only events from the contract producer of their family are accepted (ADR-0018).
-- **FR-AUD-03**: `GET /v1/audit` (`COMPLIANCE_AUDITOR`, `TENANT_ADMIN`) filters by subject, actor, action, date; paginated. `GET /v1/audit/verify?fromSeq&toSeq` recomputes the chain and returns `{valid, checked, firstBrokenSeq?}`; a nightly job verifies the last 24 h and emits `notification.requested` (N-06) on failure.
+- **FR-AUD-03**: `GET /v1/audit` (`COMPLIANCE_AUDITOR`, `TENANT_ADMIN`) filters by subject, actor, action, date; paginated. `GET /v1/audit/verify?fromSeq&toSeq` recomputes the chain (per entry algorithm and key; an unkeyed entry above the cutover, an unknown key id, or a recomputed tail that differs from the stored head hash is a break) and returns `{valid, checked, firstBrokenSeq?}`; a nightly job verifies each chain from its `verified_seq`, every Sunday (UTC) from seq 1, and emits `notification.requested` (N-06) on failure.
 
 ### 2.14 Cross-Domain Correlation (Owners: `services/orchestrator`, `services/cases`)
 
@@ -2050,7 +2050,9 @@ CREATE TABLE cases.audit_log (
   after_state       JSONB,
   source_event_id   UUID,                           -- idempotency for ingested audit events
   prev_hash         CHAR(64) NOT NULL,              -- '0'*64 for seq 1
-  hash              CHAR(64) NOT NULL,              -- sha256(canonical_json(entry) || prev_hash)
+  hash              CHAR(64) NOT NULL,              -- hmac-sha256(key, canonical_json(entry) || prev_hash); legacy rows sha256
+  hash_alg          TEXT NOT NULL CHECK (hash_alg IN ('sha256','hmac-sha256')),   -- V10, ADR-0019 (no default)
+  hash_key_id       TEXT,                           -- set exactly when hash_alg = 'hmac-sha256'
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX ux_audit_tenant_seq ON cases.audit_log (tenant_id, seq);
@@ -2076,6 +2078,14 @@ CREATE TABLE cases.audit_chain_heads (               -- O(1) lookup of last hash
   verified_seq  BIGINT NOT NULL DEFAULT 0,          -- last seq verified by nightly job
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+#### cases.audit_chain_cutover (V10, ADR-0019)
+```sql
+CREATE TABLE cases.audit_chain_cutover (            -- fixed by the migration; svc_cases SELECT only (RLS)
+  tenant_id         UUID PRIMARY KEY,
+  last_unkeyed_seq  BIGINT NOT NULL                 -- entries above it must be hmac-sha256
 );
 ```
 
@@ -2620,7 +2630,7 @@ Scripted in `deploy/bootstrap/*.sh`; each script is idempotent and re-read befor
 1. 🛑 MANUAL (MB-07) `kubectl create namespace aegispulse` and `kubectl create namespace aegispulse-dev`; apply each namespace's `ResourceQuota`, `LimitRange`, and default-deny NetworkPolicy.
 2. 🛑 MANUAL (MB-07) Create `aegispulse-ci-deployer` ServiceAccount + Role + RoleBinding **in each namespace**; mint one token per namespace; store as `AEGIS_DEPLOY_SA_TOKEN_DEV` / `AEGIS_DEPLOY_SA_TOKEN_PROD` (prod scoped to the protected `prod` GitLab environment).
 3. 🛑 MANUAL (MB-01, **done**) Node roles (ADR-0015): run `deploy/bootstrap/10-storage-node-disk.sh` **on** `optiplex-tower` (formats/mounts the 1 TB data SSD at `/mnt/data`, bind-mounts it over the local-path directory, makes `k3s-agent` require the mount; the wipe step needs typed confirmation), then `deploy/bootstrap/20-node-roles.sh` from the workstation (storage labels + taint → `optiplex-tower`; `optiplex` → `node-role.kubernetes.io/worker=true`). Verify with `CHECK_ONLY=1 deploy/bootstrap/20-node-roles.sh`.
-4. 🛑 MANUAL (MB-03…MB-06, MB-08; [runbook](docs/runbooks/infisical.md)) Infisical: project **AegisPulse** exists with environments Development/Production (confirm slugs); install the Infisical Kubernetes Operator (Helm, cluster-wide — not installed as of 2026-11-23); seed folders + generated secrets from `deploy/infisical/secrets-catalog.yaml` with `scripts/infisical/seed.py` (operator-run, `svc_admin`); create `aegispulse-operator-dev`/`-prod` identities, read-only per environment, Kubernetes Auth bound to each namespace's operator ServiceAccount.
+4. 🛑 MANUAL (MB-03…MB-06, MB-08, MB-16 audit-chain HMAC keys (ADR-0019); [runbook](docs/runbooks/infisical.md)) Infisical: project **AegisPulse** exists with environments Development/Production (confirm slugs); install the Infisical Kubernetes Operator (Helm, cluster-wide — not installed as of 2026-11-23); seed folders + generated secrets from `deploy/infisical/secrets-catalog.yaml` with `scripts/infisical/seed.py` (operator-run, `svc_admin`); create `aegispulse-operator-dev`/`-prod` identities, read-only per environment, Kubernetes Auth bound to each namespace's operator ServiceAccount.
 5. 🛑 MANUAL (MB-09) RabbitMQ: create vhosts `aegispulse-dev` and `aegispulse-prod`, users per service per vhost (§5.7.3, suffix `-dev` for dev users) with the vhost **and topic** permissions from `packages/contracts/generated/broker/{vhost,topic}-permissions.txt` (ADR-0018), `aegis_topology` user, policies (DLQ max-length), enable `rabbitmq_prometheus` if not enabled. No user gets the `impersonator` tag.
 6. 🛑 MANUAL (MB-11) Cloudflare: add public hostnames `aegispulse`, `aegispulse-api`, `aegispulse-objects` under **both** `rmwhs.com` (prod) and `rmwhs-dev.space` (dev) to the existing tunnel → `ingress-nginx`; WAF rules (§5.9) on both zones.
 7. 🛑 MANUAL (MB-10) OpenObserve: create org/streams, ingestion token (stored in Infisical), import dashboards/alerts from `deploy/observability/`.
@@ -2794,6 +2804,10 @@ S3_BUCKET_PREFIX=aegispulse-local
 
 # ── ingestion ─────────────────────────────────────────────────────────
 INGESTION_KEK_BASE64=<32-byte key>                 # [secret] wraps webhook secret data keys
+
+# ── cases ─────────────────────────────────────────────────────────────
+AUDIT_HMAC_KEYS=<kid>:<base64 ≥32 bytes>[,…]       # [secret] keyed audit chain (ADR-0019); keys are only ever added
+AUDIT_HMAC_KEY_ID=<kid>                            # the key new audit entries use
 INGESTION_KEK_VERSION=1
 WEBHOOK_MAX_SKEW_SECONDS=300
 WEBHOOK_NONCE_TTL_SECONDS=900
@@ -3237,7 +3251,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [x] H-1 producer authentication (ADR-0018): per-principal vhost + topic permissions generated from topology `principals`, topic `aegispulse.retry`, AMQP `userId` stamped by all three kits and verified before every handler (`PRODUCER_NOT_ALLOWED`); contract equality with AsyncAPI producers; integration tests in TS, Java (cases audit forgery refused) and Python
 - [x] Concurrent `recordRiskEvaluation` (advisory lock), required `tenantStatus`, disposition key scoping + `IDEMPOTENCY_KEY_REUSED` (M-1), sweep fault isolation + `failedCount`, V8 FK index, Redis feature store in `storage/`, record-then-count velocity, events archive duplicate fix (commits `dad811b`, `524db99`)
 - [x] M-2 four-eyes race: row lock on the disposition path (concurrent NEEDS_REVIEW + final by one analyst: exactly one succeeds, 8-round IT)
-- [x] M-3 audit chain: head-hash check, weekly full re-verification (Sundays UTC, V9 `cases.audit_chains_all()`); the residual (a holder of `svc_cases` DB credentials can append well-formed entries) needs a key or anchor outside that role, which is an owner decision
+- [x] M-3 audit chain: head-hash check, weekly full re-verification (Sundays UTC, V9 `cases.audit_chains_all()`); residual closed by ADR-0019 keyed chain (V10, `AUDIT_HMAC_KEYS`; dev/prod keys MB-16, Phase 9). Truncation detection by external anchoring carried to Phase 9 (ADR-0019 follow-up, next to the restore drill)
 - [x] M-4 audit `after_state` field allowlist (ids, enums, counters, field lists; free text as `{field}Length`; `omittedFields` names only); reevaluation reason stored as `reasonLength`
 - [x] ADR-0018 re-review lows: routing key = eventType on event exchanges (L-2), contract owner/prefix checks + full regex escaping (L-4), broker ports on loopback (L-5), ADR replay wording (L-1)
 - [ ] ADR-0018 re-review M-1 (expires at Phase 9 / MB-09): replay proof for the replayer's `x-aegis-producer`; L-3 gateway SSE topic read limits (with FR-SSE-01)
@@ -3275,6 +3289,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 
 #### Workstream: Backup & restore
 - [ ] Restore drill (from prod backups) into `aegispulse-restore-test`; audit chain verify after restore (NFR-12)
+- [ ] Audit chain-head anchoring (ADR-0019 follow-up): the nightly verify also writes each tenant's verified head (seq, hash) to the backups bucket, outside cases' write reach, and verification compares against the latest anchor so tail truncation or restore-from-an-old-backup is detected
 
 **Phase 9 exit evidence:** `kubectl get pods -n aegispulse-dev -o wide` and `-n aegispulse -o wide` (storage pods on `optiplex-tower` with PVs on its data SSD; stateless pods on `optiplex`, spilling to `elitedesk-800` only under pressure), all `/readyz` 200 via both domains, MVP E2E suite passing against `rmwhs-dev.space` and smoke against `rmwhs.com`, cross-environment isolation test output, `kubectl describe node` allocations within budget, restore drill log.
 **Phase note:** status `PENDING`.

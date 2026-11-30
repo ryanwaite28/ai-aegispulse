@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   const health = new HealthRegistry();
   const lifecycle = new Lifecycle({ logger, health }).install();
 
-  const pg = createPostgresPool(config);
+  const pg = createPostgresPool(config, logger);
   await connectWithRetry("postgres", async () => pg.query("SELECT 1"), { logger });
   health.addCheck("postgres", postgresPingCheck(pg)).addCheck("schema", flywaySchemaVersionCheck(pg, "ingestion", "5"));
   lifecycle.onShutdown("pools", "postgres", () => pg.end());

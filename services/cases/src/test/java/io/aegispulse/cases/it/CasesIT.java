@@ -81,6 +81,12 @@ class CasesIT {
     JWKS.start();
   }
 
+  static final String IT_KEY =
+      java.util.Base64.getEncoder()
+          .encodeToString(java.security.SecureRandom.getSeed(32)); // test-only key, never persisted
+  static final String IT_OLD_KEY =
+      java.util.Base64.getEncoder().encodeToString(java.security.SecureRandom.getSeed(32));
+
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry r) {
     r.add("PG_HOST", Infra.POSTGRES::getHost);
@@ -102,6 +108,8 @@ class CasesIT {
     r.add("REGISTRY_URL", () -> "http://127.0.0.1:" + JWKS.getAddress().getPort());
     r.add("JWT_ISSUER", () -> Tokens.ISSUER);
     r.add("JWT_AUDIENCE", () -> "aegispulse");
+    r.add("AUDIT_HMAC_KEYS", () -> "it-old:" + IT_OLD_KEY + ",it-1:" + IT_KEY);
+    r.add("AUDIT_HMAC_KEY_ID", () -> "it-1");
     r.add("aegis.outbox.poll-interval", () -> "1h"); // outbox rows are asserted in the DB
   }
 
@@ -216,7 +224,8 @@ class CasesIT {
                 jdbc.sql(
                         "SELECT tenant_id, seq, occurred_at, actor_type, actor_id, acting_as, action, subject_type,"
                             + " subject_id, trigger_event_id, trigger_file_id, model_version, rule_version,"
-                            + " before_state::text AS b, after_state::text AS a, source_event_id, prev_hash, hash"
+                            + " before_state::text AS b, after_state::text AS a, source_event_id, prev_hash, hash,"
+                            + " hash_alg, hash_key_id"
                             + " FROM cases.audit_log WHERE tenant_id = ? ORDER BY seq")
                     .param(tenant)
                     .query((rs, i) ->
@@ -238,16 +247,19 @@ class CasesIT {
                             rs.getString("a"),
                             rs.getObject("source_event_id", UUID.class),
                             rs.getString("prev_hash"),
-                            rs.getString("hash")))
+                            rs.getString("hash"),
+                            rs.getString("hash_alg"),
+                            rs.getString("hash_key_id")))
                     .list());
     String prev = AuditHash.GENESIS;
     long seq = 1;
     for (AuditRepository.Row r : rows) {
       assertThat(r.seq()).isEqualTo(seq++);
       assertThat(r.prevHash()).isEqualTo(prev);
-      assertThat(AuditHash.hash(audit.hashedFields(r), prev))
-          .as("hash of seq " + r.seq())
-          .isEqualTo(r.hash());
+      assertThat(r.hashAlg())
+          .as("seq " + r.seq() + " keyed (ADR-0019)")
+          .isEqualTo(AuditHash.HMAC_SHA256);
+      assertThat(audit.expectedHash(r, prev)).as("hash of seq " + r.seq()).isEqualTo(r.hash());
       prev = r.hash();
     }
   }
@@ -1020,9 +1032,13 @@ class CasesIT {
             + edited
             + "' AND seq = 1");
     superuser("ALTER TABLE cases.audit_log ENABLE TRIGGER trg_audit_no_update");
-    assertThat(auditLog.verifyAll(false).valid()).isTrue(); // the incremental run never looks back
-    var full = auditLog.verifyAll(true);
-    assertThat(full.valid()).isFalse(); // the weekly full run does
+    String n06 =
+        "SELECT count(*) FROM cases.outbox_events WHERE tenant_id = ? AND envelope->'payload'->>'templateId' = 'N-06'";
+    auditLog.verifyAll(false);
+    // Other tests leave deliberately broken chains, so judge this tenant only: the incremental run
+    // never looks back at its verified entry ...
+    assertThat(count(edited, n06, edited)).isZero();
+    auditLog.verifyAll(true); // ... the weekly full run does
     assertThat(
             count(
                 edited,
@@ -1047,6 +1063,175 @@ class CasesIT {
             Map.of());
     assertThat(r.data().get("valid").asBoolean()).as(r.body().toString()).isFalse();
     assertThat(r.data().get("firstBrokenSeq").asLong()).isEqualTo(1);
+  }
+
+  /** A forged entry at the head of the tenant's chain, inserted as the svc_cases DB role itself. */
+  void forgeAtHead(UUID tenant, String alg, @Nullable String keyId, byte[] guessedKey) {
+    inTenant(
+        tenant,
+        () -> {
+          AuditRepository.Head head = auditRepo.head(tenant).orElseThrow();
+          AuditRepository.Row draft =
+              new AuditRepository.Row(
+                  tenant,
+                  head.lastSeq() + 1,
+                  OffsetDateTime.now(java.time.ZoneOffset.UTC)
+                      .truncatedTo(java.time.temporal.ChronoUnit.MICROS),
+                  "USER",
+                  UUID.randomUUID().toString(),
+                  null,
+                  "CASE_DISPOSITION_RECORDED",
+                  "CASE",
+                  UUID.randomUUID().toString(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  "{\"disposition\":\"FALSE_POSITIVE\"}",
+                  null,
+                  head.lastHash(),
+                  "",
+                  alg,
+                  keyId);
+          String hash =
+              AuditHash.SHA256.equals(alg)
+                  ? AuditHash.hash(audit.hashedFields(draft), head.lastHash())
+                  : AuditHash.hmac(audit.hashedFields(draft), head.lastHash(), guessedKey);
+          auditRepo.insert(
+              new AuditRepository.Row(
+                  draft.tenantId(),
+                  draft.seq(),
+                  draft.occurredAt(),
+                  draft.actorType(),
+                  draft.actorId(),
+                  null,
+                  draft.action(),
+                  draft.subjectType(),
+                  draft.subjectId(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  draft.afterJson(),
+                  null,
+                  head.lastHash(),
+                  hash,
+                  alg,
+                  keyId));
+          return true;
+        });
+  }
+
+  @Test
+  void theDbRoleCannotForgeAWellFormedEntryAndLegacyEntriesStillVerify_FR_AUD_01_ADR_0019()
+      throws Exception {
+    String auditorOf = "COMPLIANCE_AUDITOR";
+    // 1. Unkeyed forgery: a correctly SHA-256-hashed entry appended by the svc_cases role.
+    UUID plain = UUID.randomUUID();
+    post(
+        "recordRiskEvaluation",
+        SAGA,
+        evaluation(plain, UUID.randomUUID(), UUID.randomUUID(), 5, null));
+    forgeAtHead(plain, AuditHash.SHA256, null, new byte[0]);
+    Reply r1 =
+        post("verifyAuditChain", Tokens.user(UUID.randomUUID(), plain, "t", auditorOf), Map.of());
+    assertThat(r1.data().get("valid").asBoolean()).as(r1.body().toString()).isFalse();
+    assertThat(r1.data().get("firstBrokenSeq").asLong()).isEqualTo(2);
+
+    // 2. Keyed forgery under the current key id without the key.
+    UUID keyed = UUID.randomUUID();
+    post(
+        "recordRiskEvaluation",
+        SAGA,
+        evaluation(keyed, UUID.randomUUID(), UUID.randomUUID(), 5, null));
+    forgeAtHead(keyed, AuditHash.HMAC_SHA256, "it-1", new byte[32]);
+    Reply r2 =
+        post("verifyAuditChain", Tokens.user(UUID.randomUUID(), keyed, "t", auditorOf), Map.of());
+    assertThat(r2.data().get("valid").asBoolean()).isFalse();
+    assertThat(r2.data().get("firstBrokenSeq").asLong()).isEqualTo(2);
+
+    // 3. A chain from before the cutover: its unkeyed entry verifies, keyed entries follow, and an
+    //    unkeyed entry above the cutover is refused.
+    UUID legacy = UUID.randomUUID();
+    inTenant(
+        legacy,
+        () -> {
+          AuditRepository.Row draft =
+              new AuditRepository.Row(
+                  legacy,
+                  1,
+                  OffsetDateTime.parse("2026-11-20T10:00:00Z"),
+                  "SYSTEM",
+                  "aegispulse-cases",
+                  null,
+                  "CASE_OPENED",
+                  "CASE",
+                  UUID.randomUUID().toString(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  "{\"status\":\"OPEN\"}",
+                  null,
+                  AuditHash.GENESIS,
+                  "",
+                  AuditHash.SHA256,
+                  null);
+          String hash = AuditHash.hash(audit.hashedFields(draft), AuditHash.GENESIS);
+          auditRepo.insert(
+              new AuditRepository.Row(
+                  legacy,
+                  1,
+                  draft.occurredAt(),
+                  "SYSTEM",
+                  "aegispulse-cases",
+                  null,
+                  "CASE_OPENED",
+                  "CASE",
+                  draft.subjectId(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  draft.afterJson(),
+                  null,
+                  AuditHash.GENESIS,
+                  hash,
+                  AuditHash.SHA256,
+                  null));
+          return true;
+        });
+    superuser(
+        "INSERT INTO cases.audit_chain_cutover (tenant_id, last_unkeyed_seq) VALUES ('"
+            + legacy
+            + "', 1)");
+    post(
+        "recordRiskEvaluation",
+        SAGA,
+        evaluation(legacy, UUID.randomUUID(), UUID.randomUUID(), 5, null));
+    String auditor = Tokens.user(UUID.randomUUID(), legacy, "t", auditorOf);
+    Reply ok = post("verifyAuditChain", auditor, Map.of());
+    assertThat(ok.data().get("valid").asBoolean()).as(ok.body().toString()).isTrue();
+    assertThat(ok.data().get("checked").asLong()).isEqualTo(2);
+    forgeAtHead(legacy, AuditHash.SHA256, null, new byte[0]);
+    Reply bad = post("verifyAuditChain", auditor, Map.of());
+    assertThat(bad.data().get("valid").asBoolean()).isFalse();
+    assertThat(bad.data().get("firstBrokenSeq").asLong()).isEqualTo(3);
+    // The service role cannot move the cutover.
+    assertThat(
+            org.assertj.core.api.Assertions.catchThrowable(() ->
+                inTenant(
+                    legacy,
+                    () ->
+                        jdbc.sql(
+                                "UPDATE cases.audit_chain_cutover SET last_unkeyed_seq = 99 WHERE tenant_id = ?")
+                            .param(legacy)
+                            .update())))
+        .isNotNull();
   }
 
   // ── FR-CASE-05..08: case work ────────────────────────────────────────────────────────────────

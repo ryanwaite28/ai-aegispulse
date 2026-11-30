@@ -31,6 +31,13 @@ aegis:
     audience: ${JWT_AUDIENCE}
   readiness:
     schema: cases
-    min-flyway-version: "9"
+    min-flyway-version: "11"
   outbox:
     schema: cases
+
+# Keyed audit chain (ADR-0019): "kid:base64key[,kid:base64key...]" — every key ever used stays listed so old entries
+# verify; AUDIT_HMAC_KEY_ID names the one new entries use. Secrets: Infisical in dev/prod, generated locally.
+cases:
+  audit:
+    hmac-keys: ${AUDIT_HMAC_KEYS}
+    hmac-key-id: ${AUDIT_HMAC_KEY_ID}

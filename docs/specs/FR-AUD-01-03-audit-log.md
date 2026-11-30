@@ -8,7 +8,8 @@
 | Personas | Elena (COMPLIANCE_AUDITOR): prove who did what, when and why; Marcus (TENANT_ADMIN) reads the trail |
 
 ## Behavior
-- **Append (8c):** see `FR-TXN-05-CASE-01-03-cases-core.md`. A per-tenant chain under an advisory lock; `hash = SHA-256(canonicalJSON(entry) ‖ prevHash)`.
+- **Append (8c):** see `FR-TXN-05-CASE-01-03-cases-core.md`. A per-tenant chain under an advisory lock; `hash = HMAC-SHA256(key, canonicalJSON(entry incl. hashAlg, hashKeyId) ‖ prevHash)` under `AUDIT_HMAC_KEYS` (ADR-0019, 2026-11-29). Entries from before the V10 cutover are `SHA-256(canonicalJSON ‖ prevHash)` and are accepted only up to `audit_chain_cutover.last_unkeyed_seq`.
+- **Product decision:** key the chain (ADR-0019), because audit integrity is value level 1 and the auditor must be able to prove that no one, including a holder of the cases DB credentials, altered the log; external anchoring was deferred (it does not stop forged appends, only truncation), and accepting the residual was rejected.
 - **Ingest (FR-AUD-02)**, consumer `cases.audit-ingest.q`, bound to `registry.#`, `classification.overridden`, `ops.audit.*` and `ops.replay.*`:
   - `AuditSubjects` maps each event:
     - action = the event type in upper snake case (e.g. `REGISTRY_USER_CHANGED`);
@@ -24,6 +25,8 @@
 - **Verify** (`verifyAuditChain`):
   - A COMPLIANCE_AUDITOR verifies the own tenant over `[fromSeq, toSeq]`, defaulting to the whole chain.
   - In chunks of 1,000, it checks seq continuity, the `prevHash` link (from the row before `fromSeq`, or 64 zeros) and the recomputed hash.
+  - Per entry it uses the entry's own algorithm and key id; an unkeyed entry above the cutover, an unknown key id, or a recomputed tail that differs from the stored head hash is a break (ADR-0019, M-3).
+  - The nightly job runs from each chain's `verified_seq`; every Sunday (UTC) it re-verifies every chain from seq 1 (V9 `cases.audit_chains_all()`).
   - Returns `{valid, checked, firstBrokenSeq?, code: AUDIT_CHAIN_BROKEN}` with HTTP 200, never as an error.
   - SERVICE callers may name `tenantId`.
 - **Nightly job** (`cases-audit-verify`, a SERVICE call without `tenantId`), modelled on the FR-AUD-03 "last 24 h" rule:

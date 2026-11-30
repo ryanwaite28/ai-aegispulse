@@ -30,10 +30,13 @@ public class AuditService {
 
   private final AuditRepository repo;
   private final JsonMapper json;
+  private final io.aegispulse.cases.domain.AuditKeys keys;
 
-  public AuditService(AuditRepository repo, JsonMapper json) {
+  public AuditService(
+      AuditRepository repo, JsonMapper json, io.aegispulse.cases.domain.AuditKeys keys) {
     this.repo = repo;
     this.json = json;
+    this.keys = keys;
   }
 
   /** One audit-worthy change. {@code before}/{@code after} are JSON-able state snapshots. */
@@ -96,8 +99,10 @@ public class AuditService {
             after,
             e.sourceEventId(),
             head.lastHash(),
-            "");
-    String hash = AuditHash.hash(hashedFields(draft), head.lastHash());
+            "",
+            AuditHash.HMAC_SHA256,
+            keys.currentId());
+    String hash = AuditHash.hmac(hashedFields(draft), head.lastHash(), keys.current());
     repo.insert(
         new AuditRepository.Row(
             draft.tenantId(),
@@ -117,7 +122,9 @@ public class AuditService {
             after,
             draft.sourceEventId(),
             head.lastHash(),
-            hash));
+            hash,
+            AuditHash.HMAC_SHA256,
+            keys.currentId()));
     return new Appended(seq, hash);
   }
 
@@ -143,6 +150,27 @@ public class AuditService {
     m.put("after", r.afterJson() == null ? null : json.readValue(r.afterJson(), MAP));
     m.put("sourceEventId", r.sourceEventId() == null ? null : r.sourceEventId().toString());
     m.put("prevHash", r.prevHash());
+    if (AuditHash.HMAC_SHA256.equals(r.hashAlg())) {
+      // Keyed entries also commit to their algorithm and key id (legacy entries keep their field
+      // set).
+      m.put("hashAlg", r.hashAlg());
+      m.put("hashKeyId", r.hashKeyId());
+    }
     return m;
+  }
+
+  /**
+   * The hash an entry must have, by its own algorithm; "" (never equal) for an unknown key id or
+   * algorithm. Whether an unkeyed entry is allowed at its seq is the verifier's cutover check.
+   */
+  public String expectedHash(AuditRepository.Row r, String prevHash) {
+    if (AuditHash.SHA256.equals(r.hashAlg())) {
+      return AuditHash.hash(hashedFields(r), prevHash);
+    }
+    if (AuditHash.HMAC_SHA256.equals(r.hashAlg()) && r.hashKeyId() != null) {
+      byte[] key = keys.key(r.hashKeyId());
+      return key == null ? "" : AuditHash.hmac(hashedFields(r), prevHash, key);
+    }
+    return "";
   }
 }

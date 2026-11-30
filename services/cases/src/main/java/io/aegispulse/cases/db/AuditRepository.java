@@ -47,7 +47,9 @@ public class AuditRepository {
       @Nullable String afterJson,
       @Nullable UUID sourceEventId,
       String prevHash,
-      String hash) {}
+      String hash,
+      String hashAlg,
+      @Nullable String hashKeyId) {}
 
   /** Serializes appends per tenant until the transaction ends (FR-AUD-01). */
   public void lockChain(UUID tenantId) {
@@ -76,8 +78,8 @@ public class AuditRepository {
     jdbc.sql(
             "INSERT INTO cases.audit_log (tenant_id, seq, occurred_at, actor_type, actor_id, acting_as, action,"
                 + " subject_type, subject_id, trigger_event_id, trigger_file_id, model_version, rule_version,"
-                + " before_state, after_state, source_event_id, prev_hash, hash)"
-                + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?)")
+                + " before_state, after_state, source_event_id, prev_hash, hash, hash_alg, hash_key_id)"
+                + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?,?,?)")
         .params(
             Arrays.asList(
                 r.tenantId(),
@@ -97,7 +99,9 @@ public class AuditRepository {
                 r.afterJson(),
                 r.sourceEventId(),
                 r.prevHash(),
-                r.hash()))
+                r.hash(),
+                r.hashAlg(),
+                r.hashKeyId()))
         .update();
     jdbc.sql(
             "INSERT INTO cases.audit_chain_heads (tenant_id, last_seq, last_hash) VALUES (?,?,?)"
@@ -109,7 +113,7 @@ public class AuditRepository {
   private static final String COLUMNS =
       "id, tenant_id, seq, occurred_at, actor_type, actor_id, acting_as, action, subject_type, subject_id,"
           + " trigger_event_id, trigger_file_id, model_version, rule_version, before_state::text AS b,"
-          + " after_state::text AS a, source_event_id, prev_hash, hash";
+          + " after_state::text AS a, source_event_id, prev_hash, hash, hash_alg, hash_key_id";
 
   public List<Stored> list(UUID tenantId, AuditFilter f, @Nullable Long beforeSeq, int limit) {
     StringBuilder sql =
@@ -184,6 +188,15 @@ public class AuditRepository {
         .list();
   }
 
+  /** The last seq that may be unkeyed (V10 cutover, ADR-0019); 0 for chains created after it. */
+  public long lastUnkeyedSeq(UUID tenantId) {
+    return jdbc.sql("SELECT last_unkeyed_seq FROM cases.audit_chain_cutover WHERE tenant_id = ?")
+        .param(tenantId)
+        .query(Long.class)
+        .optional()
+        .orElse(0L);
+  }
+
   public void markVerified(UUID tenantId, long seq) {
     jdbc.sql(
             "UPDATE cases.audit_chain_heads SET verified_seq = GREATEST(verified_seq, ?) WHERE tenant_id = ?")
@@ -212,6 +225,8 @@ public class AuditRepository {
             rs.getString("a"),
             rs.getObject("source_event_id", UUID.class),
             rs.getString("prev_hash"),
-            rs.getString("hash")));
+            rs.getString("hash"),
+            rs.getString("hash_alg"),
+            rs.getString("hash_key_id")));
   }
 }

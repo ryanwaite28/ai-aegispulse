@@ -240,6 +240,8 @@ public class AuditLogService {
     }
     long expected = from;
     long checked = 0;
+    long legacyUpTo =
+        repo.lastUnkeyedSeq(tenantId); // above it every entry must be keyed (ADR-0019)
     while (expected <= to) {
       List<AuditRepository.Stored> chunk =
           repo.range(tenantId, expected, Math.min(to, expected + CHUNK - 1));
@@ -248,7 +250,8 @@ public class AuditLogService {
         boolean ok =
             r.seq() == expected
                 && r.prevHash().equals(prev)
-                && AuditHash.hash(audit.hashedFields(r), prev).equals(r.hash());
+                && (AuditHash.HMAC_SHA256.equals(r.hashAlg()) || r.seq() <= legacyUpTo)
+                && audit.expectedHash(r, prev).equals(r.hash());
         if (!ok) {
           return new ChainVerification(false, checked, expected);
         }
