@@ -21,7 +21,8 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-05 | Install the Infisical Kubernetes Operator | Phase 9 secret sync | cluster admin | **DONE** 2026-11-23 (chart `secrets-operator` 0.11.18, namespace `infisical-operator`; 8 CRDs, controller Available) |
 | MB-06 | Seed Infisical folders + generated secrets (agent prepares, operator runs) | Phase 9 deploys | operator (with agent) | **DONE** 2026-11-23: dev and prod each `0 present, generated 60, deferred 43` (43 = 39 reference keys for Phase 9 + 4 external keys for their owners: OTLP token, Anthropic key, ntfy token, previous JWT key); optional check: a re-run dry run reports `would generate 0` |
 | MB-07 | Create AegisPulse namespaces, quotas, default-deny, CI deployer SAs (§9.3 1–2) | MB-08, Phase 9 | cluster admin | OPEN (Phase 9) |
-| MB-08 | Operator machine identities `aegispulse-operator-dev` / `-prod` (read-only, Kubernetes Auth) | Phase 9 secret sync | Infisical admin + cluster admin | OPEN (needs MB-05, MB-07) |
+| MB-06b | Re-run the seeder per env: new generated keys (studio passwords) + `--references --broker-host …`; confirm a reference resolves in the UI (spec phase-09b) | MB-08, first store apply | operator | OPEN (Phase 9b) |
+| MB-08 | Operator machine identities `aegispulse-operator-dev` / `-prod` (read-only, Kubernetes Auth via SA `aegispulse-infisical-auth`); report the identity ids | Phase 9 secret sync | Infisical admin + cluster admin | OPEN (needs MB-05, MB-07) |
 | MB-09 | RabbitMQ vhosts `aegispulse-dev`/`-prod`, per-service users, `aegis_topology` (§9.3 5) | Phase 9 | RabbitMQ admin | OPEN (Phase 9) |
 | MB-10 | OpenObserve org/streams + ingestion token into Infisical (§9.3 7) | Phase 9 observability | OpenObserve admin | OPEN (Phase 9) |
 | MB-11 | Cloudflare tunnel hostnames + WAF on both zones (§9.3 6) | Phase 9/10 ingress | Cloudflare admin | OPEN (Phase 9) |

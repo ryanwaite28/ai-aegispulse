@@ -16,7 +16,7 @@
 Every runtime and data store has a folder. The authoritative list of keys, generators and consumers is [`deploy/infisical/secrets-catalog.yaml`](../../deploy/infisical/secrets-catalog.yaml). Phase 9 turns it into one `InfisicalSecret` CR per component, giving `aegispulse-{component}-secrets`.
 
 - Data-store folders (`/postgres`, `/mongo`, `/redis`, `/rabbitmq`, `/objectstore`) **own** the generated passwords.
-- Runtime folders (`/files`, `/registry`, …) hold their own secrets plus **connection URLs composed with Infisical secret references** to the owning data-store folder. Each password then exists exactly once and rotates in one place. Phase 9 confirms the exact reference syntax against the running version.
+- Runtime folders (`/files`, `/registry`, …) hold their own secrets plus **connection URLs composed with Infisical secret references** to the owning data-store folder. Each password then exists exactly once and rotates in one place. The syntax (`${env.folder.KEY}`) is confirmed against the running version at the MB-06 re-run (9b).
 - External values (`/observability` OTLP token, `/sensitivity-scanner` LLM key, `/orchestrator` ntfy token) are entered by their owner, never generated.
 
 ## MB-03 — Infisical CLI + `svc_admin` login (workstation)
@@ -79,14 +79,15 @@ For each environment `E` in {dev, prod}, with namespace `N` = `aegispulse-dev` o
 1. Create the identity `aegispulse-operator-E` (Organization → Identities), org role **No Access**. Add it to project AegisPulse with a custom role **read secrets in environment E only** (no write, no other environment).
 2. Auth method, **recommended: Kubernetes Auth.** There is no static credential to store: the operator presents its ServiceAccount token, and Infisical validates it through the cluster's TokenReview API. Settings:
    - Kubernetes host `https://kubernetes.default.svc`;
-   - allowed service accounts `N:infisical-operator`;
-   - a token-reviewer ServiceAccount with `system:auth-delegator` (manifest provided by the agent in Phase 9).
+   - allowed service accounts `N:aegispulse-infisical-auth` (created with its `system:auth-delegator` binding by the MB-07 bootstrap, `deploy/k8s/bootstrap/E`);
+   - token reviewer JWT: **leave empty** (Infisical uses the client's own token, which the auth-delegator binding allows).
 
    **Fallback: Universal Auth.** Its client secret is created by the admin straight into a Kubernetes Secret in `N`, never through the agent.
-- **Report back:** the identity names, the auth method chosen, and the identity IDs (IDs are not secrets).
+- **Report back:** the identity names, the auth method chosen, and the identity IDs (IDs are not secrets). The agent puts each id into its overlay (replacing `PENDING-MB-08`).
+- **Before MB-08 (MB-06 re-run, Phase 9b):** `seed.py --env E` (adds the ADR-0021 studio passwords), then `seed.py --env E --references --broker-host <shared RabbitMQ host:port>`. Confirm in the UI that `/ingestion/PG_PASSWORD` resolves (reference syntax check). Report the broker host used and "done".
 - **Verify** (agent, Phase 9): an `InfisicalSecret` in `aegispulse-dev` syncs `aegispulse-gateway-secrets` and reports `Ready`. A dev identity cannot read a prod secret (negative test, NFR-06).
 
 ## Rotation (Phase 9 runbook expands this)
-- Generated passwords are rotated by re-running the seeder with `--rotate <folder>/<key>`, then restarting consumers. The operator resyncs Secrets.
+- Generated passwords: `seed.py --env E --rotate <folder>/<KEY>`, then the store-side change and consumer restarts in [key-rotation.md](key-rotation.md) D. The operator resyncs Secrets.
 - JWT signing keys use dual-key rotation (FR-AUTH-05: current + previous).
 - The webhook KEK is versioned (`INGESTION_KEK_VERSION`).

@@ -4,13 +4,16 @@ Operator-run from the MB-03 shell (INFISICAL_TOKEN from the svc_admin login). Ne
 
     uv run python -I scripts/infisical/seed.py --env dev --dry-run    # names/counts only; writes nothing
     uv run python -I scripts/infisical/seed.py --env dev              # creates folders, fills MISSING generated keys
+    uv run python -I scripts/infisical/seed.py --env dev --references --broker-host <host:port>   # Phase 9b
+    uv run python -I scripts/infisical/seed.py --env dev --rotate postgres/PG_SVC_PASSWORD_FILES   # key-rotation.md D
 
 Guarantees:
 - Idempotent: existing keys are never overwritten (rotation is a separate, explicit operation).
 - No secret value is printed, logged, or passed on a command line: values reach the CLI through a 0600 file in a
   private temp directory that is deleted immediately.
-- `reference` keys (connection URLs composed from data-store folders) are deferred to Phase 9, when the in-cluster
-  hostnames exist; `external` keys are listed for their owners to enter in the UI.
+- `reference` keys are written only with --references (Phase 9b): the catalog's `references` templates, i.e. Infisical
+  secret references (${env.folder.KEY}) inside connection strings with in-cluster hosts. They carry no secret material,
+  so --references rewrites them every run (idempotent). `external` keys are listed for their owners to enter in the UI.
 - --env prod requires typing the environment name to confirm.
 """
 
@@ -18,6 +21,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -53,7 +57,10 @@ GENERATORS: Mapping[str, Callable[[], str]] = {
     "mongo-keyfile": lambda: base64.b64encode(secrets.token_bytes(756)).decode("ascii"),
     "rsa2048-pem": _rsa_pem,
 }
-DEFERRED = {"reference": "Phase 9 (needs in-cluster hostnames)", "external": "owner enters in the UI"}
+DEFERRED = {"reference": "written with --references (Phase 9b)", "external": "owner enters in the UI"}
+ENVS = {"dev": {"sfx": "-dev", "vhost": "aegispulse-dev"}, "prod": {"sfx": "", "vhost": "aegispulse-prod"}}
+REF = re.compile(r"\$\{<env>\.([a-z0-9-]+)\.([A-Z0-9_]+)\}")
+BROKER_HOST = re.compile(r"^[a-z0-9.-]+:[0-9]{2,5}$")
 
 
 @dataclass(frozen=True)
@@ -72,6 +79,62 @@ def load_catalog(path: Path = CATALOG) -> dict[str, dict[str, str]]:
             if generator not in GENERATORS and generator not in DEFERRED:
                 raise ValueError(f"unknown generator {generator!r} for {folder}/{key}")
     return folders
+
+
+def load_references(path: Path = CATALOG) -> dict[str, dict[str, str]]:
+    refs: dict[str, dict[str, str]] = yaml.safe_load(path.read_text()).get("references") or {}
+    return refs
+
+
+def reference_errors(folders: Mapping[str, Mapping[str, str]], refs: Mapping[str, Mapping[str, str]]) -> list[str]:
+    """Every `reference` key has a template, and every ${<env>.folder.KEY} target is real secret material."""
+    errors: list[str] = []
+    for folder, keys in folders.items():
+        for key, generator in keys.items():
+            if generator == "reference" and key not in refs.get(folder, {}):
+                errors.append(f"{folder}/{key}: reference key without a template")
+    for folder, templates in refs.items():
+        for key, template in templates.items():
+            if folders.get(folder, {}).get(key) != "reference":
+                errors.append(f"{folder}/{key}: template for a key that is not a reference")
+            targets = REF.findall(template)
+            if not targets:
+                errors.append(f"{folder}/{key}: template references no secret")
+            for tf, tk in targets:
+                gen = folders.get(tf, {}).get(tk)
+                if gen is None:
+                    errors.append(f"{folder}/{key}: target {tf}/{tk} not in the catalog")
+                elif gen == "reference":
+                    errors.append(f"{folder}/{key}: target {tf}/{tk} is itself a reference")
+    return errors
+
+
+def compose_references(env: str, broker: str, templates: Mapping[str, str]) -> dict[str, str]:
+    if not BROKER_HOST.match(broker):
+        raise ValueError("--broker-host must be host:port (e.g. rabbitmq.rabbitmq.svc.cluster.local:5672)")
+    out: dict[str, str] = {}
+    for key, template in templates.items():
+        value = (
+            template.replace("<env>", env)
+            .replace("<sfx>", ENVS[env]["sfx"])
+            .replace("<vhost>", ENVS[env]["vhost"])
+            .replace("<broker>", broker)
+        )
+        if "<" in value:
+            raise ValueError(f"unfilled placeholder in {key}")
+        out[key] = value
+    return out
+
+
+def rotation_target(folders: Mapping[str, Mapping[str, str]], spec: str) -> tuple[str, str, str]:
+    """`folder/KEY` of a generated key -> (folder, key, generator). Reference/external keys are never rotated here."""
+    folder, _, key = spec.partition("/")
+    generator = folders.get(folder, {}).get(key)
+    if generator is None:
+        raise ValueError(f"{spec}: not in the catalog")
+    if generator not in GENERATORS:
+        raise ValueError(f"{spec}: a {generator} key; only generated keys rotate here (see key-rotation.md)")
+    return folder, key, generator
 
 
 def plan_folder(folder: str, keys: Mapping[str, str], existing: set[str]) -> FolderPlan:
@@ -124,7 +187,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--env", required=True, choices=["dev", "prod"])
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--only", nargs="*", default=None, help="limit to these folders")
+    parser.add_argument("--references", action="store_true", help="also write the reference keys (Phase 9b)")
+    parser.add_argument("--broker-host", default="", help="shared RabbitMQ host:port, confirmed at MB-09")
+    parser.add_argument("--rotate", default=None, metavar="FOLDER/KEY", help="regenerate one generated key, then stop")
     args = parser.parse_args(argv)
+    if args.references and not BROKER_HOST.match(args.broker_host):
+        print("seed: --references needs --broker-host host:port (confirmed at MB-09)", file=sys.stderr)
+        return 2
 
     if not os.environ.get("INFISICAL_TOKEN"):
         print(
@@ -134,6 +203,26 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     catalog = yaml.safe_load(CATALOG.read_text())
     folders = load_catalog()
+    refs = load_references()
+    problems = reference_errors(folders, refs)
+    if problems:
+        print("seed: catalog references are inconsistent:\n  " + "\n  ".join(problems), file=sys.stderr)
+        return 1
+    if args.rotate:
+        try:
+            folder, key, generator = rotation_target(folders, args.rotate)
+        except ValueError as error:
+            print(f"seed: {error}", file=sys.stderr)
+            return 2
+        if args.env == "prod" and not args.dry_run and input("Rotating in PRODUCTION. Type 'prod': ").strip() != "prod":
+            print("seed: not confirmed; nothing changed")
+            return 1
+        if not args.dry_run:
+            cli = InfisicalCli(args.env, catalog["project"], os.environ.get("INFISICAL_DOMAIN", DEFAULT_DOMAIN))
+            cli.set_from_file(folder, {key: GENERATORS[generator]()})
+        done = "would be rotated" if args.dry_run else "rotated"
+        print(f"seed[{args.env}]: {folder}/{key} {done} (value never printed)")
+        return 0
     if args.only:
         folders = {f: k for f, k in folders.items() if f in set(args.only)}
     if args.env == "prod" and not args.dry_run:
@@ -158,6 +247,12 @@ def main(argv: list[str] | None = None) -> int:
         if not args.dry_run and plan.to_generate:
             cli.ensure_folder(folder)
             cli.set_from_file(folder, {k: GENERATORS[g]() for k, g in plan.to_generate.items()})
+        if args.references and refs.get(folder):
+            composed = compose_references(args.env, args.broker_host, refs[folder])
+            print(f"    = {len(composed)} reference keys {'would be written' if args.dry_run else 'written'}")
+            if not args.dry_run:
+                cli.ensure_folder(folder)
+                cli.set_from_file(folder, composed)
         totals["present"] += len(plan.present)
         totals["generated"] += len(plan.to_generate)
         totals["deferred"] += len(plan.deferred)

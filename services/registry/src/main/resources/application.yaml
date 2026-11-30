@@ -53,3 +53,8 @@ management:
       group:
         readiness:
           include: readinessState,db,rabbit,flywaySchema,redisAcl
+
+# Startup fail-fast (§6.9, NFR-11; Phase 9b): a blank or missing value aborts startup naming the variable (java-platform
+# RequiredEnvironmentCheck). Only values every mode of this image needs (the registry bootstrap command included).
+aegis-startup:
+  required: PG_PASSWORD=spring.datasource.password, AMQP_URL=spring.rabbitmq.addresses, REDIS_URL=spring.data.redis.url

@@ -1,4 +1,4 @@
-# Runbook — JWT signing key and SERVICE secret rotation (FR-AUTH-05, ADR-0010, ADR-0017)
+# Runbook — key and credential rotation (FR-AUTH-05, ADR-0010, ADR-0012, ADR-0017, ADR-0019)
 
 Values are never pasted into tickets, chat or AI prompts. Every step changes Infisical (or the local `.env`) and restarts pods.
 
@@ -36,3 +36,41 @@ These are tenant-owned. A TENANT_ADMIN uses `POST /v1/service-accounts/{id}/rota
 
 ## Drill (Phase 2 exit evidence)
 `JwksIT.FR_AUTH_05_rotationDrill` and `ClientCredentialsIT.FR_TEN_07_secretReconciliationRotatesInWithA24hGrace` cover the mechanics with a controlled clock. The environment drill is run on dev and recorded in `docs/evidence/phase-02.md`: A.1–A.3 plus a token from the previous key accepted.
+
+## D. Generated data-store and broker passwords (Phase 9b)
+These cover Postgres `svc_*`/`mig_*`/`backup_reader`, Mongo users, Redis ACL users, object-store keys and RabbitMQ users. The **store** holds the truth, and Infisical must match it.
+1. **New value:** in the MB-03 shell, run `uv run python -I scripts/infisical/seed.py --env E --rotate <folder>/<KEY>`. For example, `postgres/PG_SVC_PASSWORD_FILES` gives Infisical a new random value; nothing is printed.
+2. **Apply it in the store,** as its admin, reading the value from Infisical in the same shell, never typed or echoed:
+   - Postgres: `ALTER ROLE svc_files PASSWORD …`.
+   - Mongo: `db.changeUserPassword('svc_events', …)`.
+   - RabbitMQ: `rabbitmqctl change_password svc_files-dev …` (MB-09 tooling).
+   - Redis and the object store: their configs are rendered from the Secret at pod start, so restart that StatefulSet after the operator resyncs.
+3. **Restart the consumers** (`kubectl rollout restart`): every runtime whose folder references the key. The catalog's `references` section shows which, e.g. `files/PG_PASSWORD` → `${E.postgres.PG_SVC_PASSWORD_FILES}`.
+   - Between steps 2 and 3, new connections from old pods fail and pods restart. Existing pooled connections keep working.
+   - Do it in a quiet window, dev first.
+4. **Verify:** every `/readyz` returns 200 and the CronJobs succeed.
+
+Init scripts never re-run on an existing volume, so they never apply a rotation. That is why step 2 exists.
+
+## E. Webhook KEK (`INGESTION_KEK_BASE64`, `INGESTION_KEK_VERSION`)
+**Current limitation (tracked in PROJECT.md Phase 9 "Review follow-ups"):** ingestion holds exactly one KEK, and `open()` refuses a secret sealed under another version. There is no re-wrap job yet. Changing the KEK therefore makes every existing webhook signing secret unreadable, so those deliveries fail verification.
+
+Until the re-wrap job exists, the only safe procedure is the **compromise path**:
+1. Rotate the KEK (new value, `INGESTION_KEK_VERSION` + 1), then restart ingestion.
+2. Have every tenant rotate each source's signing secret (`POST …/rotate-secret`). The new secret is sealed under the new KEK; the previous slot cannot be opened, so there is no 24 h overlap.
+3. Tenants are told in advance. This is a planned outage of webhook verification per source until it is rotated.
+
+## F. Audit HMAC keys (ADR-0019, MB-16)
+Keys are **only ever added**:
+1. Append `E-N:<32 random bytes, base64>` to `AUDIT_HMAC_KEYS`.
+2. Set `AUDIT_HMAC_KEY_ID` to the new id.
+3. Restart cases.
+
+Old entries keep verifying with their key. Removing a key breaks verification of every entry it signed; never do it.
+
+## G. Other secrets
+- **LibreDB Studio viewer** (`PG_STUDIO_PASSWORD`, `MONGO_STUDIO_PASSWORD`): follow MB-17 "Rotate" in `manual-bootstrap.md`.
+- **OpenObserve ingestion token** (`observability/OTEL_EXPORTER_OTLP_HEADERS`): the owner replaces it in the UI. Every runtime references it, so restart them all.
+- **ntfy token, Anthropic key:** the owner replaces them; restart orchestrator or the scanner.
+
+After any Infisical change, the operator resyncs the Secret within `resyncInterval` (60 s). Pods read env only at start, hence the restarts.

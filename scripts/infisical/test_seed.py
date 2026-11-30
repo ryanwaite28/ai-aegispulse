@@ -63,3 +63,61 @@ def test_prod_requires_typed_confirmation(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("INFISICAL_TOKEN", "test-only-not-a-token")
     monkeypatch.setattr("builtins.input", lambda _prompt: "yes")
     assert seed.main(["--env", "prod"]) == 1  # refused before any CLI call
+
+
+def test_every_reference_key_has_a_template_with_real_targets() -> None:
+    assert seed.reference_errors(seed.load_catalog(), seed.load_references()) == []
+
+
+def test_reference_errors_catch_missing_and_dangling_templates() -> None:
+    folders = {"a": {"URL": "reference", "PW": "hex24"}, "b": {"X": "reference"}}
+    refs = {"a": {"URL": "${<env>.a.NOPE}"}, "b": {"X": "${<env>.a.URL}"}, "c": {"Y": "${<env>.a.PW}"}}
+    errors = seed.reference_errors(folders, refs)
+    assert any("a/URL: target a/NOPE" in e for e in errors)
+    assert any("b/X: target a/URL is itself a reference" in e for e in errors)
+    assert any("c/Y: template for a key that is not a reference" in e for e in errors)
+
+
+def test_compose_references_per_environment() -> None:
+    refs = seed.load_references()
+    broker = "rabbitmq.rabbitmq.svc.cluster.local:5672"
+    dev = seed.compose_references("dev", broker, refs["ingestion"])
+    prod = seed.compose_references("prod", broker, refs["ingestion"])
+    assert dev["AMQP_URL"] == (
+        "amqp://svc_ingestion-dev:${dev.rabbitmq.RABBITMQ_PASSWORD_INGESTION}@" + broker + "/aegispulse-dev"
+    )
+    assert prod["AMQP_URL"] == (
+        "amqp://svc_ingestion:${prod.rabbitmq.RABBITMQ_PASSWORD_INGESTION}@" + broker + "/aegispulse-prod"
+    )
+    assert dev["PG_PASSWORD"] == "${dev.postgres.PG_SVC_PASSWORD_INGESTION}"
+    for env, values in (("dev", dev), ("prod", prod)):
+        other = "prod" if env == "dev" else "dev"
+        assert all(f"${{{other}." not in v and f"aegispulse-{other}" not in v for v in values.values())
+    registry = seed.compose_references("prod", broker, refs["registry"])
+    assert registry["SERVICE_CLIENT_SECRET_DOC_EXTRACTION"] == "${prod.doc-extraction.SERVICE_CLIENT_SECRET}"
+
+
+def test_references_need_a_valid_broker_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INFISICAL_TOKEN", "x")
+    assert seed.main(["--env", "dev", "--dry-run", "--references"]) == 2
+    with pytest.raises(ValueError, match="host:port"):
+        seed.compose_references("dev", "not a host", {"K": "${<env>.a.B}"})
+
+
+def test_rotation_targets_only_generated_keys() -> None:
+    folders = seed.load_catalog()
+    assert seed.rotation_target(folders, "postgres/PG_SVC_PASSWORD_FILES") == (
+        "postgres",
+        "PG_SVC_PASSWORD_FILES",
+        "hex24",
+    )
+    with pytest.raises(ValueError, match="only generated keys"):
+        seed.rotation_target(folders, "ingestion/AMQP_URL")
+    with pytest.raises(ValueError, match="not in the catalog"):
+        seed.rotation_target(folders, "postgres/NOPE")
+
+
+def test_rotate_dry_run_writes_nothing(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("INFISICAL_TOKEN", "x")
+    assert seed.main(["--env", "dev", "--dry-run", "--rotate", "redis/REDIS_PASSWORD_FILES"]) == 0
+    assert "would be rotated" in capsys.readouterr().out

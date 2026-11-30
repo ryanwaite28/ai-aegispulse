@@ -54,6 +54,7 @@ known-first-party = ["aegis_platform", "aegis_contracts", "aegis_risk", "aegis_s
 ".claude/hooks/*.py" = ["S603", "S607", "BLE001"]
 "scripts/dev/*.py" = ["S113"]
 "scripts/infisical/*.py" = ["S603", "S607"]  # fixed `infisical` CLI calls; arguments come from the repo catalog
+"scripts/infisical/test_*.py" = ["S603", "S607", "S105"]  # asserts on reference strings (${env.folder.KEY}), never secret values
 "scripts/dev/dev_service.py" = ["S603", "S607"]  # fixed docker/compose/pnpm/gradle/uv commands; names come from the compose file
 "scripts/dev/dlq_alert_check.py" = ["S603", "S607"]  # fixed docker compose / rabbitmqctl commands
 "scripts/dev/k3d_secrets.py" = ["S603", "S607"]  # one fixed `docker compose config` call, no external input

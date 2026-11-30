@@ -5,6 +5,7 @@
 #                             stores, the pre-rollout Jobs in order, then every runtime, and wait for them to be Ready
 #   scripts/dev/k3d.sh smoke  port-forward the gateway and console and check /readyz, JWKS and the console page
 #   scripts/dev/k3d.sh down   delete the cluster
+# After `k3d cluster stop/start`, run `up` again: the k3d-only broker keeps no state, so its users and grants are re-created.
 # Never touches ~/.kube/config: the kubeconfig lives in ~/.cache/aegispulse/k3d-kubeconfig.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"

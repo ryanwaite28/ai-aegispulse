@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: aegispulse-dev
 resources:
   - ../../base
+  - ../../secrets # InfisicalSecret CRs (Phase 9b)
 components:
   - ../../components/dev-sizing
 configMapGenerator:
@@ -86,3 +87,16 @@ patches:
       - op: replace
         path: /spec/rules/0/host
         value: aegispulse-objects.rmwhs-dev.space
+  # Phase 9b: every InfisicalSecret reads environment `dev` into this namespace. identityId is the
+  # aegispulse-operator-dev identity reported at MB-08 (an id, not a secret); PENDING-MB-08 until then.
+  - target: { kind: InfisicalSecret }
+    patch: |-
+      - op: replace
+        path: /spec/authentication/kubernetesAuth/secretsScope/envSlug
+        value: dev
+      - op: replace
+        path: /spec/authentication/kubernetesAuth/serviceAccountRef/namespace
+        value: aegispulse-dev
+      - op: replace
+        path: /spec/managedKubeSecretReferences/0/secretNamespace
+        value: aegispulse-dev

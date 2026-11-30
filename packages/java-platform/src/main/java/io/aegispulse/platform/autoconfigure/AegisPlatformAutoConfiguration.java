@@ -5,6 +5,7 @@ import io.aegispulse.platform.amqp.EnvelopeCodec;
 import io.aegispulse.platform.amqp.EnvelopeListeners;
 import io.aegispulse.platform.amqp.ProducerPolicy;
 import io.aegispulse.platform.config.AegisPlatformProperties;
+import io.aegispulse.platform.config.RequiredEnvironmentCheck;
 import io.aegispulse.platform.db.TenantScope;
 import io.aegispulse.platform.health.FlywaySchemaVersionHealthIndicator;
 import io.aegispulse.platform.outbox.OutboxRelay;
@@ -29,6 +30,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -53,6 +55,12 @@ import tools.jackson.databind.json.JsonMapper;
 public class AegisPlatformAutoConfiguration {
 
   static final List<String> PROBE_PATHS = List.of("/livez", "/readyz", "/healthz");
+
+  /** Fail-fast on blank required variables before any bean exists (§6.9, NFR-11; Phase 9b). */
+  @Bean
+  static RequiredEnvironmentCheck aegisRequiredEnvironmentCheck(Environment environment) {
+    return new RequiredEnvironmentCheck(environment);
+  }
 
   @Bean
   @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)

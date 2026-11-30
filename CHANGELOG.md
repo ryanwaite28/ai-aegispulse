@@ -13,6 +13,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- Phase 9b ([spec](docs/specs/phase-09b-infisical-secrets.md), [evidence](docs/evidence/phase-09b.md)):
+  - **InfisicalSecrets:** 17 of them in `deploy/k8s/secrets` (dev/prod overlays), using Kubernetes Auth via the `aegispulse-infisical-auth` SA. Its auth-delegator binding is in the cluster-admin bootstrap.
+  - **Schema:** a strict kubeconform schema converted from the installed CRD (`ci/schemas`, `ci/lib/crd_to_schema.py`).
+  - **Lint:** a sync-coverage check (`ci/lib/secret_sync_check.py`).
+  - **References:** 49 reference templates in the secrets catalog; `seed.py --references --broker-host` and `seed.py --rotate <folder>/<KEY>`.
+  - **Runbook:** `key-rotation.md` D–G (store and broker passwords, KEK, audit keys, other secrets).
 - Phase 9a3 ([evidence](docs/evidence/phase-09a3.md)): `make k3d-up` runs the complete k3d-local overlay on a clean cluster.
   - **What runs:** every runtime, ClamAV, the CronJobs, the stores and all pre-rollout Jobs, with a k3d-only RabbitMQ configured from the generated grants.
   - **Secrets:** `k3d_secrets.py render` builds exactly the referenced keys.
@@ -75,6 +81,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Java services did not fail fast on a blank required value:** an empty `PG_PASSWORD` let cases start and fail per request.
+  - `java-platform` `RequiredEnvironmentCheck` now aborts startup before any bean exists (`aegis-startup.required` in cases and registry), naming keys only.
+  - Verified on k3d, with unit tests.
 - **Namespace quotas could reject planned pods:**
   - Dev limits exceeded the 10Gi quota; prod had no room for a rollout surge.
   - Quotas are now sized for the worst case (all pods + Jobs + CronJobs + one surge pod), checked by `ci/lib/quota_check.py` in `make lint-k8s`.

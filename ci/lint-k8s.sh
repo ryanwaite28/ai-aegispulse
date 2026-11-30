@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Phase 9 manifest gate (spec docs/specs/phase-09a-k8s-manifests.md; PROJECT.md §5, NFR-03/05/06/15):
-#   1. kustomize build every overlay and bootstrap render → kubeconform -strict (InfisicalSecret CRDs skipped: no schema)
+#   1. kustomize build every overlay and bootstrap render → kubeconform -strict (InfisicalSecret: ci/schemas, from the operator CRD)
 #   2. cross-environment isolation: no prod host/namespace/vhost/bucket in dev renders and the reverse; no ':latest'
 #   3. trivy config (HIGH, CRITICAL) on the overlay renders
 #   4. ci/check-resource-budget.sh (NFR-03 per node tier) + ci/lib/quota_check.py (worst case within the bootstrap quota)
@@ -18,7 +18,8 @@ echo "== 1. build + kubeconform"
 for r in "${renders[@]}"; do
   f="$out/$(echo "$r" | tr / -).yaml"
   kustomize build "$root/deploy/k8s/$r" > "$f"
-  kubeconform -strict -summary -skip InfisicalSecret "$f"
+  kubeconform -strict -summary -schema-location default \
+    -schema-location "$root/ci/schemas/{{ .ResourceKind }}_{{ .ResourceAPIVersion }}.json" "$f"
 done
 
 echo "== 2. cross-environment isolation"
@@ -122,6 +123,11 @@ for b in bad:
     print("FAIL", b)
 sys.exit(1 if bad else 0)
 PY
+# 5b (Phase 9b): every Secret a dev/prod workload reads is synced by an InfisicalSecret in that render, except the
+# operator-applied store init scripts (bootstrap/store-init, MB-07)
+for env in dev prod; do
+  uv run -q --no-project --with pyyaml==6.0.4 python "$root/ci/lib/secret_sync_check.py" "$out/overlays-$env.yaml" "$env"
+done
 echo "ok"
 
 echo "== 6. k8s init copies = compose originals"

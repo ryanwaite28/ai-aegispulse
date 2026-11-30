@@ -3320,9 +3320,9 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 
 #### Workstream: Secrets (Infisical)
 - [ ] 🛑 MANUAL (MB-03…MB-06) Infisical project structure: folders per component; secrets per §10.4 `[secret]` markers — catalog `deploy/infisical/secrets-catalog.yaml` (done), seeder `scripts/infisical/seed.py` (after MB-03/MB-04), operator install (MB-05)
-- [ ] 🛑 MANUAL (MB-08) `InfisicalSecret` CR per component → `aegispulse-{component}-secrets`; Deployments use `secretKeyRef` only (operator identities with Kubernetes Auth)
-- [ ] Startup fail-fast verified by deleting a secret key in a test namespace (pod CrashLoop with clear message)
-- [ ] Runbook `docs/runbooks/key-rotation.md`: JWT keys, webhook KEK version bump, DB passwords, RabbitMQ users, object-store keys
+- [ ] 🛑 MANUAL (MB-08) `InfisicalSecret` CR per component → `aegispulse-{component}-secrets`; Deployments use `secretKeyRef` only (operator identities with Kubernetes Auth) — 9b: 17 CRs (`deploy/k8s/secrets`, dev/prod overlays), schema-validated (`ci/schemas`, from the installed CRD), sync coverage lint; `aegispulse-infisical-auth` SA + auth-delegator in the bootstrap; 49 reference templates + `seed.py --references` ([spec](docs/specs/phase-09b-infisical-secrets.md)); identity ids `PENDING-MB-08`
+- [x] Startup fail-fast verified by deleting a secret key in a test namespace (pod CrashLoop with clear message) — k3d: missing key → `CreateContainerConfigError … couldn't find key AMQP_URL`; blank values → Node `{"key":"AMQP_URL","problem":"required"}`, Python `ConfigError … PG_PASSWORD (required)`, Java (gap fixed: `java-platform` `RequiredEnvironmentCheck`) ([phase-09b](docs/evidence/phase-09b.md))
+- [x] Runbook `docs/runbooks/key-rotation.md`: JWT keys, webhook KEK version bump, DB passwords, RabbitMQ users, object-store keys — sections A–G, `seed.py --rotate`; the KEK section documents the missing re-wrap job (follow-up below)
 
 #### Workstream: Bootstrap & edge
 - [ ] `deploy/bootstrap/*.sh` (§9.3) idempotent scripts; executed and logged
@@ -3343,6 +3343,8 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] 9b: each Infisical operator identity can read only its own environment (a dev CI token must not be able to sync prod secrets into `aegispulse-dev` via an `InfisicalSecret` CR)
 - [ ] Phase 10: third-party images (postgres, mongo, redis, alpine, seaweedfs, clamav, node base) are mirrored to `registry.rmwhs.com` and pinned by digest in the overlays; the prod digest-only lint covers every image
 - [ ] Minor hardening: the Mongo keyfile goes in a `medium: Memory` emptyDir; strip npm/corepack from the Node final stages (or correct the Dockerfile comments)
+- [ ] Webhook KEK re-wrap (found writing the 9b rotation runbook): ingestion holds one KEK and cannot open secrets sealed under a previous version, so a KEK rotation today forces every source secret to rotate. A one-shot re-wrap job that holds the old and new KEK, re-seals every `ingestion.webhook_secrets` row and bumps `kek_version` (FR-WHK-01). Until then the runbook's compromise path applies
+- [ ] Phase 10: CI tools image (pipeline 62's `lint:manifests` failed on a transient GitHub download, curl 618)
 
 #### Workstream: Backup & restore
 - [ ] Restore drill (from prod backups) into `aegispulse-restore-test`; audit chain verify after restore (NFR-12)

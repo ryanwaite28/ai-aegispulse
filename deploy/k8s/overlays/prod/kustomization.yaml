@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: aegispulse
 resources:
   - ../../base
+  - ../../secrets # InfisicalSecret CRs (Phase 9b)
   - pdb.yaml
 configMapGenerator:
   - name: aegispulse-env-config
@@ -85,3 +86,16 @@ patches:
       - op: replace
         path: /spec/rules/0/host
         value: aegispulse-objects.rmwhs.com
+  # Phase 9b: every InfisicalSecret reads environment `prod` into this namespace. identityId is the
+  # aegispulse-operator-prod identity reported at MB-08 (an id, not a secret); PENDING-MB-08 until then.
+  - target: { kind: InfisicalSecret }
+    patch: |-
+      - op: replace
+        path: /spec/authentication/kubernetesAuth/secretsScope/envSlug
+        value: prod
+      - op: replace
+        path: /spec/authentication/kubernetesAuth/serviceAccountRef/namespace
+        value: aegispulse
+      - op: replace
+        path: /spec/managedKubeSecretReferences/0/secretNamespace
+        value: aegispulse
