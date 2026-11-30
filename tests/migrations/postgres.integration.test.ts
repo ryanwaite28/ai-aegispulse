@@ -227,7 +227,9 @@ describe("PostgreSQL migrations + role model (ADR-0005, NFR-06)", () => {
     await expect(c.query("select id, email from registry.users")).resolves.toBeDefined();
     await expect(c.query("select count(*) from cases.audit_log")).resolves.toBeDefined();
     await expect(c.query("select password_hash from registry.users")).rejects.toThrow(/permission denied/);
-    await expect(c.query("select secret_hash from registry.service_account_secrets")).rejects.toThrow(/permission denied/);
+    await expect(c.query("select secret_hash from registry.service_account_secrets")).rejects.toThrow(
+      /permission denied/,
+    );
     await expect(c.query("select ciphertext from ingestion.webhook_secrets")).rejects.toThrow(/permission denied/);
     await expect(c.query("select registry.purge_expired_idempotency_records()")).rejects.toThrow(/permission denied/);
     await c.query("set default_transaction_read_only = off");
