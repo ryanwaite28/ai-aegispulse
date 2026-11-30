@@ -13,6 +13,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **MB-09 script `deploy/bootstrap/30-rabbitmq-grants.sh`:** vhost, users and grants from the generated tables, with cluster naming (`-dev` suffix, no tags).
+  - Passwords come only through `infisical run` and are refused when empty.
+  - Two passes: `users` before the first deploy, `topic` after the topology Job.
+  - Tested against the k3d broker.
 - Phase 9b ([spec](docs/specs/phase-09b-infisical-secrets.md), [evidence](docs/evidence/phase-09b.md)):
   - **InfisicalSecrets:** 17 of them in `deploy/k8s/secrets` (dev/prod overlays), using Kubernetes Auth via the `aegispulse-infisical-auth` SA. Its auth-delegator binding is in the cluster-admin bootstrap.
   - **Schema:** a strict kubeconform schema converted from the installed CRD (`ci/schemas`, `ci/lib/crd_to_schema.py`).
@@ -81,6 +85,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **OTLP endpoint in the dev/prod overlays** pointed at a non-existent `openobserve` service. The in-cluster name `openobserve-openobserve-standalone` was verified read-only.
 - **Java services did not fail fast on a blank required value:** an empty `PG_PASSWORD` let cases start and fail per request.
   - `java-platform` `RequiredEnvironmentCheck` now aborts startup before any bean exists (`aegis-startup.required` in cases and registry), naming keys only.
   - Verified on k3d, with unit tests.

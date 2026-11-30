@@ -46,14 +46,22 @@ Scripted as idempotent `deploy/bootstrap/*.sh` in Phase 9 (§9.3 1–2). The ope
 - **Verify:** `kubectl get ns aegispulse aegispulse-dev`; `kubectl -n aegispulse-dev get sa aegispulse-ci-deployer`.
 
 ## MB-09 — RabbitMQ (Phase 9)
-On the shared cluster RabbitMQ, create:
-- vhosts `aegispulse-dev` and `aegispulse-prod`;
-- the `aegis_topology` user;
-- one user per runtime per vhost (dev users suffixed `-dev`), with the **vhost and topic** permissions listed in `packages/contracts/generated/broker/vhost-permissions.txt` and `topic-permissions.txt` (generated from the topology contract, ADR-0018; `deploy/compose/init/rabbitmq/init.sh` applies the same tables locally). Each line is `user configure write read` or `user exchange write read`;
-- no user gets the `impersonator` tag (only the local compose admin has it, for the replay demo).
+Script: `deploy/bootstrap/30-rabbitmq-grants.sh` (idempotent; tested against the k3d broker). It applies the generated tables `packages/contracts/generated/broker/{vhost,topic}-permissions.txt` (ADR-0018) with cluster naming:
+- vhost `aegispulse-dev` / `aegispulse-prod`;
+- users `svc_{runtime}` plus `aegis_topology`, **suffixed `-dev` in dev** (one RabbitMQ user cannot have two passwords);
+- no tags for anyone, so no `impersonator` and no management login.
 
-Passwords are generated in Infisical (MB-06) and read from there by the admin script, never typed into prompts.
-- **Verify:** `rabbitmqctl list_permissions -p aegispulse-dev` and `rabbitmqctl list_topic_permissions -p aegispulse-dev` (names and regexes only); they must equal the generated tables.
+Passwords come only from the environment, through `infisical run`, so they are never printed or typed. The script refuses to set an empty password.
+
+For each environment `E` (dev, then prod):
+1. **Open the management API:** `kubectl -n rabbitmq port-forward svc/rabbitmq 15672:15672` in a second terminal.
+2. **Users and vhost permissions** (before the first deploy):
+   `RABBITMQ_ADMIN_USER=<admin user> RABBITMQ_ADMIN_PASSWORD=<admin password, from the rabbitmq admin Secret into the variable> infisical run --env=E --path=/rabbitmq -- deploy/bootstrap/30-rabbitmq-grants.sh E users`
+3. **Topic permissions** (after the first deploy's topology Job has declared the exchanges):
+   the same command with `topic` instead of `users`. It stops with "run the topology Job first" if the exchanges don't exist yet.
+
+- **Report back:** "MB-09 users done for E", then "MB-09 topic done for E".
+- **Verify** (agent, read-only): `rabbitmqctl list_permissions -p aegispulse-dev` and `list_topic_permissions` (names and regexes only) equal the generated tables.
 
 ## MB-10, MB-11, MB-12, MB-13
 Follow PROJECT.md §9.3 steps 6–9. The agent prepares the scripts, manifests and variable lists, and the owner performs the action in the respective UI or CLI. Each step reports back only names and "done".

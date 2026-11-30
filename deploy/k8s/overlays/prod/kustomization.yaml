@@ -16,8 +16,8 @@ configMapGenerator:
       - JWT_ISSUER=aegispulse-registry
       - LOG_LEVEL=info
       - OTEL_SERVICE_NAMESPACE=aegispulse
-      # OpenObserve in-cluster OTLP (org aegispulse, MB-10); verified read-only at the first apply
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://openobserve.openobserve.svc.cluster.local:5080/api/aegispulse
+      # OpenObserve in-cluster OTLP (org aegispulse, MB-10); service name verified read-only 2026-11-30
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://openobserve-openobserve-standalone.openobserve.svc.cluster.local:5080/api/aegispulse
       - S3_ENDPOINT=http://aegispulse-objectstore:8333
       - S3_REGION=us-east-1
       - S3_FORCE_PATH_STYLE=true
