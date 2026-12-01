@@ -24,6 +24,21 @@ The source specifies Infisical, which is already self-hosted on the cluster. The
 - **Observed state (2026-11-23).** The Infisical server is running. The Kubernetes Operator is installed (chart `secrets-operator` 0.11.18, MB-05). The environment slugs are `dev`/`prod` (MB-04).
 - **Accepted homelab risk.** `svc_admin` keeps org-level Admin for simplicity. An enterprise setup would use a project-scoped admin identity, short-TTL, IP-restricted client secrets, SSO+MFA break-glass and audit export (details in `docs/runbooks/infisical.md`).
 
+## Addendum (2026-12-01): operator identities use Universal Auth
+- **Context.** The self-hosted Infisical (v0.167.0, free edition) has two constraints that only surfaced at MB-08.
+  - **Kubernetes Auth.** It validates the Kubernetes host against a private-address guard (`blockLocalAndPrivateIpAddresses`). Every in-cluster API address resolves to a private IP. Kubernetes Auth would therefore need `ALLOW_INTERNAL_IP_CONNECTIONS=true` server-wide, which turns that guard off for the whole instance.
+  - **Custom roles.** Custom project roles need the Enterprise plan ("plan RBAC restriction").
+- **Decision (owner, 2026-12-01).** Keep the server's guard on and use **Universal Auth** for `aegispulse-operator-dev`/`-prod`.
+  - Each identity has a project membership with the built-in `no-access` role, plus one permanent identity privilege. That privilege grants `describeSecret`/`readValue` on secrets and `read` on folders in its own environment only, so access stays least-privilege without Enterprise.
+  - `scripts/infisical/operator_identities.py` mints the client secret and writes it straight into Secret `aegispulse-infisical-universal-auth` in that namespace, via `kubectl` on stdin. The secret is never printed, never stored elsewhere, and never in git.
+  - The InfisicalSecrets reference that Secret through `credentialsRef`.
+- **Consequences.**
+  - A static, environment-scoped, read-only credential now lives in each namespace. Mitigations:
+    - lint check 5b fails if any workload reads that Secret;
+    - only the CI deployer and cluster-admin can read Secrets in the namespace;
+    - `--rotate` mints a new secret and revokes the old ones (`docs/runbooks/key-rotation.md`).
+  - The bootstrap no longer creates `aegispulse-infisical-auth` or its `system:auth-delegator` binding. This supersedes "authenticated with Kubernetes Auth … Universal Auth is the fallback" above.
+
 ## Consequences
 - The cluster must have the Infisical Operator installed and verified (Phase 9 bootstrap).
 - Secret rotation runbooks are required.

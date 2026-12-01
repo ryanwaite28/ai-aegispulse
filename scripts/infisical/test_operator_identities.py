@@ -1,4 +1,4 @@
-"""MB-08 automation: converge operator identities idempotently against a fake Infisical API (no network)."""
+"""MB-08 automation: converge operator identities idempotently against a fake Infisical API and cluster (no network)."""
 
 import importlib.util
 import sys
@@ -17,19 +17,31 @@ sys.modules["operator_identities"] = oi
 _spec.loader.exec_module(oi)
 ApiError = oi.ApiError
 Converger = oi.Converger
-kubernetes_auth_body = oi.kubernetes_auth_body
 main = oi.main
 role_permissions = oi.role_permissions
 
-CA = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
 PROJECT = "16d178ac-eebb-4295-9243-b52b04ff3286"
+FAKE_SECRET = "fake-client-secret-value"
+
+
+class FakeKube:
+    def __init__(self) -> None:
+        self.secrets: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def secret_exists(self, namespace: str, name: str) -> bool:
+        return (namespace, name) in self.secrets
+
+    def apply(self, manifest: dict[str, Any]) -> None:
+        meta = manifest["metadata"]
+        self.secrets[(meta["namespace"], meta["name"])] = manifest
 
 
 class FakeInfisical:
     def __init__(self) -> None:
         self.privileges: dict[str, dict[str, Any]] = {}
         self.identities: list[dict[str, Any]] = []
-        self.k8s_auth: dict[str, dict[str, Any]] = {}
+        self.ua: dict[str, dict[str, Any]] = {}
+        self.client_secrets: dict[str, list[dict[str, Any]]] = {}
         self.members: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, str]] = []
 
@@ -57,15 +69,26 @@ class FakeInfisical:
             record = {"id": f"id-{body['name']}", "name": body["name"]}
             self.identities.append({"identity": record, "role": body["role"]})
             return {"identity": record}
-        if path.startswith("/v1/auth/kubernetes-auth/identities/"):
-            ident = path.rsplit("/", 1)[1]
+        if path.startswith("/v1/auth/universal-auth/identities/"):
+            parts = path.split("/")
+            ident = parts[5]
+            if len(parts) == 6:
+                if method == "GET":
+                    if ident not in self.ua:
+                        raise ApiError(404, method, path, "not found")
+                    return {"identityUniversalAuth": self.ua[ident]}
+                assert body is not None
+                self.ua[ident] = {"clientId": f"cid-{ident}", **body}
+                return {"identityUniversalAuth": self.ua[ident]}
+            secrets = self.client_secrets.setdefault(ident, [])
+            if parts[-1] == "revoke":
+                next(s for s in secrets if s["id"] == parts[-2])["isClientSecretRevoked"] = True
+                return {}
             if method == "GET":
-                if ident not in self.k8s_auth:
-                    raise ApiError(404, method, path, "not found")
-                return {"identityKubernetesAuth": self.k8s_auth[ident]}
-            assert body is not None
-            self.k8s_auth[ident] = body
-            return {}
+                return {"clientSecretData": secrets}
+            data = {"id": f"cs-{len(secrets)}", "isClientSecretRevoked": False}
+            secrets.append(data)
+            return {"clientSecret": FAKE_SECRET, "clientSecretData": data}
         if path.startswith(f"/v1/projects/{PROJECT}/identity-memberships/"):
             ident = path.rsplit("/", 1)[1]
             if method == "GET":
@@ -78,54 +101,68 @@ class FakeInfisical:
         raise AssertionError(f"unexpected call {method} {path}")
 
 
-def converge(api: FakeInfisical, env: str, dry_run: bool = False) -> tuple[str | None, list[str]]:
-    conv = Converger(api, PROJECT, dry_run, log=lambda _m: None)
-    return conv.run(env, CA), conv.actions
+def converge(
+    api: FakeInfisical, kube: FakeKube, env: str, dry_run: bool = False, rotate: bool = False
+) -> tuple[str | None, list[str], list[str]]:
+    logs: list[str] = []
+    conv = Converger(api, PROJECT, dry_run, kube=kube, rotate=rotate, log=logs.append)
+    return conv.run(env), conv.actions, logs
 
 
-def test_mb08_first_run_creates_role_identity_auth_and_membership() -> None:
-    api = FakeInfisical()
-    ident, actions = converge(api, "dev")
+def test_mb08_first_run_sets_up_universal_auth_and_writes_credentials_into_the_namespace() -> None:
+    api, kube = FakeInfisical(), FakeKube()
+    ident, actions, logs = converge(api, kube, "dev")
     assert ident == "id-aegispulse-operator-dev"
     assert actions[0] == "create identity aegispulse-operator-dev (org role no-access)"
     assert api.identities[0]["role"] == "no-access"
-    auth = api.k8s_auth[ident]
-    assert auth["allowedNamespaces"] == "aegispulse-dev"
-    assert auth["allowedNames"] == "aegispulse-infisical-auth"
-    assert auth["tokenReviewerJwt"] == ""
+    assert api.ua[ident]["accessTokenTTL"] == oi.TOKEN_TTL_SECONDS
     assert api.members[ident] == {"roles": [{"role": "no-access", "isTemporary": False}]}
     (privilege,) = api.privileges.values()
     assert privilege["slug"] == "aegispulse-operator-read-dev"
-    assert privilege["type"] == {"isTemporary": False}
     assert privilege["permissions"] == role_permissions("dev")
+    secret = kube.secrets[("aegispulse-dev", "aegispulse-infisical-universal-auth")]
+    assert secret["stringData"] == {"clientId": f"cid-{ident}", "clientSecret": FAKE_SECRET}
+    assert not any(FAKE_SECRET in line for line in logs)
 
 
-def test_mb08_second_run_updates_in_place_without_duplicates() -> None:
-    api = FakeInfisical()
-    converge(api, "dev")
-    ident, actions = converge(api, "dev")
+def test_mb08_second_run_keeps_the_existing_client_secret() -> None:
+    api, kube = FakeInfisical(), FakeKube()
+    converge(api, kube, "dev")
+    ident, _, _ = converge(api, kube, "dev")
     assert len(api.identities) == 1
     assert len(api.privileges) == 1
-    assert actions[-1].startswith("update privilege aegispulse-operator-read-dev")
-    assert ("PATCH", f"/v1/auth/kubernetes-auth/identities/{ident}") in api.calls
-    assert ("PATCH", f"/v1/projects/{PROJECT}/identity-memberships/{ident}") in api.calls
+    assert ident is not None
+    assert len(api.client_secrets[ident]) == 1
+    assert ("PATCH", f"/v1/auth/universal-auth/identities/{ident}") in api.calls
+
+
+def test_mb08_rotate_writes_a_new_secret_then_revokes_the_old_one() -> None:
+    api, kube = FakeInfisical(), FakeKube()
+    ident, _, _ = converge(api, kube, "prod")
+    assert ident is not None
+    converge(api, kube, "prod", rotate=True)
+    first, second = api.client_secrets[ident]
+    assert first["isClientSecretRevoked"] is True
+    assert second["isClientSecretRevoked"] is False
+    assert ("aegispulse", "aegispulse-infisical-universal-auth") in kube.secrets
 
 
 def test_mb08_dry_run_writes_nothing() -> None:
-    api = FakeInfisical()
-    ident, actions = converge(api, "prod", dry_run=True)
+    api, kube = FakeInfisical(), FakeKube()
+    ident, actions, _ = converge(api, kube, "prod", dry_run=True)
     assert ident is None
-    assert len(actions) == 4
+    assert len(actions) == 5
     assert all(method == "GET" or path.endswith("/search") for method, path in api.calls)
+    assert kube.secrets == {}
 
 
 def test_mb08_refuses_identity_with_unexpected_extra_privileges() -> None:
-    api = FakeInfisical()
-    ident, _ = converge(api, "dev")
+    api, kube = FakeInfisical(), FakeKube()
+    ident, _, _ = converge(api, kube, "dev")
     assert ident is not None
     api.privileges["stray"] = {"id": "stray", "identityId": ident, "slug": "read-prod-too"}
     with pytest.raises(RuntimeError, match="other privileges"):
-        converge(api, "dev")
+        converge(api, kube, "dev")
 
 
 def test_mb08_environments_never_share_scope() -> None:
@@ -135,12 +172,11 @@ def test_mb08_environments_never_share_scope() -> None:
         assert all(p["conditions"] == {"environment": {"$eq": env}} for p in perms)
         assert other not in str(perms)
         assert not {"create", "edit", "delete"} & {a for p in perms for a in p["action"]}
-    assert kubernetes_auth_body("prod", CA)["allowedNamespaces"] == "aegispulse"
 
 
-def test_mb08_rejects_missing_ca_and_missing_token() -> None:
-    with pytest.raises(ValueError, match="CA"):
-        kubernetes_auth_body("dev", "")
+def test_mb08_refuses_empty_credentials_and_missing_token() -> None:
+    with pytest.raises(ValueError, match="empty"):
+        oi.credentials_manifest("aegispulse-dev", "cid", "")
     assert main(["--env", "dev", "--dry-run"], environ={}) == 2
 
 

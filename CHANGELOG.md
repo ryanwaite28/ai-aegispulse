@@ -12,6 +12,14 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Changed
+- **Infisical operator identities use Universal Auth (ADR-0012 addendum, owner decision 2026-12-01).**
+  - **Why:** Infisical v0.167.0 refuses Kubernetes Auth against the private in-cluster API address ("Local IPs not allowed as URL") unless its internal-IP guard is switched off server-wide.
+  - **Credential:** `scripts/infisical/operator_identities.py` writes the read-only client secret straight into `aegispulse-infisical-universal-auth` in each namespace. `--rotate` replaces it and revokes the old secrets.
+  - **Manifests:** the 17 InfisicalSecrets use `universalAuth.credentialsRef`. The overlays no longer carry an identity id.
+  - **Bootstrap:** `aegispulse-infisical-auth` and its `system:auth-delegator` binding are removed; the copies already in the cluster are obsolete.
+  - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
+
 ### Added
 - **Owner-step automation (MB-08, MB-10, MB-11).** The operator runs each script from their own shell; credentials come only from that environment.
   - **`scripts/infisical/operator_identities.py` (MB-08):** sets up the identity, Kubernetes Auth, a `no-access` membership and one privilege that can only read its own environment.

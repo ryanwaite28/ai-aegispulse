@@ -86,15 +86,15 @@ patches:
       - op: replace
         path: /spec/rules/0/host
         value: aegispulse-objects.rmwhs.com
-  # Phase 9b: every InfisicalSecret reads environment `prod` into this namespace. identityId is the
-  # aegispulse-operator-prod identity reported at MB-08 (an id, not a secret); PENDING-MB-08 until then.
+  # Phase 9b: every InfisicalSecret reads environment `prod` into this namespace, authenticating with the
+  # aegispulse-operator-prod Universal Auth credentials Secret that MB-08 writes into the namespace.
   - target: { kind: InfisicalSecret }
     patch: |-
       - op: replace
-        path: /spec/authentication/kubernetesAuth/secretsScope/envSlug
+        path: /spec/authentication/universalAuth/secretsScope/envSlug
         value: prod
       - op: replace
-        path: /spec/authentication/kubernetesAuth/serviceAccountRef/namespace
+        path: /spec/authentication/universalAuth/credentialsRef/secretNamespace
         value: aegispulse
       - op: replace
         path: /spec/managedKubeSecretReferences/0/secretNamespace

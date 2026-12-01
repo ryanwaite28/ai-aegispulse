@@ -1,8 +1,9 @@
 """Phase 9b: every Secret a dev/prod workload reads is synced by an InfisicalSecret in the same render (ADR-0012).
 
 Exceptions: the store init-script Secrets, which the operator applies with the cluster-admin bootstrap (MB-07). Also
-fails on an InfisicalSecret whose envSlug is not the render's environment, and on one that syncs a Secret nothing uses.
-Reports how many InfisicalSecrets still carry the PENDING-MB-08 identity placeholder. Usage: RENDER ENV
+fails on an InfisicalSecret whose envSlug is not the render's environment, on one that syncs a Secret nothing uses, on
+one that does not authenticate with Universal Auth through the namespace's own credentials Secret (ADR-0012 addendum),
+and on any workload that reads that credentials Secret (it is the operator's alone). Usage: RENDER ENV
 """
 
 import sys
@@ -12,6 +13,7 @@ from typing import Any
 import yaml
 
 BOOTSTRAP = {"aegispulse-postgres-initdb", "aegispulse-mongo-initdb"}
+CREDENTIALS = "aegispulse-infisical-universal-auth"  # written by scripts/infisical/operator_identities.py (MB-08)
 
 
 def pod_spec(doc: dict[str, Any]) -> dict[str, Any]:
@@ -25,15 +27,22 @@ def main(render: str, env: str) -> int:
     docs = [d for d in yaml.safe_load_all(Path(render).read_text()) if d]
     synced: set[str] = set()
     bad: list[str] = []
-    pending = 0
     for d in docs:
         if d["kind"] != "InfisicalSecret":
             continue
-        auth = d["spec"]["authentication"]["kubernetesAuth"]
+        name = d["metadata"]["name"]
+        methods = d["spec"]["authentication"]
+        if set(methods) != {"universalAuth"}:
+            bad.append(f"{name}: authentication must be universalAuth only, found {sorted(methods)}")
+            continue
+        auth = methods["universalAuth"]
         if auth["secretsScope"]["envSlug"] != env:
-            bad.append(f"{d['metadata']['name']}: envSlug {auth['secretsScope']['envSlug']} in the {env} render")
-        pending += auth["identityId"] == "PENDING-MB-08"
-        synced |= {r["secretName"] for r in d["spec"]["managedKubeSecretReferences"]}
+            bad.append(f"{name}: envSlug {auth['secretsScope']['envSlug']} in the {env} render")
+        refs = d["spec"]["managedKubeSecretReferences"]
+        cred = auth["credentialsRef"]
+        if cred["secretName"] != CREDENTIALS or {r["secretNamespace"] for r in refs} != {cred["secretNamespace"]}:
+            bad.append(f"{name}: credentials must be {CREDENTIALS} in the namespace it syncs into")
+        synced |= {r["secretName"] for r in refs}
     used: set[str] = set()
     for d in docs:
         pod = pod_spec(d)
@@ -46,9 +55,11 @@ def main(render: str, env: str) -> int:
         used |= {v["secret"]["secretName"] for v in pod.get("volumes", []) if v.get("secret")}
     bad += [f"Secret {n} is used but no InfisicalSecret syncs it" for n in sorted(used - synced - BOOTSTRAP)]
     bad += [f"InfisicalSecret syncs {n}, which nothing uses" for n in sorted(synced - used)]
+    if CREDENTIALS in used:
+        bad.append(f"a workload reads {CREDENTIALS}; only the Infisical operator may")
     for b in bad:
         print("FAIL", b)
-    print(f"[{env}] {len(synced)} synced Secrets; operator identity pending (MB-08) on {pending} InfisicalSecrets")
+    print(f"[{env}] {len(synced)} synced Secrets, all via Universal Auth credentials {CREDENTIALS}")
     return 1 if bad else 0
 
 

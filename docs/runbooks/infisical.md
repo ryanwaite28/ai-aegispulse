@@ -79,23 +79,23 @@ uv run python -I scripts/infisical/seed.py --env prod             # asks you to 
 - Run it from the MB-03 shell, where `INFISICAL_TOKEN` is set. `KUBECONFIG` must reach the cluster, because the script reads the public cluster CA from `kube-root-ca.crt`.
 - It converges everything below idempotently, using the Infisical v0.167.0 API:
   - the identity, with org role no-access and delete protection;
-  - Kubernetes Auth;
+  - Universal Auth (access-token TTL 1 day);
   - a project membership with the built-in role `no-access`;
   - a permanent identity privilege `aegispulse-operator-read-E`: `describeSecret` + `readValue` on secrets and `read` on folders, in environment E only.
 - **Why a privilege and not a custom role:** the self-hosted instance runs the free edition, and v0.167.0 refuses custom roles without the Enterprise plan ("plan RBAC restriction"). Identity privileges are not plan-gated, so `no-access` plus one privilege gives the same least privilege, and the dev identity cannot read prod.
 - The script stops if the identity carries any other privilege, so access can't silently widen.
 - Requests send an explicit User-Agent, because Cloudflare blocks Python's default one (error 1010).
+- Unless Secret `aegispulse-infisical-universal-auth` already exists in N, it mints one client secret and writes it straight into that Secret (keys `clientId`, `clientSecret`) via `kubectl` on stdin. The secret is never printed.
+- `--rotate` mints a new client secret, replaces the Secret, then revokes the identity's other client secrets.
+- **Why not Kubernetes Auth:** see the ADR-0012 addendum of 2026-12-01. Infisical refuses the private in-cluster API address ("Local IPs not allowed as URL") unless `ALLOW_INTERNAL_IP_CONNECTIONS` is enabled server-wide, and the owner chose to keep it off.
 - It prints the identity id. The manual steps below describe the same result.
 
 For each environment `E` in {dev, prod}, with namespace `N` = `aegispulse-dev` or `aegispulse`:
 1. Create the identity `aegispulse-operator-E` (Organization → Identities), org role **No Access**. Add it to project AegisPulse with the built-in project role **No Access**, then, under the identity's project access, add an **additional privilege** (permanent) `aegispulse-operator-read-E`: secrets *Describe* + *Read value* and folders *Read*, condition environment equals E. Don't use the Viewer role, which reads every environment.
-2. Auth method, **recommended: Kubernetes Auth.** There is no static credential to store: the operator presents its ServiceAccount token, and Infisical validates it through the cluster's TokenReview API. Settings:
-   - Kubernetes host `https://kubernetes.default.svc`;
-   - allowed service accounts `N:aegispulse-infisical-auth` (created with its `system:auth-delegator` binding by the MB-07 bootstrap, `deploy/k8s/bootstrap/E`);
-   - token reviewer JWT: **leave empty** (Infisical uses the client's own token, which the auth-delegator binding allows).
-
-   **Fallback: Universal Auth.** Its client secret is created by the admin straight into a Kubernetes Secret in `N`, never through the agent.
-- **Report back:** the identity names, the auth method chosen, and the identity IDs (IDs are not secrets). The agent puts each id into its overlay (replacing `PENDING-MB-08`).
+2. Auth method **Universal Auth**, access token TTL 86400. Create one client secret. As cluster admin, put it straight into the namespace, typing the values only into your own shell:
+   `kubectl -n N create secret generic aegispulse-infisical-universal-auth --from-literal=clientId=<client id> --from-literal=clientSecret=<client secret>`.
+   The script does the same without the values ever appearing in shell history.
+- **Report back:** the script output (identity ids are not secrets). The agent then checks read-only that `aegispulse-infisical-universal-auth` exists in N, without reading its data.
 - **Before MB-08 (MB-06 re-run, Phase 9b):** `seed.py --env E` (adds the ADR-0021 studio passwords), then `seed.py --env E --references --broker-host <shared RabbitMQ host:port>`. Confirm in the UI that `/ingestion/PG_PASSWORD` resolves (reference syntax check). Report the broker host used and "done".
 - **Verify** (agent, Phase 9): an `InfisicalSecret` in `aegispulse-dev` syncs `aegispulse-gateway-secrets` and reports `Ready`. A dev identity cannot read a prod secret (negative test, NFR-06).
 

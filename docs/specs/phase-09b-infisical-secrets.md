@@ -15,12 +15,17 @@
    - `seed.py` refuses an inconsistent catalog: a reference key without a template, a template whose target is missing, or a target that is itself a reference (unit-tested).
 2. **`InfisicalSecret` per folder that workloads read (17).** These live in `deploy/k8s/secrets/` and only `overlays/{dev,prod}` include them; k3d has no operator.
    - `hostAPI: https://infisical.rmwhs.com/api`, `resyncInterval: 60`.
-   - `kubernetesAuth` with `autoCreateServiceAccountToken` through ServiceAccount `aegispulse-infisical-auth`.
+   - `universalAuth` with `credentialsRef` Secret `aegispulse-infisical-universal-auth` in the namespace (ADR-0012 addendum 2026-12-01).
    - `secretsScope {projectId, envSlug, secretsPath: /{folder}}`, synced into `aegispulse-{folder}-secrets` (`creationPolicy: Owner`).
-   - Overlays set `envSlug` and the namespaces. `identityId` stays `PENDING-MB-08` until the owner reports the identity ids, which are not secrets.
-3. **Kubernetes Auth without static credentials.**
-   - The cluster-admin bootstrap (MB-07) creates ServiceAccount `aegispulse-infisical-auth` in each namespace and binds it to `system:auth-delegator`. Infisical then validates the operator-minted token through TokenReview, using the client token as the reviewer JWT.
-   - The CI deployer cannot create cluster-scoped bindings, which is why this lives in the bootstrap.
+   - Overlays set `envSlug` and the namespaces; credentials come from the namespace's own Secret, so no identity id is in git.
+3. **Universal Auth with a namespace-scoped credential** (ADR-0012 addendum 2026-12-01). Kubernetes Auth was the original plan, but Infisical v0.167.0 refuses the private in-cluster API address unless its internal-IP guard is switched off server-wide.
+   - `scripts/infisical/operator_identities.py` (MB-08) sets up each identity:
+     - org role no-access;
+     - a project membership with the built-in `no-access` role;
+     - one environment-scoped privilege (custom roles need Enterprise);
+     - Universal Auth;
+     - a client secret written straight into `aegispulse-infisical-universal-auth` via `kubectl` on stdin.
+   - `--rotate` replaces the client secret and revokes the old ones.
 4. **Startup fail-fast** (checklist item). A missing or blank required value must stop the pod with a message that names the key and never the value.
    - **Missing key:** the kubelet refuses the container: `CreateContainerConfigError: couldn't find key AMQP_URL in Secret …`.
    - **Blank value, Node / Python:** the existing kits crash with `{"key":"AMQP_URL","problem":"required"}` / `ConfigError: invalid configuration: PG_PASSWORD (required)`.
@@ -34,7 +39,7 @@
 
 ## Validation
 - `ci/lint-k8s.sh` check 1: kubeconform validates `InfisicalSecret` against `ci/schemas/infisicalsecret_v1alpha1.json`. That schema is converted from the installed chart's CRD (0.11.18) by `ci/lib/crd_to_schema.py` and is strict, so a typo'd field fails (verified).
-- Check 5b (`ci/lib/secret_sync_check.py`):
+- Check 5b (`ci/lib/secret_sync_check.py`), which also fails on any auth method other than `universalAuth` with the namespace's own credentials Secret, and on any workload that reads that Secret:
   - every Secret a dev/prod workload reads is synced by an InfisicalSecret of the same render, except the bootstrap init-script Secrets;
   - no InfisicalSecret syncs an unused Secret;
   - `envSlug` equals the render's environment;
@@ -47,12 +52,7 @@
    - `seed.py --env E`: generates the ADR-0021 studio passwords and anything else missing.
    - `seed.py --env E --references --broker-host <shared RabbitMQ host:port>`.
    - In the Infisical UI, open `/ingestion/PG_PASSWORD` and confirm it **resolves**. This checks the reference syntax against the running version.
-2. **MB-07:** `kustomize build deploy/k8s/bootstrap/E | kubectl apply -f -`. This applies the Namespace, quota, RBAC, `aegispulse-infisical-auth` and its auth-delegator binding, and the store-init Secrets.
-3. **MB-08:** create `aegispulse-operator-E` (read-only on environment E only) with Kubernetes Auth:
-   - host `https://kubernetes.default.svc`;
-   - allowed service account `N:aegispulse-infisical-auth`;
-   - reviewer JWT empty (client JWT).
-
-   Report the identity ids. The agent then replaces `PENDING-MB-08` in the overlays.
+2. **MB-07:** `kubectl kustomize deploy/k8s/bootstrap/E | kubectl apply -f -`. This applies the Namespace, quota, RBAC and the store-init Secrets.
+3. **MB-08:** `scripts/infisical/operator_identities.py --env E` (dry-run first). Report the printed identity id. The agent checks read-only that the credentials Secret exists, without reading its data.
 4. **Verification (agent, read-only):** `kubectl -n N get infisicalsecrets` all `Ready`, and the Secrets exist.
    - **Negative test:** an InfisicalSecret in `aegispulse-dev` with `envSlug: prod` fails to sync (NFR-06, security review i6).

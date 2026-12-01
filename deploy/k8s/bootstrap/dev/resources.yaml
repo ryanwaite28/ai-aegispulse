@@ -162,32 +162,3 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: aegispulse-ci-deployer
-
----
-# Phase 9b / MB-08: identity for Infisical Kubernetes Auth. The operator mints a short-lived token for this ServiceAccount
-# (autoCreateServiceAccountToken), and Infisical validates it via the TokenReview API, using the client's own token as
-# the reviewer JWT, which needs system:auth-delegator. No static credential exists anywhere.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: aegispulse-infisical-auth
-  namespace: aegispulse-dev
-  labels:
-    app.kubernetes.io/part-of: aegispulse
-automountServiceAccountToken: false
-
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: aegispulse-infisical-auth-dev
-  labels:
-    app.kubernetes.io/part-of: aegispulse
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: system:auth-delegator
-subjects:
-  - kind: ServiceAccount
-    name: aegispulse-infisical-auth
-    namespace: aegispulse-dev

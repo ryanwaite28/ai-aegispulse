@@ -72,5 +72,9 @@ Old entries keep verifying with their key. Removing a key breaks verification of
 - **LibreDB Studio viewer** (`PG_STUDIO_PASSWORD`, `MONGO_STUDIO_PASSWORD`): follow MB-17 "Rotate" in `manual-bootstrap.md`.
 - **OpenObserve ingestion token** (`observability/OTEL_EXPORTER_OTLP_HEADERS`): the owner replaces it in the UI. Every runtime references it, so restart them all.
 - **ntfy token, Anthropic key:** the owner replaces them; restart orchestrator or the scanner.
+- **Infisical operator credential** (`aegispulse-infisical-universal-auth` in each namespace, ADR-0012 addendum 2026-12-01). Rotate yearly or on exposure:
+  - run `uv run python -I scripts/infisical/operator_identities.py --env E --rotate` from the MB-03 shell;
+  - the script mints a new client secret, replaces the Secret, and revokes the old secrets;
+  - the operator uses the new credential at its next login, and workloads need no restart.
 
 After any Infisical change, the operator resyncs the Secret within `resyncInterval` (60 s). Pods read env only at start, hence the restarts.

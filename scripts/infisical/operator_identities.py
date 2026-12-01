@@ -5,20 +5,22 @@ Operator-run from the MB-03 shell (INFISICAL_TOKEN from the svc_admin login). Ne
     uv run python -I scripts/infisical/operator_identities.py --env dev --dry-run   # what would change; writes nothing
     uv run python -I scripts/infisical/operator_identities.py --env dev
     uv run python -I scripts/infisical/operator_identities.py --env prod             # asks to type "prod"
+    uv run python -I scripts/infisical/operator_identities.py --env dev --rotate     # new client secret, old revoked
 
 For environment E (namespace N = aegispulse-dev | aegispulse) it converges, idempotently:
 1. identity `aegispulse-operator-E`: org role no-access, delete protection on;
-2. Kubernetes Auth on it: host https://kubernetes.default.svc, the cluster CA (public, read from the
-   kube-root-ca.crt ConfigMap), allowed service account N/aegispulse-infisical-auth, NO token-reviewer JWT
-   (Infisical reviews the client's own token, which the MB-07 system:auth-delegator binding allows), so no
-   long-lived credential exists;
+2. Universal Auth on it (ADR-0012 addendum 2026-12-01: v0.167.0 refuses Kubernetes Auth against the private
+   in-cluster API address unless the whole server allows internal IPs, which stays off). When Secret
+   aegispulse-infisical-universal-auth is missing in N (or with --rotate), one client secret is minted and written
+   straight into that Secret through kubectl on stdin, never printed or stored elsewhere; --rotate then revokes the
+   identity's other client secrets. The InfisicalSecrets read it through credentialsRef;
 3. project membership with the built-in role `no-access`;
 4. a permanent identity privilege `aegispulse-operator-read-E`: describeSecret + readValue on secrets and read on
    folders, environment E only.
 Custom project roles need the Enterprise plan (v0.167.0 role-service: "plan RBAC restriction"); identity privileges
 are not plan-gated, so no-access + one privilege gives the same least privilege on the free self-hosted edition.
 It prints the identity ids (not secrets) for the overlays. API paths and bodies match Infisical v0.167.0 (its OpenAPI).
-Nothing secret is read or printed: INFISICAL_TOKEN is only sent as the bearer header.
+INFISICAL_TOKEN is only sent as the bearer header; the minted client secret goes only into the cluster Secret.
 """
 
 import argparse
@@ -39,8 +41,7 @@ REPO = Path(__file__).resolve().parents[2]
 CATALOG = REPO / "deploy" / "infisical" / "secrets-catalog.yaml"
 DEFAULT_DOMAIN = "https://infisical.rmwhs.com/api"
 NAMESPACES = {"dev": "aegispulse-dev", "prod": "aegispulse"}
-SERVICE_ACCOUNT = "aegispulse-infisical-auth"
-KUBERNETES_HOST = "https://kubernetes.default.svc"
+CREDENTIALS_SECRET = "aegispulse-infisical-universal-auth"  # noqa: S105 (a Secret name, not a value)
 TOKEN_TTL_SECONDS = 86400  # the operator logs in again when its access token expires
 
 Json = dict[str, Any]
@@ -94,21 +95,43 @@ def role_permissions(env: str) -> list[Json]:
     ]
 
 
-def kubernetes_auth_body(env: str, ca_cert: str) -> Json:
-    if "BEGIN CERTIFICATE" not in ca_cert:
-        raise ValueError("cluster CA certificate missing or not PEM")
+def universal_auth_body() -> Json:
+    return {"accessTokenTTL": TOKEN_TTL_SECONDS, "accessTokenMaxTTL": TOKEN_TTL_SECONDS, "accessTokenNumUsesLimit": 0}
+
+
+def credentials_manifest(namespace: str, client_id: str, client_secret: str) -> Json:
+    """The Secret the operator reads through credentialsRef (keys clientId / clientSecret)."""
+    if not client_id or not client_secret:
+        raise ValueError("refusing to write empty Universal Auth credentials")
     return {
-        "kubernetesHost": KUBERNETES_HOST,
-        "caCert": ca_cert,
-        "tokenReviewMode": "api",
-        "tokenReviewerJwt": "",
-        "allowedNamespaces": NAMESPACES[env],
-        "allowedNames": SERVICE_ACCOUNT,
-        "allowedAudience": "",
-        "accessTokenTTL": TOKEN_TTL_SECONDS,
-        "accessTokenMaxTTL": TOKEN_TTL_SECONDS,
-        "accessTokenNumUsesLimit": 0,
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "type": "Opaque",
+        "metadata": {
+            "name": CREDENTIALS_SECRET,
+            "namespace": namespace,
+            "labels": {"app.kubernetes.io/part-of": "aegispulse", "app.kubernetes.io/component": "secrets"},
+        },
+        "stringData": {"clientId": client_id, "clientSecret": client_secret},
     }
+
+
+class Kube:
+    """kubectl through the operator's kubeconfig; manifests go on stdin, never argv, and output is discarded."""
+
+    def secret_exists(self, namespace: str, name: str) -> bool:
+        out = subprocess.run(
+            ["kubectl", "-n", namespace, "get", "secret", name, "--ignore-not-found", "-o", "name"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return bool(out.stdout.strip())
+
+    def apply(self, manifest: Json) -> None:
+        subprocess.run(
+            ["kubectl", "apply", "-f", "-"], input=json.dumps(manifest), check=True, capture_output=True, text=True
+        )
 
 
 @dataclass
@@ -116,6 +139,8 @@ class Converger:
     api: Transport
     project_id: str
     dry_run: bool
+    kube: Kube = field(default_factory=Kube)
+    rotate: bool = False
     log: Callable[[str], None] = print
     actions: list[str] = field(default_factory=list)
 
@@ -178,15 +203,43 @@ class Converger:
         out = self._write("POST", "/v1/identities", body, f"create identity {name} (org role no-access)")
         return str(out["identity"]["id"]) if out else None
 
-    def ensure_kubernetes_auth(self, env: str, identity_id: str | None, ca_cert: str) -> None:
-        body = kubernetes_auth_body(env, ca_cert)
-        what = f"Kubernetes Auth for {identity_name(env)}: {NAMESPACES[env]}/{SERVICE_ACCOUNT}, no reviewer JWT"
+    def ensure_universal_auth(self, env: str, identity_id: str | None) -> str | None:
+        """Configure Universal Auth; return its clientId (an identifier, not a secret)."""
+        what = f"Universal Auth on {identity_name(env)} (access token TTL {TOKEN_TTL_SECONDS}s)"
         if identity_id is None:
-            self._write("POST", "/v1/auth/kubernetes-auth/identities/<new>", body, f"configure {what}")
+            self._write("POST", "/v1/auth/universal-auth/identities/<new>", universal_auth_body(), f"configure {what}")
+            return None
+        path = f"/v1/auth/universal-auth/identities/{identity_id}"
+        current = self._get_or_none(path)
+        method = "PATCH" if current is not None else "POST"
+        out = self._write(
+            method, path, universal_auth_body(), f"{'update' if method == 'PATCH' else 'configure'} {what}"
+        )
+        ua = (out or current or {}).get("identityUniversalAuth") or {}
+        return str(ua["clientId"]) if ua.get("clientId") else None
+
+    def ensure_credentials(self, env: str, identity_id: str | None, client_id: str | None) -> None:
+        namespace = NAMESPACES[env]
+        exists = self.kube.secret_exists(namespace, CREDENTIALS_SECRET)
+        if exists and not self.rotate:
+            self.log(f"credentials Secret {namespace}/{CREDENTIALS_SECRET} present (use --rotate to replace it)")
             return
-        path = f"/v1/auth/kubernetes-auth/identities/{identity_id}"
-        method = "PATCH" if self._get_or_none(path) is not None else "POST"
-        self._write(method, path, body, f"{'update' if method == 'PATCH' else 'configure'} {what}")
+        what = f"mint a client secret and write it into {namespace}/{CREDENTIALS_SECRET}"
+        self.actions.append(what)
+        if self.dry_run or identity_id is None or client_id is None:
+            self.log(f"[dry-run] would {what}" + ("; then revoke the other client secrets" if self.rotate else ""))
+            return
+        base = f"/v1/auth/universal-auth/identities/{identity_id}/client-secrets"
+        minted = self.api("POST", base, {"description": f"{identity_name(env)} operator", "ttl": 0, "numUsesLimit": 0})
+        new_id = str(minted["clientSecretData"]["id"])
+        self.kube.apply(credentials_manifest(namespace, client_id, str(minted["clientSecret"])))
+        self.log(f"wrote {namespace}/{CREDENTIALS_SECRET} (client secret id {new_id})")
+        if not self.rotate:
+            return
+        for old in self.api("GET", base, None).get("clientSecretData", []):
+            if str(old["id"]) != new_id and not old.get("isClientSecretRevoked"):
+                self.api("POST", f"{base}/{old['id']}/revoke", {})
+                self.log(f"revoked older client secret id {old['id']}")
 
     def ensure_membership(self, env: str, identity_id: str | None) -> None:
         body = {"roles": [{"role": "no-access", "isTemporary": False}]}
@@ -198,24 +251,14 @@ class Converger:
         method = "PATCH" if self._get_or_none(path) is not None else "POST"
         self._write(method, path, body, f"{'set' if method == 'PATCH' else 'add'} {what}")
 
-    def run(self, env: str, ca_cert: str) -> str | None:
+    def run(self, env: str) -> str | None:
         org = self.org_id()
         ident = self.ensure_identity(env, org)
-        self.ensure_kubernetes_auth(env, ident, ca_cert)
+        client_id = self.ensure_universal_auth(env, ident)
         self.ensure_membership(env, ident)
         self.ensure_privilege(env, ident)
+        self.ensure_credentials(env, ident, client_id)
         return ident
-
-
-def cluster_ca(namespace: str) -> str:
-    """The cluster CA bundle (public) from the namespace's kube-root-ca.crt ConfigMap, via the operator's kubeconfig."""
-    out = subprocess.run(
-        ["kubectl", "-n", namespace, "get", "configmap", "kube-root-ca.crt", "-o", "jsonpath={.data.ca\\.crt}"],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return out.stdout
 
 
 def project_id(path: Path = CATALOG) -> str:
@@ -226,6 +269,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] = os.environ)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--env", choices=sorted(NAMESPACES), required=True)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--rotate", action="store_true", help="mint a new client secret and revoke the others")
     args = parser.parse_args(argv)
     token = environ.get("INFISICAL_TOKEN")
     if not token:
@@ -236,9 +280,8 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] = os.environ)
         return 1
     domain = environ.get("INFISICAL_DOMAIN", DEFAULT_DOMAIN)
     try:
-        ca = cluster_ca(NAMESPACES[args.env])
-        conv = Converger(http_transport(domain, token), project_id(), args.dry_run)
-        ident = conv.run(args.env, ca)
+        conv = Converger(http_transport(domain, token), project_id(), args.dry_run, rotate=args.rotate)
+        ident = conv.run(args.env)
     except (ApiError, RuntimeError, ValueError, subprocess.CalledProcessError) as err:
         print(f"operator_identities: {err}", file=sys.stderr)
         return 1
