@@ -198,6 +198,7 @@ services:
   # ---------- tools (profile: tools) — `make migrate` ----------
   migrate:
     profiles: [tools]
+    image: aegispulse-migrate:local # named so build-images.sh's 95 MB layer check covers it (it was skipped unnamed)
     build:
       context: ../..
       dockerfile: deploy/docker/migrate.Dockerfile

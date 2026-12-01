@@ -130,6 +130,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **`migrate` image layer over the push cap.** The official `flyway/flyway` image ships every JDBC driver in one 282 MB layer (256 MB compressed), and Cloudflare rejected it (pipeline 82, 413).
+  - **Fix:** the image now uses the same Flyway 11.20.3 on the same Temurin 21 JRE Alpine base, with only the PostgreSQL driver. Largest layer: 51 MB.
+  - **Verified** against fresh Postgres 18 with the repo's init script: all 37 migrations applied, matching disk per schema; `validate` passes.
+  - **Local check gap:** `make images` skipped profile-only images (`migrate`, `scheduler-trigger`), so the compose `migrate` service is now named and the build script uses `--profile tools`.
 - **CI tool downloads:** `ci/install-k8s-tools.sh` now retries every error (`--retry-all-errors`, 5 tries, 5 s apart). GitHub's intermittent 618 responses failed `lint:manifests` in pipelines 62 and 78, because plain `--retry` skips non-standard codes. The sha256 verification is unchanged. The Phase 10 CI tools image removes these downloads.
 - **MB-07 bootstrap: init Secrets went to `default`.** The shared `bootstrap/store-init` generator carries no namespace, so `kubectl apply` put `aegispulse-{postgres,mongo}-initdb` in `default`, and the prod apply overwrote dev's.
   - **Fix:** `bootstrap/{dev,prod}` now set `namespace:`. The render diff is only those two Secrets.
