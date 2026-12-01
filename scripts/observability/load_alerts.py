@@ -50,6 +50,7 @@ TEMPLATE_BODY = (
 )
 
 Json = dict[str, Any]
+USER_AGENT = "aegispulse-ops/1.0"
 Transport = Callable[[str, str, Json | None], Any]
 
 
@@ -67,14 +68,16 @@ def http_transport(base: str, user: str, password: str) -> Transport:
         req = urllib.request.Request(f"{base.rstrip('/')}{path}", data=data, method=method)  # noqa: S310 (operator URL)
         req.add_header("Authorization", f"Basic {auth}")
         req.add_header("Content-Type", "application/json")
+        req.add_header("User-Agent", USER_AGENT)  # Cloudflare (error 1010) blocks the default Python-urllib agent
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
                 raw = resp.read()
         except urllib.error.HTTPError as err:
+            raw_err = err.read() or b"{}"
             try:
-                message = str(json.loads(err.read() or b"{}").get("message", err.reason))
-            except ValueError:
-                message = str(err.reason)
+                message = str(json.loads(raw_err).get("message", err.reason))
+            except ValueError:  # not the API answering, e.g. a Cloudflare block page ("error code: 1010")
+                message = f"{err.reason}: {raw_err[:80].decode(errors='replace').strip()}"
             raise ApiError(err.code, method, path, message) from None
         return json.loads(raw) if raw else {}
 

@@ -78,14 +78,17 @@ uv run python -I scripts/infisical/seed.py --env prod             # asks you to 
 **Automated:** `uv run python -I scripts/infisical/operator_identities.py --env dev --dry-run`, then run it without `--dry-run`. Repeat with `--env prod`, which asks you to type `prod` to confirm.
 - Run it from the MB-03 shell, where `INFISICAL_TOKEN` is set. `KUBECONFIG` must reach the cluster, because the script reads the public cluster CA from `kube-root-ca.crt`.
 - It converges everything below idempotently, using the Infisical v0.167.0 API:
-  - a custom role `aegispulse-operator-read-E`: `describeSecret` + `readValue` on secrets and `read` on folders, in environment E only;
   - the identity, with org role no-access and delete protection;
   - Kubernetes Auth;
-  - a project membership holding only that role.
+  - a project membership with the built-in role `no-access`;
+  - a permanent identity privilege `aegispulse-operator-read-E`: `describeSecret` + `readValue` on secrets and `read` on folders, in environment E only.
+- **Why a privilege and not a custom role:** the self-hosted instance runs the free edition, and v0.167.0 refuses custom roles without the Enterprise plan ("plan RBAC restriction"). Identity privileges are not plan-gated, so `no-access` plus one privilege gives the same least privilege, and the dev identity cannot read prod.
+- The script stops if the identity carries any other privilege, so access can't silently widen.
+- Requests send an explicit User-Agent, because Cloudflare blocks Python's default one (error 1010).
 - It prints the identity id. The manual steps below describe the same result.
 
 For each environment `E` in {dev, prod}, with namespace `N` = `aegispulse-dev` or `aegispulse`:
-1. Create the identity `aegispulse-operator-E` (Organization → Identities), org role **No Access**. Add it to project AegisPulse with a custom role **read secrets in environment E only** (no write, no other environment).
+1. Create the identity `aegispulse-operator-E` (Organization → Identities), org role **No Access**. Add it to project AegisPulse with the built-in project role **No Access**, then, under the identity's project access, add an **additional privilege** (permanent) `aegispulse-operator-read-E`: secrets *Describe* + *Read value* and folders *Read*, condition environment equals E. Don't use the Viewer role, which reads every environment.
 2. Auth method, **recommended: Kubernetes Auth.** There is no static credential to store: the operator presents its ServiceAccount token, and Infisical validates it through the cluster's TokenReview API. Settings:
    - Kubernetes host `https://kubernetes.default.svc`;
    - allowed service accounts `N:aegispulse-infisical-auth` (created with its `system:auth-delegator` binding by the MB-07 bootstrap, `deploy/k8s/bootstrap/E`);

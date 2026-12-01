@@ -27,7 +27,7 @@ PROJECT = "16d178ac-eebb-4295-9243-b52b04ff3286"
 
 class FakeInfisical:
     def __init__(self) -> None:
-        self.roles: list[dict[str, Any]] = []
+        self.privileges: dict[str, dict[str, Any]] = {}
         self.identities: list[dict[str, Any]] = []
         self.k8s_auth: dict[str, dict[str, Any]] = {}
         self.members: dict[str, dict[str, Any]] = {}
@@ -37,13 +37,16 @@ class FakeInfisical:
         self.calls.append((method, path))
         if (method, path) == ("GET", f"/v1/projects/{PROJECT}"):
             return {"project": {"orgId": "org-1"}}
-        if (method, path) == ("GET", f"/v1/projects/{PROJECT}/roles"):
-            return {"roles": self.roles}
-        if (method, path) == ("POST", f"/v1/projects/{PROJECT}/roles"):
+        if path.startswith("/v2/identity-project-additional-privilege"):
+            if method == "GET":
+                ident = path.split("identityId=", 1)[1].split("&", 1)[0]
+                return {"privileges": [p for p in self.privileges.values() if p["identityId"] == ident]}
             assert body is not None
-            self.roles.append({"id": f"role-{len(self.roles)}", **body})
-            return {}
-        if method == "PATCH" and path.startswith(f"/v1/projects/{PROJECT}/roles/"):
+            if method == "POST":
+                assert body["identityId"] in self.members, "membership must exist before a privilege"
+                self.privileges[f"pv-{len(self.privileges)}"] = {"id": f"pv-{len(self.privileges)}", **body}
+            else:
+                self.privileges[path.rsplit("/", 1)[1]].update(body)
             return {}
         if (method, path) == ("POST", "/v1/identities/search"):
             assert body is not None
@@ -84,13 +87,17 @@ def test_mb08_first_run_creates_role_identity_auth_and_membership() -> None:
     api = FakeInfisical()
     ident, actions = converge(api, "dev")
     assert ident == "id-aegispulse-operator-dev"
-    assert actions[0] == "create project role aegispulse-operator-read-dev"
+    assert actions[0] == "create identity aegispulse-operator-dev (org role no-access)"
     assert api.identities[0]["role"] == "no-access"
     auth = api.k8s_auth[ident]
     assert auth["allowedNamespaces"] == "aegispulse-dev"
     assert auth["allowedNames"] == "aegispulse-infisical-auth"
     assert auth["tokenReviewerJwt"] == ""
-    assert api.members[ident] == {"roles": [{"role": "aegispulse-operator-read-dev", "isTemporary": False}]}
+    assert api.members[ident] == {"roles": [{"role": "no-access", "isTemporary": False}]}
+    (privilege,) = api.privileges.values()
+    assert privilege["slug"] == "aegispulse-operator-read-dev"
+    assert privilege["type"] == {"isTemporary": False}
+    assert privilege["permissions"] == role_permissions("dev")
 
 
 def test_mb08_second_run_updates_in_place_without_duplicates() -> None:
@@ -98,8 +105,8 @@ def test_mb08_second_run_updates_in_place_without_duplicates() -> None:
     converge(api, "dev")
     ident, actions = converge(api, "dev")
     assert len(api.identities) == 1
-    assert len(api.roles) == 1
-    assert actions[0] == "update project role aegispulse-operator-read-dev"
+    assert len(api.privileges) == 1
+    assert actions[-1].startswith("update privilege aegispulse-operator-read-dev")
     assert ("PATCH", f"/v1/auth/kubernetes-auth/identities/{ident}") in api.calls
     assert ("PATCH", f"/v1/projects/{PROJECT}/identity-memberships/{ident}") in api.calls
 
@@ -110,6 +117,15 @@ def test_mb08_dry_run_writes_nothing() -> None:
     assert ident is None
     assert len(actions) == 4
     assert all(method == "GET" or path.endswith("/search") for method, path in api.calls)
+
+
+def test_mb08_refuses_identity_with_unexpected_extra_privileges() -> None:
+    api = FakeInfisical()
+    ident, _ = converge(api, "dev")
+    assert ident is not None
+    api.privileges["stray"] = {"id": "stray", "identityId": ident, "slug": "read-prod-too"}
+    with pytest.raises(RuntimeError, match="other privileges"):
+        converge(api, "dev")
 
 
 def test_mb08_environments_never_share_scope() -> None:
@@ -126,3 +142,22 @@ def test_mb08_rejects_missing_ca_and_missing_token() -> None:
     with pytest.raises(ValueError, match="CA"):
         kubernetes_auth_body("dev", "")
     assert main(["--env", "dev", "--dry-run"], environ={}) == 2
+
+
+def test_mb08_transport_sends_explicit_user_agent_and_reports_non_api_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+    import urllib.error
+    import urllib.request
+
+    seen: list[urllib.request.Request] = []
+
+    def blocked(req: urllib.request.Request, timeout: float) -> None:
+        seen.append(req)
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b"error code: 1010\n"))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(urllib.request, "urlopen", blocked)
+    with pytest.raises(ApiError, match="Forbidden: error code: 1010"):
+        oi.http_transport("https://infisical.example/api", "tok")("GET", "/v1/x", None)
+    assert seen[0].get_header("User-agent") == oi.USER_AGENT

@@ -37,6 +37,7 @@ DEFAULT_REFERENCE = "openobserve.rmwhs.com"
 RATELIMIT_KEYS = ("characteristics", "period", "requests_per_period", "mitigation_timeout")
 
 Json = dict[str, Any]
+USER_AGENT = "aegispulse-ops/1.0"
 Transport = Callable[[str, str, Json | None], Json]
 
 
@@ -52,15 +53,17 @@ def http_transport(token: str) -> Transport:
         req = urllib.request.Request(f"{API}{path}", data=data, method=method)  # noqa: S310 (fixed https API)
         req.add_header("Authorization", f"Bearer {token}")
         req.add_header("Content-Type", "application/json")
+        req.add_header("User-Agent", USER_AGENT)  # Cloudflare (error 1010) blocks the default Python-urllib agent
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
                 out: Json = json.loads(resp.read() or b"{}")
         except urllib.error.HTTPError as err:
+            raw_err = err.read() or b"{}"
             try:
-                errors = json.loads(err.read() or b"{}").get("errors", [])
+                errors = json.loads(raw_err).get("errors", [])
                 message = "; ".join(f"{e.get('code')}: {e.get('message')}" for e in errors) or str(err.reason)
             except ValueError:
-                message = str(err.reason)
+                message = f"{err.reason}: {raw_err[:80].decode(errors='replace').strip()}"
             raise ApiError(err.code, method, path, message) from None
         return out
 

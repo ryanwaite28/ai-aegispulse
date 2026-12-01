@@ -7,14 +7,16 @@ Operator-run from the MB-03 shell (INFISICAL_TOKEN from the svc_admin login). Ne
     uv run python -I scripts/infisical/operator_identities.py --env prod             # asks to type "prod"
 
 For environment E (namespace N = aegispulse-dev | aegispulse) it converges, idempotently:
-1. project role `aegispulse-operator-read-E`: describeSecret + readValue on secrets and read on folders,
-   environment E only;
-2. identity `aegispulse-operator-E`: org role no-access, delete protection on;
-3. Kubernetes Auth on it: host https://kubernetes.default.svc, the cluster CA (public, read from the
+1. identity `aegispulse-operator-E`: org role no-access, delete protection on;
+2. Kubernetes Auth on it: host https://kubernetes.default.svc, the cluster CA (public, read from the
    kube-root-ca.crt ConfigMap), allowed service account N/aegispulse-infisical-auth, NO token-reviewer JWT
    (Infisical reviews the client's own token, which the MB-07 system:auth-delegator binding allows), so no
    long-lived credential exists;
-4. project membership with only that role.
+3. project membership with the built-in role `no-access`;
+4. a permanent identity privilege `aegispulse-operator-read-E`: describeSecret + readValue on secrets and read on
+   folders, environment E only.
+Custom project roles need the Enterprise plan (v0.167.0 role-service: "plan RBAC restriction"); identity privileges
+are not plan-gated, so no-access + one privilege gives the same least privilege on the free self-hosted edition.
 It prints the identity ids (not secrets) for the overlays. API paths and bodies match Infisical v0.167.0 (its OpenAPI).
 Nothing secret is read or printed: INFISICAL_TOKEN is only sent as the bearer header.
 """
@@ -42,6 +44,7 @@ KUBERNETES_HOST = "https://kubernetes.default.svc"
 TOKEN_TTL_SECONDS = 86400  # the operator logs in again when its access token expires
 
 Json = dict[str, Any]
+USER_AGENT = "aegispulse-ops/1.0"
 
 
 class ApiError(Exception):
@@ -59,21 +62,23 @@ def http_transport(domain: str, token: str) -> Transport:
         req = urllib.request.Request(f"{domain.rstrip('/')}{path}", data=data, method=method)  # noqa: S310 (https domain)
         req.add_header("Authorization", f"Bearer {token}")
         req.add_header("Content-Type", "application/json")
+        req.add_header("User-Agent", USER_AGENT)  # Cloudflare (error 1010) blocks the default Python-urllib agent
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
                 raw = resp.read()
         except urllib.error.HTTPError as err:
+            raw_err = err.read() or b"{}"
             try:
-                message = str(json.loads(err.read() or b"{}").get("message", err.reason))
-            except ValueError:
-                message = str(err.reason)
+                message = str(json.loads(raw_err).get("message", err.reason))
+            except ValueError:  # not the API answering, e.g. a Cloudflare block page ("error code: 1010")
+                message = f"{err.reason}: {raw_err[:80].decode(errors='replace').strip()}"
             raise ApiError(err.code, method, path, message) from None
         return json.loads(raw) if raw else {}
 
     return call
 
 
-def role_slug(env: str) -> str:
+def privilege_slug(env: str) -> str:
     return f"aegispulse-operator-read-{env}"
 
 
@@ -134,21 +139,25 @@ class Converger:
     def org_id(self) -> str:
         return str(self.api("GET", f"/v1/projects/{self.project_id}", None)["project"]["orgId"])
 
-    def ensure_role(self, env: str) -> None:
-        slug = role_slug(env)
-        roles = self.api("GET", f"/v1/projects/{self.project_id}/roles", None).get("roles", [])
-        body = {
-            "slug": slug,
-            "name": f"AegisPulse operator read ({env})",
-            "description": f"MB-08: Infisical operator, read secrets in environment {env} only",
-            "permissions": role_permissions(env),
-        }
-        existing = next((r for r in roles if r.get("slug") == slug), None)
+    def ensure_privilege(self, env: str, identity_id: str | None) -> None:
+        slug = privilege_slug(env)
+        body: Json = {"slug": slug, "permissions": role_permissions(env), "type": {"isTemporary": False}}
+        what = f"privilege {slug} (read secrets in environment {env} only) on {identity_name(env)}"
+        collection = "/v2/identity-project-additional-privilege"
+        if identity_id is None:
+            self._write("POST", collection, body | {"projectId": self.project_id}, f"grant {what}")
+            return
+        listed = self.api("GET", f"{collection}?identityId={identity_id}&projectId={self.project_id}", None)
+        privileges = listed.get("privileges", [])
+        others = [str(p.get("slug")) for p in privileges if p.get("slug") != slug]
+        if others:
+            raise RuntimeError(f"{identity_name(env)} has other privileges {others}: remove them in the UI first")
+        existing = next((p for p in privileges if p.get("slug") == slug), None)
         if existing is None:
-            self._write("POST", f"/v1/projects/{self.project_id}/roles", body, f"create project role {slug}")
+            payload = body | {"identityId": identity_id, "projectId": self.project_id}
+            self._write("POST", collection, payload, f"grant {what}")
         else:
-            path = f"/v1/projects/{self.project_id}/roles/{existing['id']}"
-            self._write("PATCH", path, body, f"update project role {slug}")
+            self._write("PATCH", f"{collection}/{existing['id']}", body, f"update {what}")
 
     def ensure_identity(self, env: str, org_id: str) -> str | None:
         name = identity_name(env)
@@ -180,8 +189,8 @@ class Converger:
         self._write(method, path, body, f"{'update' if method == 'PATCH' else 'configure'} {what}")
 
     def ensure_membership(self, env: str, identity_id: str | None) -> None:
-        body = {"roles": [{"role": role_slug(env), "isTemporary": False}]}
-        what = f"project membership for {identity_name(env)} with only role {role_slug(env)}"
+        body = {"roles": [{"role": "no-access", "isTemporary": False}]}
+        what = f"project membership for {identity_name(env)} with built-in role no-access"
         if identity_id is None:
             self._write("POST", f"/v1/projects/{self.project_id}/identity-memberships/<new>", body, f"add {what}")
             return
@@ -191,10 +200,10 @@ class Converger:
 
     def run(self, env: str, ca_cert: str) -> str | None:
         org = self.org_id()
-        self.ensure_role(env)
         ident = self.ensure_identity(env, org)
         self.ensure_kubernetes_auth(env, ident, ca_cert)
         self.ensure_membership(env, ident)
+        self.ensure_privilege(env, ident)
         return ident
 
 
