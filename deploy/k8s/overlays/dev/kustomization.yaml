@@ -93,7 +93,7 @@ patches:
     patch: |-
       - op: replace
         path: /spec/authentication/universalAuth/secretsScope/projectId
-        value: PENDING-MB-04B # the dev Infisical project (deploy/infisical/secrets-catalog.yaml)
+        value: cd65a162-22ba-45c8-85d0-1443f87769e7 # the dev Infisical project (deploy/infisical/secrets-catalog.yaml)
       - op: replace
         path: /spec/authentication/universalAuth/secretsScope/envSlug
         value: dev

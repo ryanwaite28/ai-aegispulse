@@ -5,7 +5,7 @@
 |---|---|
 | Instance | `https://infisical.rmwhs.com`, self-hosted in the cluster's `infisical` namespace (running; verified 2026-11-23) |
 | Organization | **HomeLab** (`5eae7a07-7aaa-4bfd-b6cd-3cf6c63d5070`) |
-| Projects | One per environment (ADR-0012 addendum 2026-12-01). **AegisPulse Dev** (id in `deploy/infisical/secrets-catalog.yaml` after MB-04b), environment **Development** (slug `dev`) → namespace `aegispulse-dev`. **AegisPulse** (`16d178ac-eebb-4295-9243-b52b04ff3286`), environment **Production** (slug `prod`) → namespace `aegispulse`. The old Development environment of AegisPulse is deleted after the move (MB-04b step 5) |
+| Projects | One per environment (ADR-0012 addendum 2026-12-01). **AegisPulse Dev** (`cd65a162-22ba-45c8-85d0-1443f87769e7`, MB-04b), environment **Development** (slug `dev`) → namespace `aegispulse-dev`. **AegisPulse** (`16d178ac-eebb-4295-9243-b52b04ff3286`), environment **Production** (slug `prod`) → namespace `aegispulse`. The old Development environment of AegisPulse is deleted after the move (MB-04b step 5) |
 | Admin identity | `svc_admin` (`21fca586-8772-4aff-b9d2-cc9b9c6d2c8a`), org-level machine identity. **Workstation bootstrap and rotation only.** Never deployed to the cluster, never a CI variable |
 | Operator identities | `aegispulse-operator-dev` (`2fed9aea-d2e5-40d6-8a0e-20c9bb8f1a1e`), `aegispulse-operator-prod` (`56e69c0c-35b6-4827-b3d6-9f9826838318`), created 2026-12-01 (MB-08): each a Viewer of its own environment's project only |
 | Kubernetes Operator | Installed 2026-11-23 (MB-05): Helm chart `infisical-helm-charts/secrets-operator` **0.11.18**, release `infisical-operator` in namespace `infisical-operator`, image `infisical/kubernetes-operator:v0.11.18` |
