@@ -5,10 +5,12 @@
 #
 #   kubectl -n rabbitmq port-forward svc/rabbitmq 15672:15672 &          # management API on localhost
 #   RABBITMQ_ADMIN_USER=<admin> RABBITMQ_ADMIN_PASSWORD=<from the rabbitmq admin Secret, via env> \
-#     infisical run --env=dev --path=/rabbitmq -- deploy/bootstrap/30-rabbitmq-grants.sh dev users
+#     infisical run --projectId <dev project, secrets-catalog.yaml> --env=dev --path=/rabbitmq -- \
+#       deploy/bootstrap/30-rabbitmq-grants.sh dev users
 #   … deploy the topology Job (first deploy), then:
-#     infisical run --env=dev --path=/rabbitmq -- deploy/bootstrap/30-rabbitmq-grants.sh dev topic
+#     infisical run --projectId <dev project> --env=dev --path=/rabbitmq -- deploy/bootstrap/30-rabbitmq-grants.sh dev topic
 #
+# One Infisical project per environment (ADR-0012 addendum 2026-12-01): pass that environment's --projectId.
 # Passwords come only from the environment (infisical run injects RABBITMQ_PASSWORD_* and RABBITMQ_TOPOLOGY_PASSWORD);
 # nothing is printed but user names and permission regexes. RABBITMQ_API defaults to http://127.0.0.1:15672/api.
 set -euo pipefail
@@ -38,7 +40,7 @@ json_regex() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
 password_for() { # svc_files → RABBITMQ_PASSWORD_FILES
   local var
   var="RABBITMQ_PASSWORD_$(echo "${1#svc_}" | tr '[:lower:]' '[:upper:]')"
-  [[ -n "${!var:-}" ]] || { echo "missing $var (run under: infisical run --env=$env --path=/rabbitmq --)" >&2; exit 1; }
+  [[ -n "${!var:-}" ]] || { echo "missing $var (run under: infisical run --projectId <$env project> --env=$env --path=/rabbitmq --)" >&2; exit 1; }
   printf '%s' "${!var}"
 }
 put_user() { # name password: PUT replaces the user; tags stay empty (no administrator, no impersonator)
