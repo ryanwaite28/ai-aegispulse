@@ -1,0 +1,14 @@
+# Phase 10c (ADR-0022): the repository paths each Dockerfile family reads. ci/plan_images.py hashes them (git tree/blob
+# ids at HEAD) together with the Dockerfile, the image's ci/images.tsv row and the family name into a content key; an
+# image whose key already exists in the registry (tag src-<key>) is reused instead of rebuilt and re-pushed.
+# Deliberately broad: every service Dockerfile does COPY . . and builds through its workspace, so a family lists its whole
+# workspace plus the root files the tooling reads. Too broad only costs a rebuild; too narrow ships a stale image, which
+# ci/tests guards against (every listed path must exist, every Dockerfile must have a row). Base-image tags move, so the
+# scheduled pipeline (REBUILD_ALL=1) rebuilds everything regardless of keys.
+# dockerfile	paths (space-separated, relative to the repo root)
+deploy/docker/node-service.Dockerfile	.dockerignore .npmrc .nvmrc package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json gateway services/ingestion services/files services/events services/orchestrator workers packages/ts-platform packages/contracts deploy/jobs apps
+deploy/docker/tools.Dockerfile	.dockerignore .npmrc .nvmrc package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json gateway services/ingestion services/files services/events services/orchestrator workers packages/ts-platform packages/contracts deploy/jobs apps deploy/docker/tools-entrypoint.sh
+deploy/docker/java-service.Dockerfile	.dockerignore build.gradle.kts settings.gradle.kts gradle.properties gradle gradlew services/registry services/cases packages/java-platform packages/contracts
+deploy/docker/python-service.Dockerfile	.dockerignore .python-version pyproject.toml uv.lock services/risk-scoring services/sensitivity-scanner services/doc-extraction services/data-intel packages/py-platform packages/contracts
+deploy/docker/console.Dockerfile	.dockerignore apps/console/nginx.conf apps/console/public
+deploy/docker/migrate.Dockerfile	.dockerignore services/ingestion/db/migrations services/files/db/migrations services/registry/src/main/resources/db/migration services/cases/src/main/resources/db/migration services/data-intel/db/migrations deploy/docker/migrate.sh

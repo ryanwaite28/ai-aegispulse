@@ -63,3 +63,13 @@ We build every application image in CI with **buildah**.
 - The `build:images` jobs succeed on `feature/project` for all 15 images.
 - Each digest file resolves in the registry.
 - A deliberately oversized layer fails `ci/build.sh` before the push (unit-tested through its layer check).
+
+## Addendum (2026-12-01): content-keyed reuse (Phase 10c)
+- **Why:** pipeline 94's three largest images failed to push. Every upload attempt got Cloudflare 524 (the origin did not answer within 100 s) while three large uploads shared the home uplink. Most commits change no image input, yet every pipeline re-uploaded all 15 images.
+- **Plan step:** `plan:images` (`ci/lib/plan_images.py`) hashes each image's Dockerfile, its `ci/images.tsv` row and the git object ids of its inputs (`ci/image-inputs.tsv`, deliberately broad per Dockerfile family). It then asks the registry for tag `src-<key>`.
+- **Build step:** found → `ci/build.sh` records the existing digest and exits. Missing → it builds and pushes both `<sha>` and `src-<key>`. A lookup error falls back to building.
+- **Consequences:**
+  - A reused image's embedded `GIT_SHA` is the commit that built it, not the current one.
+  - Moving base-image tags are picked up by the scheduled `REBUILD_ALL=1` pipeline, not per commit.
+  - `kaniko --push-retry` is raised to 6.
+

@@ -1,0 +1,74 @@
+"""Phase 10c image planner: content keys, reuse decisions, fallbacks, and the input manifest against the real repo."""
+
+import importlib.util
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location("plan_images", Path(__file__).with_name("plan_images.py"))
+assert _spec is not None
+assert _spec.loader is not None
+pi = importlib.util.module_from_spec(_spec)
+sys.modules["plan_images"] = pi
+_spec.loader.exec_module(pi)
+
+ROOT = Path(__file__).resolve().parents[2]
+IMG = pi.Image("gateway", "deploy/docker/node-service.Dockerfile", "SERVICE=gateway")
+INPUTS = {"deploy/docker/node-service.Dockerfile": ["package.json", "gateway"]}
+
+
+def ids(values: dict[str, str]) -> Callable[[list[str]], list[str]]:
+    return lambda paths: [values[p] for p in paths]
+
+
+BASE = {"deploy/docker/node-service.Dockerfile": "d1", "package.json": "p1", "gateway": "g1"}
+
+
+def test_key_is_stable_and_changes_with_any_input() -> None:
+    k = pi.content_key(IMG, INPUTS, ids(BASE))
+    assert k == pi.content_key(IMG, INPUTS, ids(BASE))
+    for path in BASE:
+        assert pi.content_key(IMG, INPUTS, ids(BASE | {path: "changed"})) != k
+    other = pi.Image("files", IMG.dockerfile, "SERVICE=files")
+    assert pi.content_key(other, INPUTS, ids(BASE)) != k  # same family, different image
+    assert pi.content_key(pi.Image("gateway", IMG.dockerfile, "SERVICE=gateway,X=1"), INPUTS, ids(BASE)) != k
+
+
+def test_plan_reuses_found_builds_missing_and_rebuild_all_ignores_registry() -> None:
+    seen: list[str] = []
+
+    def lookup(name: str, tag: str) -> str | None:
+        seen.append(tag)
+        return "sha256:" + "a" * 64 if name == "gateway" else None
+
+    two = [IMG, pi.Image("files", IMG.dockerfile, "SERVICE=files")]
+    out = pi.plan(two, INPUTS, lookup, False, ids(BASE), log=lambda _m: None)
+    assert out["gateway"].startswith("reuse sha256:" + "a" * 64)
+    assert out["files"].startswith("build ")
+    assert all(t.startswith("src-") for t in seen)
+    forced = pi.plan(two, INPUTS, lookup, True, ids(BASE), log=lambda _m: None)
+    assert all(d.startswith("build ") for d in forced.values())
+
+
+def test_lookup_failure_builds_instead_of_guessing() -> None:
+    def broken(_name: str, _tag: str) -> str | None:
+        raise OSError("registry unreachable")
+
+    out = pi.plan([IMG], INPUTS, broken, False, ids(BASE), log=lambda _m: None)
+    assert out["gateway"].startswith("build ")
+
+
+def test_missing_family_row_is_refused() -> None:
+    with pytest.raises(ValueError, match="no row"):
+        pi.plan([IMG], {}, lambda _n, _t: None, False, ids(BASE), log=lambda _m: None)
+
+
+def test_repo_manifest_covers_every_image_and_every_path_exists_at_head() -> None:
+    images = pi.read_images(ROOT / "ci" / "images.tsv")
+    inputs = pi.read_inputs(ROOT / "ci" / "image-inputs.tsv")
+    assert {i.dockerfile for i in images} <= set(inputs)
+    for image in images:
+        key = pi.content_key(image, inputs)  # raises if any listed path is missing at HEAD
+        assert len(key) == 64

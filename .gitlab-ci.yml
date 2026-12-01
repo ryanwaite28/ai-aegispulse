@@ -121,12 +121,29 @@ contract:
 # per job (kaniko replaces the pod's own filesystem with the built image, so never two builds in one pod).
 # Pushes $CI_REGISTRY_IMAGE/<image>:$CI_COMMIT_SHORT_SHA with the job token and records the digest for the deploy.
 # Never on main or tags: those promote the digests dev verified (ADR-0020, no rebuild).
+# Phase 10c: content-keyed plan (ci/lib/plan_images.py). An image whose inputs are unchanged reuses its registry digest
+# (tag src-<key>) instead of rebuilding and re-uploading through Cloudflare. REBUILD_ALL=1 (set on the scheduled
+# pipeline) rebuilds everything, so moving base-image tags still land.
+plan:images:
+  stage: build
+  image: ghcr.io/astral-sh/uv:0.13.9-python3.13-trixie-slim
+  needs: []
+  rules:
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
+  script: [python3 ci/lib/plan_images.py]
+  artifacts:
+    paths: [ci-out/plan/]
+    expire_in: 7 days
+
 build:images:
   stage: build
   image:
     name: ghcr.io/osscontainertools/kaniko@sha256:ebc38a988e5aa1aaea99240e931aeeeff9d8e6bb5a0bd0e00eaf79973bf0a773 # v1.29.1-debug
     entrypoint: [""]
-  needs: [] # independent of tests so images are ready as early as possible; deploy needs both
+  needs: [plan:images] # not on tests, so images are ready as early as possible; deploy needs both
   variables:
     GIT_DEPTH: "1"
   parallel:

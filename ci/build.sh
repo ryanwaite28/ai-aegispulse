@@ -21,6 +21,18 @@ push="${BUILD_PUSH:-1}"
 if [ "$push" = 1 ]; then : "${CI_REGISTRY:?}" "${CI_REGISTRY_USER:?}" "${CI_REGISTRY_PASSWORD:?}"; fi
 : "${CI_REGISTRY_IMAGE:?}"
 limit=$((95 * 1000 * 1000))
+
+# Phase 10c plan (ci/lib/plan_images.py, job plan:images): reuse an identical image already in the registry, or build
+# and also tag it src-<content key>. Without a plan (local run) the image is simply built.
+decision=""; key=""
+if [ -f "ci-out/plan/$name" ]; then read -r decision a b < "ci-out/plan/$name"; fi
+if [ "$decision" = reuse ]; then
+  mkdir -p ci-out/digests
+  printf '%s\n' "$a" > "ci-out/digests/$name"
+  echo "reuse $name: inputs unchanged (src-$(printf '%.12s' "$b")), digest $a; nothing built or uploaded"
+  exit 0
+fi
+[ "$decision" = build ] && key="$a"
 # kaniko unpacks base images over / and keeps only /kaniko and mounted volumes: temp files live under /kaniko.
 work="$(mktemp -d /kaniko/aegis-build.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
@@ -44,8 +56,10 @@ mkdir -p ci-out/digests
 echo "build $name ($dockerfile, $args) -> $remote"
 rc=0
 [ "$push" = 1 ] || set -- "$@" --no-push
+[ -n "$key" ] && set -- "$@" --destination "$CI_REGISTRY_IMAGE/$name:src-$key"
+# --push-retry 6: large layers cross Cloudflare to the registry and intermittently hit 524 (origin timeout, pipeline 94)
 /kaniko/executor "$@" --destination "$remote" --digest-file "ci-out/digests/$name" --tar-path "$work/image.tar" \
-  --snapshot-mode=redo --use-new-run --cache=false --push-retry=3 || rc=$?
+  --snapshot-mode=redo --use-new-run --cache=false --push-retry=6 || rc=$?
 
 # Layer check on the tarball (compressed layers as pushed).
 if [ -f "$work/image.tar" ]; then
