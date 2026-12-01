@@ -178,8 +178,9 @@ check:deploy-render:
     - DEPLOY_RENDER_ONLY=1 ./ci/deploy.sh dev
     - DEPLOY_RENDER_ONLY=1 ./ci/deploy.sh prod
 
-# §9.2 deploy:dev (ADR-0020: feature/project → dev). Appears only once MB-12 has stored the dev deployer token
-# (protected variable, so feature/project must be a protected branch). One deploy at a time per environment.
+# §9.2 deploy:dev (ADR-0020: feature/project → dev). The dev deployer token (MB-12) is a protected variable scoped to
+# environment `dev`, so only this job receives it; the rule does not test it (environment-scoped variables are not a
+# reliable rules input), and ci/deploy.sh fails with a clear message if it is missing. One deploy at a time.
 deploy:dev:
   <<: *deploy_tools
   stage: deploy-dev
@@ -190,7 +191,7 @@ deploy:dev:
   resource_group: dev
   interruptible: false # never cancel a deploy halfway because a newer commit arrived
   rules:
-    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && $AEGIS_DEPLOY_SA_TOKEN_DEV
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
   script: [./ci/deploy.sh dev]
   artifacts:
     when: always

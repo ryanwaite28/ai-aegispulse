@@ -5,7 +5,7 @@
 | Phase / slice | 10 / 10b |
 | Requirements | PROJECT.md §9.2 (deploy script sequence, release record), §9.6 (rollback), §5.3 (pre-rollout Job order), §9.8 / ADR-0020 (`feature/project` → dev), NFR-13 (forward-only migrations) |
 | Owner runtime(s) | `ci/deploy.sh`, `ci/rollback.sh`, `ci/lib/kube-login.sh`, `.gitlab-ci.yml` (`check:deploy-render`, `deploy:dev`), `ci/install-k8s-tools.sh` (kubectl) |
-| Status | SOURCE-IMPLEMENTED; offline tests pass; first run PENDING MB-12 |
+| Status | SOURCE-IMPLEMENTED; offline tests pass; MB-12 done 2026-12-01 (GitLab CE 19.5.5); first run PENDING |
 
 ## Behaviour
 1. **Login.** The job logs in as the namespace-scoped CI deployer (MB-07 Role) with `AEGIS_DEPLOY_SA_TOKEN_{DEV,PROD}` (MB-12).
@@ -28,7 +28,7 @@
 
 ## Pipeline
 - **`check:deploy-render`:** every pipeline that built images (`feature/project`, `hotfix/*`, MRs) runs `DEPLOY_RENDER_ONLY=1` for dev and prod. There is no cluster access; it catches digest and render problems early.
-- **`deploy:dev`:** `feature/project` / `hotfix/*` only, and only when `AEGIS_DEPLOY_SA_TOKEN_DEV` exists, so the job is absent rather than failing before MB-12.
+- **`deploy:dev`:** `feature/project` / `hotfix/*` only. Its token is a protected variable scoped to environment `dev`, so only this job receives it. The rule does not test the variable, because environment-scoped variables are not a reliable rules input; a missing token fails `ci/deploy.sh` with a clear MB-12 message.
   - `environment: dev`, `resource_group: dev`, `interruptible: false`.
 - **Later in Phase 10:** prod (`deploy:prod` on `main`/tags, manual), signing, smoke, ZAP and netpol verification.
 

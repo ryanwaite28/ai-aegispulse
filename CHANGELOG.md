@@ -29,7 +29,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **`ci/deploy.sh`:** pins this pipeline's 15 digests, waits for InfisicalSecret `ReadyToSyncSecrets`, runs the §5.3 Jobs in order, applies the runtimes and waits for their rollouts. On failure it rolls back automatically to the previous release, fetched from the last deploy job's artifacts. It writes a release record.
   - **`ci/rollback.sh`:** re-applies a release's digests to the runtimes only.
   - **`ci/lib/kube-login.sh`:** builds a 0600 kubeconfig from the MB-12 token.
-  - **Pipeline:** `check:deploy-render` (dev and prod renders fully pinned) runs on every build pipeline; `deploy:dev` appears once the dev token exists.
+  - **Pipeline:** `check:deploy-render` (dev and prod renders fully pinned) runs on every build pipeline. `deploy:dev` runs on `feature/project`/`hotfix/*`; its token is environment-scoped, and a missing token fails with a clear message.
   - **Tools:** `kubectl` v1.36.3 is added to the sha256-pinned CI tool installer.
   - **Tested offline** in the CI image: pinning plus 5 failure guards. MB-12 steps are in the runbook.
 - **Dedicated build runner design** (ADR-0015 addendum, MB-18, `deploy/bootstrap/gitlab-runner-build/`).
