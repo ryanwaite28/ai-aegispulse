@@ -3394,7 +3394,11 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **Pipeline 83:** migrate fixed and pushed. Six Node builds were evicted for ephemeral-storage pressure on `optiplex`, together with a `trivy-system` pod.
   - **Interim:** `build:images` is manual until MB-18, so no automatic build load lands on the shared nodes.
   - **MB-18 done 2026-12-01:** `build:images` is back to automatic, on `tags: [aegis-build]`.
-  - **Pending:** a green run with pod placement and data-store stability recorded, then only-changed-image rebuilds. A registry-backed cache follows.
+  - **Pipeline 87 (`7dd64c4`) green, 26/26 jobs.** It is the first run that builds and pushes all 15 images.
+    - **Placement:** all 15 build pods ran on `optiplex-tower` at `ci-build-low`.
+    - **Durations:** Node images 1.5–3.7 min (previously ~22 min), Java images 4.8–4.9 min (previously ~35 min), the rest under 2.5 min.
+    - **Tower stability:** the build window was 16:38–16:49 UTC, with 0 evictions and no data-store restarts. Two restarts fell outside the build window: `authentik-server` failed its startup probe during an unrelated homelab network outage (17:04–17:14), and `trivy-operator` has a long-standing crash loop (280 restarts before the run).
+  - **Pending:** only-changed-image rebuilds. A registry-backed cache follows.
 - [ ] Deploy runs the pre-rollout Jobs in §5.3 order, each as delete-previous → apply → wait `complete` (fixed Job names; pod templates are immutable; 9a spec), before the Deployments roll
 - [ ] `ci/deploy.sh`, `ci/rollback.sh`, `ci/smoke.sh`, `ci/release.sh` per §9.2/§9.6
 

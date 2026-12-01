@@ -74,4 +74,7 @@ We will:
   - `build:images` jobs run on `optiplex-tower`.
   - No data-store pod is evicted or restarted during a pipeline.
   - Build durations are recorded in the Phase 10 evidence.
-
+- **Verified 2026-12-01, pipeline 87:**
+  - all 15 builds on `optiplex-tower` at `ci-build-low`;
+  - Node images 1.5–3.7 min and Java images about 5 min, previously 22–35 min on the shared runner;
+  - no data-store pod restarted and no pod was evicted on the node during the build window.
