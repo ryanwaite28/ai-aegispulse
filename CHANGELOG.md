@@ -29,7 +29,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - A second GitLab Runner release whose job pods run only on `optiplex-tower`, for jobs tagged `aegis-build`.
   - PriorityClass `ci-build-low`, which never preempts, so the data stores always win. At most 3 builds at 2 CPU / 4 GiB each.
   - Owner applies it; the CI tag switch follows once the runner is online.
-  - **Disk reservation:** each build reserves 10 GiB of ephemeral storage. Pipeline 83's unreserved builds filled `optiplex`'s scratch disk, and the kubelet evicted 6 builds and a platform pod. Until MB-18, `build:images` is manual.
+  - **Disk reservation:** each build reserves 10 GiB of ephemeral storage. Pipeline 83's unreserved builds filled `optiplex`'s scratch disk, and the kubelet evicted 6 builds and a platform pod. Between pipeline 83 and MB-18, `build:images` was manual. With MB-18 done (runner #2 online, 2026-12-01), it runs automatically on `tags: [aegis-build]`.
 - **Phase 10a, CI image builds** ([ADR-0022](docs/adr/0022-ci-image-builds-kaniko.md)): kaniko from the maintained fork `osscontainertools/kaniko`, running in the unprivileged runner pod.
   - **Why not buildah:** it was tried first, and pipeline 81 failed all 15 builds because AppArmor on the nodes denies mounts.
   - **Build:** `ci/build.sh <image>` builds from `ci/images.tsv` (15 images, same Dockerfiles and args as compose).

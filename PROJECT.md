@@ -3393,7 +3393,8 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **Dedicated build runner** on `optiplex-tower` (ADR-0015 addendum, MB-18): job tag `aegis-build`, PriorityClass `ci-build-low`, at most 3 builds at 2 CPU / 4 GiB each.
   - **Pipeline 83:** migrate fixed and pushed. Six Node builds were evicted for ephemeral-storage pressure on `optiplex`, together with a `trivy-system` pod.
   - **Interim:** `build:images` is manual until MB-18, so no automatic build load lands on the shared nodes.
-  - **Pending:** MB-18, then the tag switch back to automatic, a green run, and only-changed-image rebuilds. A registry-backed cache follows.
+  - **MB-18 done 2026-12-01:** `build:images` is back to automatic, on `tags: [aegis-build]`.
+  - **Pending:** a green run with pod placement and data-store stability recorded, then only-changed-image rebuilds. A registry-backed cache follows.
 - [ ] Deploy runs the pre-rollout Jobs in §5.3 order, each as delete-previous → apply → wait `complete` (fixed Job names; pod templates are immutable; 9a spec), before the Deployments roll
 - [ ] `ci/deploy.sh`, `ci/rollback.sh`, `ci/smoke.sh`, `ci/release.sh` per §9.2/§9.6
 
