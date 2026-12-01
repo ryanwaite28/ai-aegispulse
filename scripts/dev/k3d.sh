@@ -103,7 +103,12 @@ run_job() { # name: apply one Job from the render and wait for it
   echo "job $1: $(kubectl -n "$ns" logs "$ok" --tail=1)"
 }
 kubectl apply -f "$render" -l app.kubernetes.io/name=aegispulse-jobs >/dev/null # the Jobs' shared ServiceAccount
-kubectl apply -f "$render" -l app.kubernetes.io/name=aegispulse-migrate-postgres >/dev/null # its ServiceAccount
+# the migration Job's ServiceAccount only (a label selector would create the Job itself early, before topology)
+"${py[@]}" -c '
+import sys, yaml
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    if d and d["kind"] == "ServiceAccount" and d["metadata"]["name"] == "aegispulse-migrate": print("---"); print(yaml.safe_dump(d))' "$render" |
+  kubectl apply -f - >/dev/null
 run_job aegispulse-mongo-rs-init
 run_job aegispulse-topology
 broker_init 1 # topic permissions need the exchanges the topology Job declared

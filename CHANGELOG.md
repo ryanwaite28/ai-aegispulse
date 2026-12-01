@@ -143,6 +143,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **First `deploy:dev` (pipeline 92).** The run got through Infisical sync (17/17), data stores and `mongo-rs-init`, then stopped on two issues.
+  - **Registry pulls failed with 403:** the project is internal. New InfisicalSecret `aegispulse-image-pull`, whose operator template renders a dockerconfigjson Secret from a GitLab deploy token (MB-19), and `components/image-pull` puts it on every dev/prod ServiceAccount. The sync check now counts `imagePullSecrets`.
+  - **Job order:** `migrate-postgres` started before topology, because applying the Jobs' ServiceAccounts by label also applied the Job. `deploy.sh` and `k3d.sh` now apply only the ServiceAccount documents.
 - **Intermittent Java image build failure under kaniko** (pipeline 90, `registry`): the snapshot hit a JVM perf-data file in `/tmp/hsperfdata_root` that Gradle's JVM deleted while kaniko was snapshotting. The Java build stage now runs with `-XX:-UsePerfData`; the runtime image is unchanged.
 - **MB-17 order conflict (owner-reported).** The runbook enabled Studio seeding before anything created the seed ConfigMap, and `register.sh` refused to run until seeding was enabled.
   - **Fix:** `register.sh` now stages first. It creates the Secret and ConfigMap with real AegisPulse entries (never an empty list), prints `STAGED` and the values change, and skips the Studio restart. The owner then enables seeding, and a re-run verifies.

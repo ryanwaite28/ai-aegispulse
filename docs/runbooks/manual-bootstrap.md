@@ -34,6 +34,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-16 | Infisical `/cases`: `AUDIT_HMAC_KEYS` (`dev-1:`/`prod-1:` + 32 random bytes, base64) and `AUDIT_HMAC_KEY_ID` per environment (ADR-0019). Generated once, **never regenerated or deleted**: entries signed with a key need it to verify | Phase 9 first deploy of cases | Infisical admin | **DONE** 2026-11-30 (dev, prod; owner-reported; never regenerate) |
 | MB-17 | LibreDB Studio: enable seed connections once (shared release, owner confirms), then run `deploy/libredb/register.sh register dev` / `prod` after each environment's first apply (ADR-0021) | Phase 9 first apply (per env) | cluster operator | OPEN (Phase 9) |
 | MB-18 | Build runner on `optiplex-tower` (ADR-0015 addendum): PriorityClass `ci-build-low`, a project runner tagged `aegis-build`, Helm release `gitlab-runner-build` | Phase 10 image builds at usable speed | cluster admin + GitLab owner | **DONE** 2026-12-01: PriorityClass `ci-build-low` (-100, Never); release `gitlab-runner-build` (chart 0.91.2) with the reviewed config. After a token exposure the owner registered a replacement: instance runner **#3** `aegis-build (optiplex-tower)` is online (tags `aegis-build`, untagged off) and runs the builds on `optiplex-tower`. The old runner **#2** is paused and should be deleted |
+| MB-19 | Registry pull credentials: a GitLab deploy token (`read_registry`) per environment, entered in Infisical folder `/image-pull` (`IMAGE_PULL_USERNAME`, `IMAGE_PULL_TOKEN`) | every pod pulling `registry.rmwhs.com` images (first deploy) | GitLab owner + Infisical admin | OPEN |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -130,6 +131,23 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-19 — Registry pull credentials (Phase 10b, first deploy)
+Why: the project is `internal`, so `registry.rmwhs.com/apps/aegispulse/*` refuses anonymous pulls. The first `deploy:dev` stopped at the topology Job with `403 Forbidden`. The operator renders a `kubernetes.io/dockerconfigjson` Secret `aegispulse-image-pull` from Infisical folder `/image-pull`, and every AegisPulse ServiceAccount references it (`components/image-pull`).
+1. **GitLab:** apps/aegispulse → Settings → Repository → **Deploy tokens** → Add token:
+   - name `aegispulse-pull-dev`;
+   - expiry one year;
+   - scope **`read_registry` only**.
+
+   Copy the username and token; the token is shown once.
+2. **Infisical,** project **AegisPulse Dev**, environment Development:
+   - create folder `/image-pull`;
+   - add `IMAGE_PULL_USERNAME` (the deploy token's username) and `IMAGE_PULL_TOKEN` (the token).
+
+   Type both into the UI only, never into chat.
+3. **Prod later:** a separate token `aegispulse-pull-prod` in project **AegisPulse**, environment Production. Separate tokens can be revoked separately.
+- **Report back:** "MB-19 done (dev)". The agent then re-runs the deploy and checks that `aegispulse-image-pull` exists (type only, never contents).
+- **Rotate:** create a new deploy token and replace both values. The operator resyncs within 60 s. Revoke the old token in GitLab.
 
 ## MB-18 — Build runner on `optiplex-tower` (Phase 10, ADR-0015 addendum, ADR-0022)
 Why: the shared runner runs all 15 image builds next to lint and test jobs on the busy nodes, which took 22–35 min per image. The tower has 8 vCPU / 31 GiB, mostly idle. Build pods run there at the lowest priority, so the data stores always win.

@@ -61,6 +61,9 @@ def main(render: str, env: str) -> int:
                     used.add(ref["name"])
             used |= {s["secretRef"]["name"] for s in c.get("envFrom") or [] if s.get("secretRef")}
         used |= {v["secret"]["secretName"] for v in pod.get("volumes", []) if v.get("secret")}
+    for d in docs:  # registry pull Secrets are referenced from ServiceAccounts, not pod specs
+        if d["kind"] == "ServiceAccount":
+            used |= {s["name"] for s in d.get("imagePullSecrets") or []}
     bad += [f"Secret {n} is used but no InfisicalSecret syncs it" for n in sorted(used - synced - BOOTSTRAP)]
     bad += [f"InfisicalSecret syncs {n}, which nothing uses" for n in sorted(synced - used)]
     if CREDENTIALS in used:

@@ -92,8 +92,13 @@ run_job() {
   fi
   echo "deploy: job $1 complete"
 }
-apply -l app.kubernetes.io/name=aegispulse-jobs
-apply -l app.kubernetes.io/name=aegispulse-migrate-postgres
+# The Jobs' ServiceAccounts only: a label selector would also create the migrate-postgres Job early (first dev deploy,
+# pipeline 92, started it before the topology Job), so apply just the ServiceAccount documents.
+python3 -c '
+import re, sys
+for doc in open(sys.argv[1]).read().split("\n---\n"):
+    if re.search(r"^kind: ServiceAccount$", doc, re.M) and re.search(r"^  name: aegispulse-(jobs|migrate)$", doc, re.M):
+        print("---"); print(doc)' "$work/render.yaml" | kubectl apply -f - >/dev/null
 run_job aegispulse-mongo-rs-init
 run_job aegispulse-topology
 run_job aegispulse-migrate-postgres

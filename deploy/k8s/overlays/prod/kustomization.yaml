@@ -9,6 +9,7 @@ resources:
   - edge-options.yaml # build-time options (rate limit), never deployed
 components:
   - ../../components/edge-options # values in edge-options.yaml
+  - ../../components/image-pull # registry pull Secret on every ServiceAccount (MB-19)
 configMapGenerator:
   - name: aegispulse-env-config
     options:

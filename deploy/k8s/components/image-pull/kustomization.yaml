@@ -1,0 +1,12 @@
+# Registry pull credentials for dev/prod (MB-19): every AegisPulse ServiceAccount (all pods run as one of them) gets
+# imagePullSecrets aegispulse-image-pull, synced by the InfisicalSecret of the same name. Not used by k3d-local, which
+# imports images locally.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: { kind: ServiceAccount }
+    patch: |-
+      - op: add
+        path: /imagePullSecrets
+        value:
+          - name: aegispulse-image-pull

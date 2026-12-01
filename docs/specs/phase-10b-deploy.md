@@ -5,7 +5,7 @@
 | Phase / slice | 10 / 10b |
 | Requirements | PROJECT.md §9.2 (deploy script sequence, release record), §9.6 (rollback), §5.3 (pre-rollout Job order), §9.8 / ADR-0020 (`feature/project` → dev), NFR-13 (forward-only migrations) |
 | Owner runtime(s) | `ci/deploy.sh`, `ci/rollback.sh`, `ci/lib/kube-login.sh`, `.gitlab-ci.yml` (`check:deploy-render`, `deploy:dev`), `ci/install-k8s-tools.sh` (kubectl) |
-| Status | SOURCE-IMPLEMENTED; offline tests pass; MB-12 done 2026-12-01 (GitLab CE 19.5.5); first run PENDING |
+| Status | SOURCE-IMPLEMENTED; MB-12 done 2026-12-01 (GitLab CE 19.5.5). The first run (pipeline 92) reached the topology Job: 17 InfisicalSecrets synced, stores ready, mongo-rs-init complete. It stopped on registry pulls (403) → MB-19 |
 
 ## Behaviour
 1. **Login.** The job logs in as the namespace-scoped CI deployer (MB-07 Role) with `AEGIS_DEPLOY_SA_TOKEN_{DEV,PROD}` (MB-12).
@@ -36,6 +36,12 @@
 - **MB-09 topic pass:** run it right after the first `aegispulse-topology` Job, because services need topic permissions on the exchanges it declares. Until then their publishes fail and are retried by the kit.
 - **MB-15:** sign in as the platform admin and change the generated password.
 - **MB-17:** stage → enable seeding → verify.
+
+## First run findings (pipeline 92, 2026-12-01)
+- **Image pulls:** the registry refused anonymous pulls (project `internal`).
+  - **Fix:** InfisicalSecret `aegispulse-image-pull`, rendered by the operator template into a dockerconfigjson Secret, and `components/image-pull` adds it to every ServiceAccount (dev/prod). Credentials come from a GitLab deploy token (MB-19).
+  - **Verified:** a server-side dry run as the dev CI deployer passed the CRD and the admission policy.
+- **Job order:** applying the Jobs' ServiceAccounts by label also created the `migrate-postgres` Job before topology. `deploy.sh` and `k3d.sh` now apply only the ServiceAccount documents.
 
 ## Validation (done, offline)
 In the CI image (`uv:0.13.9-python3.13-trixie-slim` + `ci/install-k8s-tools.sh`), with fake digests:

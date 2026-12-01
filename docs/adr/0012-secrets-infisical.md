@@ -43,6 +43,7 @@ The source specifies Infisical, which is already self-hosted on the cluster. The
   - The bootstrap no longer creates `aegispulse-infisical-auth` or its `system:auth-delegator` binding. This supersedes "authenticated with Kubernetes Auth … Universal Auth is the fallback" above.
   - **Dev values move.** The development values move to the new project. Re-run the seeder there, and re-enter the owner-entered dev values (MB-16 audit keys, MB-15 email, MB-10 OTLP header). Nothing was deployed yet, so no running data depends on the old dev values. Afterwards, the Development environment of project AegisPulse is deleted, so the prod Viewer holds no dev data either.
   - This supersedes the "Actual layout" project/environment line above.
+  - **Registry pull credentials** (2026-12-01) follow the same path: folder `/image-pull` (a GitLab deploy token with `read_registry`, MB-19) → InfisicalSecret `aegispulse-image-pull` with an operator template → a `kubernetes.io/dockerconfigjson` Secret referenced by every AegisPulse ServiceAccount.
 
 ## Consequences
 - The cluster must have the Infisical Operator installed and verified (Phase 9 bootstrap).

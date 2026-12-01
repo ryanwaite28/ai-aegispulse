@@ -3403,7 +3403,9 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] `ci/deploy.sh`, `ci/rollback.sh`, `ci/smoke.sh`, `ci/release.sh` per §9.2/§9.6 — 10b, 2026-12-01 ([spec](docs/specs/phase-10b-deploy.md)):
   - **Written:** `ci/deploy.sh` (pinned digests, InfisicalSecret readiness, §5.3 Job order, rollouts, automatic rollback to the previous release, release record) and `ci/rollback.sh`. Both log in through `ci/lib/kube-login.sh`.
   - **Pipeline:** `check:deploy-render` on every build pipeline; `deploy:dev` gated on the MB-12 token.
-  - **Offline tests pass.** The first run needs MB-12.
+  - **Offline tests pass.**
+  - **First run (pipeline 92):** InfisicalSecret sync (17/17), data stores, and `mongo-rs-init` all succeeded. It stopped on registry pulls (403).
+  - **Fix:** pull Secret via InfisicalSecret template plus `components/image-pull` (MB-19). The Job-order bug was fixed at the same time.
   - **Still to write:** `ci/smoke.sh` and `ci/release.sh`.
 
 #### Workstream: Security gates
