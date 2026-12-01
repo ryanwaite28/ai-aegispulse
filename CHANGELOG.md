@@ -25,6 +25,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **Dev sleep/wake** (`ci/env-sleep.sh`, `ci/env-wake.sh`, `ci/lib/env-power.sh`, `make env-sleep|env-wake ENV=dev|local`).
+  - Scales a non-prod namespace to zero and back, keeping data: replicas are recorded in an annotation, CronJobs are suspended and resumed, and wake brings stores up first.
+  - Idempotent; refuses prod by name and by label. Verified on k3d: state restored exactly.
 - **Admission policy `aegispulse-infisicalsecret-scope`** (`deploy/k8s/bootstrap/cluster`, NFR-06, ADR-0012 addendum). Found by the Phase 9 gap review.
   - **The gap:** the Infisical operator reads credentials from any namespace an InfisicalSecret names, so a dev CI token could have synced prod secrets into `aegispulse-dev`.
   - **The policy:** a built-in ValidatingAdmissionPolicy in the cluster-admin bootstrap. In AegisPulse namespaces, InfisicalSecrets must use Universal Auth with the namespace's own credentials, write outputs only to that namespace, and target their environment's project and the AegisPulse Infisical host.

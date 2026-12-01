@@ -2685,7 +2685,7 @@ Scripted in `deploy/bootstrap/*.sh`; each script is idempotent and re-read befor
 | `make demo` / `make chaos SCENARIO=<name>` | demo + chaos scripts |
 | `make k3d-up` / `make k3d-down` | optional parity cluster |
 | `make trigger JOB=<job>` | run a scheduler-trigger job locally |
-| `make env-sleep ENV=dev` / `make env-wake ENV=dev` | scale the dev namespace to zero / back (prod is refused) |
+| `make env-sleep ENV=dev` / `make env-wake ENV=dev` | scale the dev namespace (or `ENV=local`, k3d) to zero / back, keeping data; prod is refused |
 | `make env-reset ENV=dev` | wipe and reseed dev data (prod is refused) |
 
 ### 9.6 Release, Versioning & Rollback
@@ -3322,7 +3322,12 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] Ingresses (`nginx-external`, `ssl-redirect: "false"`, SSE and body-size annotations §5.9) — 9a1: three Ingresses with per-overlay hosts; SSE path annotations with FR-SSE-01 (Phase 17)
 - [ ] Topology Job, migration Jobs, seed Job (demo tenant only) — 9a1: Postgres migration + registry bootstrap Jobs; 9a2: Mongo rs-init, Mongo migration (events image), buckets and topology Jobs (`aegispulse-tools` image), all but topology and bootstrap run on k3d; the tools image's topology run verified against compose; seed Job moved to 9c with `make env-reset`
 - [ ] `overlays/dev` (namespace `aegispulse-dev`, `*.rmwhs-dev.space` hosts, reduced requests, dev quota, `JWT_AUDIENCE=aegispulse-dev`), `overlays/prod` (namespace `aegispulse`, `*.rmwhs.com` hosts, full requests, gateway ×2), and `overlays/k3d-local`; a CI check fails if an overlay references the other environment's hostnames, namespace, vhost, or buckets
-- [ ] `ci/env-sleep.sh` / `env-wake` (dev only; refuses `prod`) + nightly schedule; `make env-reset ENV=dev`
+- [ ] `ci/env-sleep.sh` / `env-wake` (dev only; refuses `prod`) + nightly schedule; `make env-reset ENV=dev` — 2026-12-01:
+  - **Scripts:** `ci/env-sleep.sh` / `ci/env-wake.sh` (`ci/lib/env-power.sh`) and `make env-sleep|env-wake ENV=dev|local`.
+  - **Behaviour:** CronJobs are suspended, then Deployments and then StatefulSets are scaled to 0, with replicas recorded in `aegispulse.io/awake-replicas`. Wake restores stores first and waits for them to be ready. Both are idempotent.
+  - **Safety:** prod is refused by name and by the namespace label. Only namespace-scoped patches are used, which fit the CI deployer Role (no `*/scale`).
+  - **Verified on k3d:** a sleep → sleep → wake → wake cycle restored all 23 workloads' replicas and CronJob states exactly.
+  - **Left for Phase 10:** the `env:sleep:dev` nightly pipeline job, and `env-reset`, which re-runs the init Jobs through the deploy job.
 - [ ] Cross-environment isolation test: from a dev pod, connections to prod services and datastores fail; a dev-issued JWT is rejected by prod (`aud` and keys differ)
 - [x] `ci/lint-k8s.sh`: `kustomize build | kubeconform -strict` + `trivy config` + `ci/check-resource-budget.sh` (+ cross-environment isolation and secret-reference ⊆ catalog checks); `make lint-k8s` passes for dev, prod and both bootstrap renders; CI job `lint:manifests` (pinned, checksum-verified tools via `ci/install-k8s-tools.sh`)
 

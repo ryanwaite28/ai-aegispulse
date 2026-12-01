@@ -150,9 +150,13 @@ k3d-smoke: ## Smoke the k3d cluster through port-forwards (gateway /readyz + JWK
 	@scripts/dev/k3d.sh smoke
 k3d-down: ## Delete the k3d parity cluster
 	@scripts/dev/k3d.sh down
-env-sleep env-wake env-reset: ## Dev namespace sleep/wake/reset (refuses prod)
+env-sleep: ## Scale a non-prod namespace to zero, keeping data (ENV=dev|local; refuses prod)
+	@ci/env-sleep.sh $(ENV)
+env-wake: ## Wake a slept non-prod namespace, stores first (ENV=dev|local; refuses prod)
+	@ci/env-wake.sh $(ENV)
+env-reset: ## Wipe and reseed dev data (refuses prod); needs the Phase 10 deploy job to re-run the init Jobs
 	@if [ "$(ENV)" = "prod" ]; then echo "refused: $@ never targets prod (ADR-0014)" >&2; exit 1; fi
-	$(call not_yet,Phase 9)
+	$(call not_yet,Phase 10)
 
 # ---------------------------------------------------------------- tools
 .PHONY: objectstore-compat
