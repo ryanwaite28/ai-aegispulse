@@ -46,3 +46,20 @@ No message contains a value. Afterwards `make k3d-up` restored every Secret, and
   - the first real sync (`kubectl get infisicalsecrets` Ready);
   - the identity ids replacing `PENDING-MB-08`;
   - the NFR-06 negative test (a dev identity cannot sync prod).
+
+## Admission policy `aegispulse-infisicalsecret-scope` (2026-12-01)
+- **Applied** with the MB-07 re-run on the homelab cluster (`validatingadmissionpolicy… created`, binding `created`).
+- **Live test:** `kubectl apply --dry-run=server --as system:serviceaccount:<ns>:aegispulse-ci-deployer`, using the rendered overlay CRs. Nothing was persisted: `kubectl get infisicalsecrets -A` shows 0.
+
+| CI token | Case | Result | Message |
+|---|---|---|---|
+| aegispulse-dev | dev CR as rendered | allowed | |
+| aegispulse | prod CR as rendered | allowed | |
+| aegispulse-dev | credentialsRef → `aegispulse` | denied | credentialsRef must be this namespace's aegispulse-infisical-universal-auth |
+| aegispulse-dev | projectId/envSlug → prod | denied | secretsScope must be this environment's own Infisical project and environment |
+| aegispulse-dev | managed Secret in `aegispulse` | denied | every managed Secret must be in this namespace |
+| aegispulse-dev | other hostAPI | denied | hostAPI must be the AegisPulse Infisical instance |
+
+- **Before applying:** 8/8 scenarios on k3d against the real CRD, which also covered an extra auth method and a legacy token reference.
+- **Operator identities (MB-08):** each is a Viewer of its own environment's project only. Credentials Secrets are present in both namespaces (checked by key names only).
+- **Pending:** the runtime sync (`InfisicalSecret` → `Ready`) at the first pipeline deploy.

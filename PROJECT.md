@@ -3362,7 +3362,10 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **Admission policy:** ValidatingAdmissionPolicy `aegispulse-infisicalsecret-scope` (`deploy/k8s/bootstrap/cluster`, applied with MB-07). In AegisPulse namespaces it denies any InfisicalSecret that uses another namespace's credentials or outputs, another auth method, another environment's project, or another Infisical host. That closes the CI-token path, which lint alone cannot.
   - **Tested on k3d** against the real CRD: 8/8 scenarios.
   - **Lint:** ties the policy's project map to the catalog.
-  - **Pending:** apply in the cluster and run the live negative test.
+  - **Applied 2026-12-01 (MB-07 re-run). Live server-side dry runs as each namespace's CI deployer: 6/6.**
+    - Allowed: the rendered dev and prod CRs.
+    - Denied: borrowing prod credentials, reading the prod project, writing into prod, and another host ([evidence](docs/evidence/phase-09b.md)).
+  - **Still open:** the runtime sync itself, at the first deploy.
 - [ ] Phase 10: third-party images (postgres, mongo, redis, alpine, seaweedfs, clamav, node base) are mirrored to `registry.rmwhs.com` and pinned by digest in the overlays; the prod digest-only lint covers every image
 - [ ] Minor hardening: the Mongo keyfile goes in a `medium: Memory` emptyDir; strip npm/corepack from the Node final stages (or correct the Dockerfile comments)
 - [ ] Webhook KEK re-wrap (found writing the 9b rotation runbook): ingestion holds one KEK and cannot open secrets sealed under a previous version, so a KEK rotation today forces every source secret to rotate. A one-shot re-wrap job that holds the old and new KEK, re-seals every `ingestion.webhook_secrets` row and bumps `kek_version` (FR-WHK-01). Until then the runbook's compromise path applies
