@@ -6,6 +6,9 @@ resources:
   - ../../base
   - ../../secrets # InfisicalSecret CRs (Phase 9b)
   - pdb.yaml
+  - edge-options.yaml # build-time options (rate limit), never deployed
+components:
+  - ../../components/edge-options # values in edge-options.yaml
 configMapGenerator:
   - name: aegispulse-env-config
     options:

@@ -25,6 +25,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **Edge options per environment** (`deploy/k8s/overlays/<env>/edge-options.yaml`, `components/edge-options`).
+  - The API Ingress rate limit (`apiLimitRps`, `apiLimitBurstMultiplier`) is set per environment, adjustable with a one-line change. `"0"` disables it; ingress-nginx v1.15.1 skips rate limiting at 0 (checked in its source).
+  - The options ConfigMap is build-time only and never deployed. Default renders are byte-identical to before.
+  - A lint check requires whole-number values (negative-tested).
 - **Owner-step automation (MB-08, MB-10, MB-11).** The operator runs each script from their own shell; credentials come only from that environment.
   - **`scripts/infisical/operator_identities.py` (MB-08):** sets up each operator identity, with Viewer access to its own environment's project only (see Changed).
     - Paths and request bodies come from Infisical v0.167.0's OpenAPI.

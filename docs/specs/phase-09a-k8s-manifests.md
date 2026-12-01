@@ -50,7 +50,7 @@ deploy/k8s/
 
 ## Edge (§5.9)
 Three Ingresses (`aegispulse-console`, `aegispulse-api`, `aegispulse-objects`) with `ingressClassName: nginx-external` and `ssl-redirect: "false"`.
-- **API:** `limit-rps 20`, burst ×3, `proxy-body-size 2m`. The SSE paths (Phase 17) get `proxy-buffering off` and `proxy-read-timeout 3600`.
+- **API:** `limit-rps` and burst multiplier from `overlays/<env>/edge-options.yaml` (default 20 and ×3; `"0"` disables the ingress limit), `proxy-body-size 2m`. The SSE paths (Phase 17) get `proxy-buffering off` and `proxy-read-timeout 3600`.
 - **Objects:** `proxy-body-size 100m`, `proxy-request-buffering off`.
 - **Hosts:** each overlay names only its own environment's hosts.
 

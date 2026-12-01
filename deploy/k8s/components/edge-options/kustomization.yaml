@@ -1,0 +1,17 @@
+# Edge options (PROJECT.md §5.9): copies each overlay's edge-options.yaml values into the API Ingress annotations, so the
+# per-client rate limit can be adjusted or disabled per environment without editing manifests. The options ConfigMap is
+# build-time only (config.kubernetes.io/local-config) and never reaches the cluster. Every overlay that includes this
+# component must provide a ConfigMap named aegispulse-edge-options (see overlays/*/edge-options.yaml).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+replacements:
+  - source: { kind: ConfigMap, name: aegispulse-edge-options, fieldPath: data.apiLimitRps }
+    targets:
+      - select: { kind: Ingress, name: aegispulse-api }
+        fieldPaths: ["metadata.annotations.[nginx.ingress.kubernetes.io/limit-rps]"]
+        options: { create: true }
+  - source: { kind: ConfigMap, name: aegispulse-edge-options, fieldPath: data.apiLimitBurstMultiplier }
+    targets:
+      - select: { kind: Ingress, name: aegispulse-api }
+        fieldPaths: ["metadata.annotations.[nginx.ingress.kubernetes.io/limit-burst-multiplier]"]
+        options: { create: true }

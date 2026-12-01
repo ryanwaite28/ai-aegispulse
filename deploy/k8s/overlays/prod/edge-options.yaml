@@ -1,0 +1,14 @@
+# Edge options for this environment (PROJECT.md §5.9; applied by components/edge-options). Build-time only: kustomize
+# drops this ConfigMap from the render. Change a value, commit, and the next deploy updates the API Ingress.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegispulse-edge-options
+  annotations:
+    config.kubernetes.io/local-config: "true"
+data:
+  # Requests per second per client IP on the API host (ingress-nginx limit-rps). "0" disables the ingress limit; the
+  # app-level limits still apply (FR-AUTH-01 login throttling, FR-FILE-03 upload quotas, webhook HMAC).
+  apiLimitRps: "20"
+  # Burst allowance as a multiple of apiLimitRps (ingress-nginx limit-burst-multiplier). Ignored when apiLimitRps is "0".
+  apiLimitBurstMultiplier: "3"

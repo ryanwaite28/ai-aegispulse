@@ -30,8 +30,6 @@ metadata:
     app.kubernetes.io/part-of: aegispulse
   annotations:
     nginx.ingress.kubernetes.io/ssl-redirect: "false"
-    nginx.ingress.kubernetes.io/limit-rps: "20"
-    nginx.ingress.kubernetes.io/limit-burst-multiplier: "3"
     nginx.ingress.kubernetes.io/proxy-body-size: 2m
 spec:
   ingressClassName: nginx-external

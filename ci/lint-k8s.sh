@@ -58,6 +58,16 @@ bad = [d["kind"] + "/" + d["metadata"]["name"] for d in yaml.safe_load_all(open(
 sys.exit(1 if bad else 0)' "$f" "$ns" || fail=1
   done
 done
+for f in "$out"/overlays-*.yaml; do # edge options (components/edge-options): API rate limit set, whole numbers, 0 = off
+  uv run -q --no-project --with pyyaml==6.0.4 python -c '
+import re, sys, yaml
+api = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] == "Ingress" and d["metadata"]["name"] == "aegispulse-api"]
+ann = api[0]["metadata"].get("annotations") or {} if api else {}
+bad = [k for k in ("limit-rps", "limit-burst-multiplier")
+       if not re.fullmatch(r"[0-9]+", str(ann.get("nginx.ingress.kubernetes.io/" + k, "")))]
+[print("FAIL", sys.argv[1].rsplit("/", 1)[-1] + ": aegispulse-api", k, "missing or not a whole number (edge-options.yaml)") for k in bad]
+sys.exit(1 if bad or not api else 0)' "$f" || fail=1
+done
 for f in "$out"/bootstrap-*.yaml "$out"/overlays-k3d-local.yaml; do # every Namespace enforces Pod Security restricted
   uv run -q --no-project --with pyyaml==6.0.4 python -c '
 import sys, yaml

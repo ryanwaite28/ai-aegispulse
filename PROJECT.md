@@ -548,7 +548,7 @@ Each NFR is a measurable policy. "Evidence" names the automated or runtime check
 - **AuthN/Z**: §2.2; RBAC enforced in service layers; least privilege for DB/broker/storage users (§5.7).
 - **Input handling**: all external inputs validated by schemas (Zod / Bean Validation / Pydantic) with size limits; raw body size limits at ingress (webhooks 1 MiB, JSON APIs 256 KiB); parameterized SQL only; Mongo queries built from typed filters (no `$where`, operator injection blocked by schema); object keys generated server-side only (path traversal impossible by construction).
 - **Web**: strict CORS (console origin only), security headers (CSP `default-src 'self'`, HSTS at Cloudflare, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`), no cookies for auth (Bearer tokens; refresh token in memory + `sessionStorage` fallback documented as a portfolio trade-off).
-- **Rate limits**: Cloudflare WAF rules + ingress-nginx `limit-rps` per IP; per-tenant business quotas in owning services (FR-FILE-03, FR-AUTH-01).
+- **Rate limits**: ingress-nginx `limit-rps` per IP, set per environment in `deploy/k8s/overlays/<env>/edge-options.yaml` (`apiLimitRps`, `apiLimitBurstMultiplier`; `"0"` disables it); Cloudflare custom WAF rules are optional (§5.9); per-tenant business quotas in owning services (FR-FILE-03, FR-AUTH-01).
 - **Supply chain**: pinned base images by digest, SBOM (Syft, CycloneDX) per image, cosign signatures verified at deploy, Trivy/GitLab scanners block Critical/High with no fix-available exceptions tracked in `.trivyignore` with expiry.
 - **PII**: synthetic only; masking per §1.4.2; restricted collection access limited to `COMPLIANCE_AUDITOR`.
 - **Audit retention**: audit log retained 7 years (no TTL); events per tenant retention; restricted 7 years.
@@ -1036,12 +1036,12 @@ No `svc_*` or `mig_*` role has cross-schema privileges; RLS enabled with `FORCE 
 ### 5.9 DNS & Edge
 - Cloudflare proxied records → the same tunnel: `aegispulse`, `aegispulse-api`, `aegispulse-objects` under `rmwhs.com` (**prod**) and under `rmwhs-dev.space` (**dev**). No apex binding on either domain, and hostnames stay one label deep so Universal SSL covers them.
 - ingress-nginx routes by `Host`: each namespace's Ingress objects declare only that environment's hostnames, so a request can never cross environments.
-- Ingress annotations: `nginx.ingress.kubernetes.io/ssl-redirect: "false"`; API host adds `limit-rps: "20"`, `limit-burst-multiplier: "3"`, `proxy-body-size: "2m"`; objects host `proxy-body-size: "100m"`, `proxy-request-buffering: "off"`.
+- Ingress annotations: `nginx.ingress.kubernetes.io/ssl-redirect: "false"`; API host adds `limit-rps` / `limit-burst-multiplier` from the overlay's `edge-options.yaml` (default `20` / `3`, adjustable, `"0"` disables; applied by `components/edge-options`, lint-checked as whole numbers), `proxy-body-size: "2m"`; objects host `proxy-body-size: "100m"`, `proxy-request-buffering: "off"`.
 - Cloudflare WAF custom rules: rate limit `/v1/auth/login` (10/min/IP), `/webhooks/*` (120/min/IP); block non-`POST` on `/webhooks/*`.
   - **Owner decision (2026-12-01).** These custom rules are optional and are not configured: both zones are on Cloudflare's free tier, and its managed WAF is already applied.
   - **Controls that remain:**
     - per-(tenant, email) login throttling, 5 per 15 min → `429 AUTH_RATE_LIMITED` (FR-AUTH-01);
-    - ingress-nginx `limit-rps: 20`, burst ×3, per IP on the API host;
+    - ingress-nginx `limit-rps` per IP on the API host (default 20, burst ×3; adjust or disable in the overlay's `edge-options.yaml`). It is only as good as the client IP the shared controller derives; see the 9c real-IP item;
     - webhook HMAC with a replay window (FR-WHK).
   - `scripts/cloudflare/edge.py` can add the rules later without touching other rules.
   - **Hostnames:** all six already reach ingress-nginx through the existing tunnel (wildcard routing). Verified 2026-12-01: each returns the ingress-nginx 404 until AegisPulse Ingresses exist.
@@ -1144,6 +1144,7 @@ aegispulse/
 │   ├── k8s/base/                      # netpols, deployments, statefulsets, cronjobs, jobs, ingresses
 │   ├── k8s/overlays/{dev,prod,k3d-local}/
 │   ├── k8s/components/dev-sizing/     # Kustomize Component: dev requests/PVCs/replicas, shared by dev + k3d-local
+│   ├── k8s/components/edge-options/   # Kustomize Component: copies overlays/<env>/edge-options.yaml (API rate limit) into the Ingress
 │   ├── k8s/bootstrap/{base,dev,prod}/ # cluster-admin only (MB-07): namespaces, ResourceQuota, LimitRange, CI deployer RBAC
 │   ├── k8s/k3d-platform/              # k3d-only RabbitMQ stand-in (+ init Job); never referenced by dev/prod (lint)
 │   ├── libredb/                       # LibreDB Studio seed entries + operator registration script (ADR-0021)
@@ -3346,7 +3347,11 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 #### Workstream: Review follow-ups (security + architecture review of 9a/9e, 2026-11-30)
 - [ ] 9c: egress precision. Replace the runtimes' and CronJobs' "any AegisPulse pod" egress with explicit destination pods and ports from the §5.7.4 caller matrix. Narrow registry ingress to its listed callers. The orchestrator's 443 egress goes to the ntfy destination only. Every `0.0.0.0/0` exception also excludes `169.254.0.0/16`, `127.0.0.0/8` and `0.0.0.0/8`
 - [ ] 9c / MB-11: objects host. A Cloudflare WAF rule admits only presigned requests (`X-Amz-Signature`) and blocks bucket-level/list operations; the object-store `admin` identity is used only by the buckets Job
-- [ ] 9c: read-only check that `nginx-external` trusts `CF-Connecting-IP` from cloudflared, so `limit-rps` is per client and not global. Record it in the evidence
+- [ ] 9c: read-only check that `nginx-external` trusts `CF-Connecting-IP` from cloudflared, so `limit-rps` is per client and not global. Record it in the evidence — **checked read-only 2026-12-01:**
+  - **Config:** controller v1.15.1 has `use-forwarded-headers: true`, `forwarded-for-header: X-Forwarded-For` and `compute-full-forwarded-for: true`, and no `proxy-real-ip-cidr`, so every source is trusted. cloudflared runs outside the cluster.
+  - **Risk (from the config; not exercised, because nothing is deployed yet):** a client-supplied `X-Forwarded-For`, which Cloudflare appends to, can become the "client IP". The per-IP `limit-rps` could then be bypassed with spoofed values. This matters more now that the §5.9 Cloudflare rate rules are off.
+  - **Fix (owner, shared ingress):** set `forwarded-for-header: CF-Connecting-IP`, plus `proxy-real-ip-cidr` = the cloudflared host address(es).
+  - **Verify after the first deploy:** two requests with different spoofed `X-Forwarded-For` values must share one rate-limit bucket.
 - [ ] 9b: each Infisical operator identity can read only its own environment (a dev CI token must not be able to sync prod secrets into `aegispulse-dev` via an `InfisicalSecret` CR)
 - [ ] Phase 10: third-party images (postgres, mongo, redis, alpine, seaweedfs, clamav, node base) are mirrored to `registry.rmwhs.com` and pinned by digest in the overlays; the prod digest-only lint covers every image
 - [ ] Minor hardening: the Mongo keyfile goes in a `medium: Memory` emptyDir; strip npm/corepack from the Node final stages (or correct the Dockerfile comments)
