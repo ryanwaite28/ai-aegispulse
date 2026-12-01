@@ -25,6 +25,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **Phase 10b, deploy** ([spec](docs/specs/phase-10b-deploy.md)).
+  - **`ci/deploy.sh`:** pins this pipeline's 15 digests, waits for InfisicalSecret `ReadyToSyncSecrets`, runs the §5.3 Jobs in order, applies the runtimes and waits for their rollouts. On failure it rolls back automatically to the previous release, fetched from the last deploy job's artifacts. It writes a release record.
+  - **`ci/rollback.sh`:** re-applies a release's digests to the runtimes only.
+  - **`ci/lib/kube-login.sh`:** builds a 0600 kubeconfig from the MB-12 token.
+  - **Pipeline:** `check:deploy-render` (dev and prod renders fully pinned) runs on every build pipeline; `deploy:dev` appears once the dev token exists.
+  - **Tools:** `kubectl` v1.36.3 is added to the sha256-pinned CI tool installer.
+  - **Tested offline** in the CI image: pinning plus 5 failure guards. MB-12 steps are in the runbook.
 - **Dedicated build runner design** (ADR-0015 addendum, MB-18, `deploy/bootstrap/gitlab-runner-build/`).
   - A second GitLab Runner release whose job pods run only on `optiplex-tower`, for jobs tagged `aegis-build`.
   - PriorityClass `ci-build-low`, which never preempts, so the data stores always win. At most 3 builds at 2 CPU / 4 GiB each.

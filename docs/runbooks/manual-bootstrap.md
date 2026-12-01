@@ -27,7 +27,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-09 | RabbitMQ vhosts `aegispulse-dev`/`-prod`, per-service users, `aegis_topology` (§9.3 5) | Phase 9 | RabbitMQ admin | **PARTIAL** 2026-12-01: users pass done and verified read-only (`rabbitmqctl list_vhosts/list_users`: vhosts `aegispulse-dev`/`-prod`, 11 users each, no tags); topic pass after the first topology Job per environment |
 | MB-10 | OpenObserve org/streams + ingestion token into Infisical (§9.3 7) | Phase 9 observability | OpenObserve admin | **PARTIAL** 2026-11-30: org + ingestion token done (owner-reported); alerts load with `scripts/observability/load_alerts.py` once ntfy exists (Phase 18) and the metrics have data |
 | MB-11 | Cloudflare tunnel hostnames + WAF on both zones (§9.3 6) | Phase 9/10 ingress | Cloudflare admin | **DONE** 2026-12-01 (no change needed): the six hostnames already reach ingress-nginx through the existing tunnel (each returns the nginx 404, verified from outside). Custom WAF rules not configured: free tier with the managed WAF, owner decision recorded in PROJECT.md §5.9; `scripts/cloudflare/edge.py` stays available |
-| MB-12 | GitLab: protections, `dev`/`prod` environments, CI variables, schedules (§9.3 8) | Phase 10 pipeline | GitLab owner | OPEN (Phase 10) |
+| MB-12 | GitLab: protections, `dev`/`prod` environments, CI variables, schedules (§9.3 8) | Phase 10 pipeline | GitLab owner | OPEN: needed for the first `deploy:dev` (Phase 10b ready); steps below |
 | MB-13 | cosign key pair → GitLab variables; public key committed (§9.3 9) | Phase 10 sign/deploy | GitLab owner | OPEN (Phase 10) |
 | MB-14 | k3s: upgrade the server to the agents' minor; add Tailscale IP to `tls-san` (K3S_CONTEXT §8) | cluster hygiene | cluster admin | **DONE** 2026-11-30 (`tls-san` includes the Tailscale IP; `kubectl get nodes` works without `--tls-server-name`; all nodes v1.36.3) |
 | MB-15 | First `PLATFORM_ADMIN` in dev/prod (FR-TEN-09): set `PLATFORM_ADMIN_BOOTSTRAP_EMAIL` in Infisical `/registry`, re-run `seed.py` (adds the password), run the bootstrap Job at first deploy, then log in and change the password | Phase 9/10 first deploy | operator | **PARTIAL** 2026-11-30: bootstrap email set, seeder re-run (owner-reported); bootstrap Job + first login at first deploy |
@@ -102,6 +102,34 @@ uv run python -I scripts/cloudflare/edge.py --account-id <id> --tunnel-id <id> -
 - **DNS:** proxied CNAMEs point to the tunnel.
 - **WAF (§5.9):** the rules are marked with an `aegispulse:` description.
 - **Other settings are left alone:** other hostnames, DNS records and WAF rules are kept. A conflicting record of another type stops the run.
+
+## MB-12 — GitLab protections, environments and the dev deployer token (Phase 10b)
+Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer from MB-07. Its token is a **protected** variable, so the branch must be protected too.
+1. **Protect branches** (apps/aegispulse → Settings → Repository → Protected branches):
+   - `feature/project`: allowed to push = Maintainers, allowed to merge = Maintainers, force push off. Branch deletion is blocked by protection.
+   - `main`: allowed to push = **No one**, allowed to merge = Maintainers, force push off.
+
+   Then, under Settings → Merge requests:
+   - merge method **Fast-forward merge**;
+   - "Pipelines must succeed" on;
+   - approvals: 1 (owner).
+
+   Protect tags `v*` (Settings → Repository → Protected tags): create = Maintainers.
+2. **Environments** (Operate → Environments): create `dev` and `prod`. Under Settings → CI/CD → Protected environments, protect `prod`, with deploy allowed to Maintainers and approval required.
+3. **Dev deployer token**, minted from your own shell with cluster-admin. It is a bound token that expires in one year; rotation is in key-rotation.md G.
+   ```bash
+   kubectl -n aegispulse-dev create token aegispulse-ci-deployer --duration=8760h
+   ```
+   Paste the output straight into Settings → CI/CD → Variables → **Add variable**:
+   - key `AEGIS_DEPLOY_SA_TOKEN_DEV`;
+   - **Protected** on, **Masked** on;
+   - environment scope `dev`;
+   - "Expand variable reference" off.
+
+   Don't paste it anywhere else.
+4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
+- **Report back:** "MB-12 done (dev)". Never the token.
+- **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
 
 ## MB-18 — Build runner on `optiplex-tower` (Phase 10, ADR-0015 addendum, ADR-0022)
 Why: the shared runner runs all 15 image builds next to lint and test jobs on the busy nodes, which took 22–35 min per image. The tower has 8 vCPU / 31 GiB, mostly idle. Build pods run there at the lowest priority, so the data stores always win.

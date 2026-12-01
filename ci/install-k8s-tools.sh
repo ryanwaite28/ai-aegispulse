@@ -20,4 +20,9 @@ fetch kubeconform "https://github.com/yannh/kubeconform/releases/download/v0.8.0
   9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883 kubeconform
 fetch trivy "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz" \
   bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf trivy
-kustomize version; kubeconform -v; trivy --version | head -1
+# kubectl (ci/deploy.sh, Phase 10b) ships as a bare binary, matching the cluster's v1.36.3; same sha256 pinning.
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o "$work/kubectl" \
+  "https://dl.k8s.io/release/v1.36.3/bin/linux/amd64/kubectl"
+echo "ebbd080e7c2e275093b55915722043257eb24004363e20acb3c4d71919f88336  $work/kubectl" | sha256sum -c --quiet -
+install -m 0755 "$work/kubectl" "$bin/kubectl"
+kustomize version; kubeconform -v; trivy --version | head -1; kubectl version --client | head -1

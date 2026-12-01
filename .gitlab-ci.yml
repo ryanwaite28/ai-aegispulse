@@ -1,7 +1,7 @@
 # AegisPulse pipeline (PROJECT.md §9.2). Phase 0 skeleton: .pre, lint, test.
 # Later phases add contract, build, scan, sign, deploy-dev, verify-dev, deploy-prod, verify-prod, release.
 # Logic lives in ci/*.sh (cluster standard K3S_CONTEXT §3.2); keep this file declarative.
-stages: [.pre, lint, test, contract, build]
+stages: [.pre, lint, test, contract, build, deploy-dev]
 
 workflow:
   rules:
@@ -159,3 +159,40 @@ build:images:
   artifacts:
     paths: [ci-out/digests/]
     expire_in: 30 days
+
+.deploy-tools: &deploy_tools
+  image: ghcr.io/astral-sh/uv:0.13.9-python3.13-trixie-slim
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
+    - ./ci/install-k8s-tools.sh # kustomize, kubeconform, trivy, kubectl: pinned + sha256-verified
+
+# Every pipeline that built images: both environments render with all 15 digests pinned (no cluster access).
+check:deploy-render:
+  <<: *deploy_tools
+  stage: deploy-dev
+  needs: [build:images]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - DEPLOY_RENDER_ONLY=1 ./ci/deploy.sh dev
+    - DEPLOY_RENDER_ONLY=1 ./ci/deploy.sh prod
+
+# §9.2 deploy:dev (ADR-0020: feature/project → dev). Appears only once MB-12 has stored the dev deployer token
+# (protected variable, so feature/project must be a protected branch). One deploy at a time per environment.
+deploy:dev:
+  <<: *deploy_tools
+  stage: deploy-dev
+  needs: [build:images, check:deploy-render]
+  environment:
+    name: dev
+    url: https://aegispulse.rmwhs-dev.space
+  resource_group: dev
+  interruptible: false # never cancel a deploy halfway because a newer commit arrived
+  rules:
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && $AEGIS_DEPLOY_SA_TOKEN_DEV
+  script: [./ci/deploy.sh dev]
+  artifacts:
+    when: always
+    paths: [ci-out/releases/]
+    expire_in: 90 days
