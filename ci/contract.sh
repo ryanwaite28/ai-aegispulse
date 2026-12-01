@@ -7,7 +7,7 @@ pnpm --filter @aegispulse/contracts run validate
 pnpm --filter @aegispulse/contracts run generate
 if [[ -n "$(git status --porcelain -- packages/contracts/generated)" ]]; then
   echo "CONTRACT DRIFT: packages/contracts/generated is out of date — run \`make contracts\` and commit the result:" >&2
-  git status --porcelain -- packages/contracts/generated | head -20 >&2
+  git status --porcelain -- packages/contracts/generated | sed -n 1,20p >&2
   [[ "${CI:-}" == "true" ]] && exit 1
 fi
 echo "contract: OK"

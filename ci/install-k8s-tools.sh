@@ -25,4 +25,5 @@ curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o 
   "https://dl.k8s.io/release/v1.36.3/bin/linux/amd64/kubectl"
 echo "ebbd080e7c2e275093b55915722043257eb24004363e20acb3c4d71919f88336  $work/kubectl" | sha256sum -c --quiet -
 install -m 0755 "$work/kubectl" "$bin/kubectl"
-kustomize version; kubeconform -v; trivy --version | head -1; kubectl version --client | head -1
+# sed -n 1p reads all input (head -1 closes the pipe early: SIGPIPE, exit 141 under pipefail, deploy:dev pipeline 93)
+kustomize version; kubeconform -v; trivy --version | sed -n 1p; kubectl version --client | sed -n 1p

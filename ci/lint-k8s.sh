@@ -25,7 +25,7 @@ done
 echo "== 2. cross-environment isolation"
 fail=0
 check_absent() { # file, pattern, message
-  if grep -nE "$2" "$1" >/dev/null; then echo "FAIL $(basename "$1"): $3"; grep -nE "$2" "$1" | head -3; fail=1; fi
+  if grep -nE "$2" "$1" >/dev/null; then echo "FAIL $(basename "$1"): $3"; grep -nE "$2" "$1" | sed -n 1,3p; fail=1; fi
 }
 for f in "$out"/overlays-dev.yaml "$out"/bootstrap-dev.yaml; do
   check_absent "$f" 'aegispulse(-api|-objects)?\.rmwhs\.com' "prod hostname in a dev render (registry.rmwhs.com is shared)"
