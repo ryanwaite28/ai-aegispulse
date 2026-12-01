@@ -110,6 +110,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **MB-07 bootstrap: init Secrets went to `default`.** The shared `bootstrap/store-init` generator carries no namespace, so `kubectl apply` put `aegispulse-{postgres,mongo}-initdb` in `default`, and the prod apply overwrote dev's.
+  - **Fix:** `bootstrap/{dev,prod}` now set `namespace:`. The render diff is only those two Secrets.
+  - **Guard:** new lint check 2: every namespaced object in a dev/prod bootstrap or overlay render must be in that environment's namespace. Negative-tested against the old render.
 - **OTLP endpoint in the dev/prod overlays** pointed at a non-existent `openobserve` service. The in-cluster name `openobserve-openobserve-standalone` was verified read-only.
 - **Java services did not fail fast on a blank required value:** an empty `PG_PASSWORD` let cases start and fail per request.
   - `java-platform` `RequiredEnvironmentCheck` now aborts startup before any bean exists (`aegis-startup.required` in cases and registry), naming keys only.

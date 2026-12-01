@@ -43,6 +43,21 @@ if grep -rn "k3d-platform" "$root/deploy/k8s/overlays/dev" "$root/deploy/k8s/ove
   echo "FAIL deploy/k8s/k3d-platform is referenced outside the k3d tooling"; fail=1
 fi
 for f in "$out"/*.yaml; do check_absent "$f" 'image: [^ ]*:latest' "':latest' image"; done
+for env in dev prod; do # every namespaced object names its environment's namespace (2026-12-01: the store-init Secrets had
+  # none, so `kubectl apply` put them in `default` and the prod apply overwrote dev's)
+  [[ $env == dev ]] && ns=aegispulse-dev || ns=aegispulse
+  for f in "$out/bootstrap-$env.yaml" "$out/overlays-$env.yaml"; do
+    uv run -q --no-project --with pyyaml==6.0.4 python -c '
+import sys, yaml
+cluster = {"Namespace", "ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition", "PriorityClass",
+           "StorageClass", "IngressClass", "PersistentVolume", "ValidatingWebhookConfiguration",
+           "MutatingWebhookConfiguration"}
+bad = [d["kind"] + "/" + d["metadata"]["name"] for d in yaml.safe_load_all(open(sys.argv[1]))
+       if d and d["kind"] not in cluster and d["metadata"].get("namespace") != sys.argv[2]]
+[print("FAIL", sys.argv[1].rsplit("/", 1)[-1] + ":", b, "is not in namespace", sys.argv[2]) for b in bad]
+sys.exit(1 if bad else 0)' "$f" "$ns" || fail=1
+  done
+done
 for f in "$out"/bootstrap-*.yaml "$out"/overlays-k3d-local.yaml; do # every Namespace enforces Pod Security restricted
   uv run -q --no-project --with pyyaml==6.0.4 python -c '
 import sys, yaml
