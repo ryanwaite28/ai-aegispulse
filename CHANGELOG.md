@@ -143,6 +143,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Intermittent Java image build failure under kaniko** (pipeline 90, `registry`): the snapshot hit a JVM perf-data file in `/tmp/hsperfdata_root` that Gradle's JVM deleted while kaniko was snapshotting. The Java build stage now runs with `-XX:-UsePerfData`; the runtime image is unchanged.
 - **MB-17 order conflict (owner-reported).** The runbook enabled Studio seeding before anything created the seed ConfigMap, and `register.sh` refused to run until seeding was enabled.
   - **Fix:** `register.sh` now stages first. It creates the Secret and ConfigMap with real AegisPulse entries (never an empty list), prints `STAGED` and the values change, and skips the Studio restart. The owner then enables seeding, and a re-run verifies.
   - **Tested:** the selftest passes, and merging into an empty base yields exactly the two dev connections.

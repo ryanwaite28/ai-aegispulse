@@ -3,6 +3,9 @@
 # /tmp only), JRE only, OpenTelemetry Java agent attached, heap capped at 70% of the container limit.
 #   docker build -f deploy/docker/java-service.Dockerfile --build-arg SERVICE=registry --build-arg GIT_SHA=$(git rev-parse --short HEAD) .
 FROM eclipse-temurin:25-jdk-noble AS build
+# No JVM perf-data files (/tmp/hsperfdata_*): they appear and vanish while Gradle runs, and kaniko's filesystem snapshot
+# failed on one in CI (pipeline 90, "lstat /tmp/hsperfdata_root/93: no such file"). Build stage only; runtime unchanged.
+ENV JAVA_TOOL_OPTIONS="-XX:-UsePerfData"
 ARG SERVICE
 WORKDIR /repo
 COPY . .
