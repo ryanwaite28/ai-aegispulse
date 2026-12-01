@@ -13,6 +13,18 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **Owner-step automation (MB-08, MB-10, MB-11).** The operator runs each script from their own shell; credentials come only from that environment.
+  - **`scripts/infisical/operator_identities.py` (MB-08):** sets up the read-only role, identity, Kubernetes Auth and membership for each environment.
+    - Paths and request bodies come from Infisical v0.167.0's OpenAPI.
+    - Idempotent, with a dry-run and a prod confirmation.
+  - **`scripts/observability/load_alerts.py` (MB-10, FR-MSG-04):** loads each alert once per environment into the shared org.
+    - PromQL is scoped by `deployment_environment_name` / `vhost`, and alerts go to a per-environment ntfy destination.
+    - Alerts whose metric stream has no data yet are skipped (exit 3).
+    - Verified against a throwaway OpenObserve v1.1.2, which is also where the label name was confirmed.
+  - **`scripts/cloudflare/edge.py` (MB-11):** sets up tunnel ingress, proxied CNAMEs and the §5.9 WAF rules on both zones.
+    - Plan by default; changes are made only with `--apply`.
+    - Leaves other hostnames, DNS records and WAF rules untouched.
+  - **Tests:** 17 unit tests against fake APIs, now in pytest `testpaths`.
 - **MB-09 script `deploy/bootstrap/30-rabbitmq-grants.sh`:** vhost, users and grants from the generated tables, with cluster naming (`-dev` suffix, no tags).
   - Passwords come only through `infisical run` and are refused when empty.
   - Two passes: `users` before the first deploy, `topic` after the topology Job.

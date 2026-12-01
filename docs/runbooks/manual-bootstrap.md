@@ -20,17 +20,17 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-04 | Confirm Infisical environment slugs; scope `svc_admin` | MB-06, all InfisicalSecret CRs | Infisical org admin | **DONE** 2026-11-23 (slugs `dev`/`prod`; `svc_admin` stays org admin — accepted homelab risk, see infisical.md) |
 | MB-05 | Install the Infisical Kubernetes Operator | Phase 9 secret sync | cluster admin | **DONE** 2026-11-23 (chart `secrets-operator` 0.11.18, namespace `infisical-operator`; 8 CRDs, controller Available) |
 | MB-06 | Seed Infisical folders + generated secrets (agent prepares, operator runs) | Phase 9 deploys | operator (with agent) | **DONE** 2026-11-23: dev and prod each `0 present, generated 60, deferred 43` (43 = 39 reference keys for Phase 9 + 4 external keys for their owners: OTLP token, Anthropic key, ntfy token, previous JWT key); optional check: a re-run dry run reports `would generate 0` |
-| MB-07 | Create AegisPulse namespaces, quotas, default-deny, CI deployer SAs (§9.3 1–2) | MB-08, Phase 9 | cluster admin | OPEN (Phase 9) |
-| MB-06b | Re-run the seeder per env: new generated keys (studio passwords) + `--references --broker-host …`; confirm a reference resolves in the UI (spec phase-09b) | MB-08, first store apply | operator | OPEN (Phase 9b) |
-| MB-08 | Operator machine identities `aegispulse-operator-dev` / `-prod` (read-only, Kubernetes Auth via SA `aegispulse-infisical-auth`); report the identity ids | Phase 9 secret sync | Infisical admin + cluster admin | OPEN (needs MB-05, MB-07) |
+| MB-07 | Create AegisPulse namespaces, quotas, default-deny, CI deployer SAs (§9.3 1–2) | MB-08, Phase 9 | cluster admin | **PARTIAL** 2026-11-30: namespaces (PSA `restricted`), quotas, LimitRanges, CI deployer RBAC, `aegispulse-infisical-auth` + bindings verified read-only in both namespaces; the `aegispulse-{postgres,mongo}-initdb` Secrets are **missing**, so re-apply |
+| MB-06b | Re-run the seeder per env: new generated keys (studio passwords) + `--references --broker-host …`; confirm a reference resolves in the UI (spec phase-09b) | MB-08, first store apply | operator | **DONE** 2026-11-30 (dev, prod; owner-reported) |
+| MB-08 | Operator machine identities `aegispulse-operator-dev` / `-prod` (read-only, Kubernetes Auth via SA `aegispulse-infisical-auth`); report the identity ids | Phase 9 secret sync | Infisical admin + cluster admin | OPEN: `scripts/infisical/operator_identities.py` automates it (dry-run first); report the printed ids |
 | MB-09 | RabbitMQ vhosts `aegispulse-dev`/`-prod`, per-service users, `aegis_topology` (§9.3 5) | Phase 9 | RabbitMQ admin | OPEN (Phase 9) |
-| MB-10 | OpenObserve org/streams + ingestion token into Infisical (§9.3 7) | Phase 9 observability | OpenObserve admin | OPEN (Phase 9) |
-| MB-11 | Cloudflare tunnel hostnames + WAF on both zones (§9.3 6) | Phase 9/10 ingress | Cloudflare admin | OPEN (Phase 9) |
+| MB-10 | OpenObserve org/streams + ingestion token into Infisical (§9.3 7) | Phase 9 observability | OpenObserve admin | **PARTIAL** 2026-11-30: org + ingestion token done (owner-reported); alerts load with `scripts/observability/load_alerts.py` once ntfy exists (Phase 18) and the metrics have data |
+| MB-11 | Cloudflare tunnel hostnames + WAF on both zones (§9.3 6) | Phase 9/10 ingress | Cloudflare admin | OPEN: `scripts/cloudflare/edge.py` automates it (plan, then `--apply`) |
 | MB-12 | GitLab: protections, `dev`/`prod` environments, CI variables, schedules (§9.3 8) | Phase 10 pipeline | GitLab owner | OPEN (Phase 10) |
 | MB-13 | cosign key pair → GitLab variables; public key committed (§9.3 9) | Phase 10 sign/deploy | GitLab owner | OPEN (Phase 10) |
-| MB-14 | k3s: upgrade the server to the agents' minor; add Tailscale IP to `tls-san` (K3S_CONTEXT §8) | cluster hygiene | cluster admin | OPEN (outside AegisPulse) |
-| MB-15 | First `PLATFORM_ADMIN` in dev/prod (FR-TEN-09): set `PLATFORM_ADMIN_BOOTSTRAP_EMAIL` in Infisical `/registry`, re-run `seed.py` (adds the password), run the bootstrap Job at first deploy, then log in and change the password | Phase 9/10 first deploy | operator | OPEN (Phase 9) |
-| MB-16 | Infisical `/cases`: `AUDIT_HMAC_KEYS` (`dev-1:`/`prod-1:` + 32 random bytes, base64) and `AUDIT_HMAC_KEY_ID` per environment (ADR-0019). Generated once, **never regenerated or deleted**: entries signed with a key need it to verify | Phase 9 first deploy of cases | Infisical admin | OPEN (Phase 9) |
+| MB-14 | k3s: upgrade the server to the agents' minor; add Tailscale IP to `tls-san` (K3S_CONTEXT §8) | cluster hygiene | cluster admin | **DONE** 2026-11-30 (`tls-san` includes the Tailscale IP; `kubectl get nodes` works without `--tls-server-name`; all nodes v1.36.3) |
+| MB-15 | First `PLATFORM_ADMIN` in dev/prod (FR-TEN-09): set `PLATFORM_ADMIN_BOOTSTRAP_EMAIL` in Infisical `/registry`, re-run `seed.py` (adds the password), run the bootstrap Job at first deploy, then log in and change the password | Phase 9/10 first deploy | operator | **PARTIAL** 2026-11-30: bootstrap email set, seeder re-run (owner-reported); bootstrap Job + first login at first deploy |
+| MB-16 | Infisical `/cases`: `AUDIT_HMAC_KEYS` (`dev-1:`/`prod-1:` + 32 random bytes, base64) and `AUDIT_HMAC_KEY_ID` per environment (ADR-0019). Generated once, **never regenerated or deleted**: entries signed with a key need it to verify | Phase 9 first deploy of cases | Infisical admin | **DONE** 2026-11-30 (dev, prod; owner-reported; never regenerate) |
 | MB-17 | LibreDB Studio: enable seed connections once (shared release, owner confirms), then run `deploy/libredb/register.sh register dev` / `prod` after each environment's first apply (ADR-0021) | Phase 9 first apply (per env) | cluster operator | OPEN (Phase 9) |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
@@ -65,6 +65,41 @@ For each environment `E` (dev, then prod):
 
 ## MB-10, MB-11, MB-12, MB-13
 Follow PROJECT.md §9.3 steps 6–9. The agent prepares the scripts, manifests and variable lists, and the owner performs the action in the respective UI or CLI. Each step reports back only names and "done".
+
+### MB-10 alerts: `scripts/observability/load_alerts.py`
+Loads every alert in `deploy/observability/alerts/*.json` once per environment into the shared org `aegispulse`:
+- each copy is named `<alert>-<env>`;
+- its PromQL is scoped to that environment: service metrics by `deployment_environment_name` (from `AEGIS_ENV`), broker metrics by `vhost`;
+- alerts go to destination `aegispulse-ntfy-<env>`, which posts to that environment's ntfy topic.
+
+The UI importer cannot read these files: they hold a list of alerts, and OpenObserve imports one alert at a time.
+
+```bash
+export O2_USER=<OpenObserve admin of org aegispulse> O2_PASSWORD=...      # your own shell
+uv run python -I scripts/observability/load_alerts.py --env dev --ntfy-url https://<public ntfy host> --dry-run
+uv run python -I scripts/observability/load_alerts.py --env dev --ntfy-url https://<public ntfy host>
+```
+- **Prerequisite:** ntfy, installed in Phase 18 if absent. OpenObserve's SSRF guard resolves the destination host, so it must be publicly resolvable.
+- **Optional:** set `NTFY_TOKEN` in the same shell to add the `Authorization` header.
+- **Exit 3:** an alert whose metric stream has no data yet (for example, before the first deploy) is skipped. Rerun the script later; it is idempotent.
+
+### MB-11: `scripts/cloudflare/edge.py`
+Use a scoped API token with three permissions:
+- Account › Cloudflare Tunnel › Edit;
+- Zone › DNS › Edit, on `rmwhs.com` and `rmwhs-dev.space`;
+- Zone › WAF › Edit, on the same two zones.
+
+The script requires a remotely managed tunnel. A locally managed tunnel is refused with directions.
+
+```bash
+export CLOUDFLARE_API_TOKEN=...                                           # your own shell
+uv run python -I scripts/cloudflare/edge.py --account-id <id> --tunnel-id <id>            # plan only
+uv run python -I scripts/cloudflare/edge.py --account-id <id> --tunnel-id <id> --apply
+```
+- **Tunnel ingress:** the six hostnames use the same origin as `openobserve.rmwhs.com`; override with `--reference-host`. They are inserted before the catch-all.
+- **DNS:** proxied CNAMEs point to the tunnel.
+- **WAF (§5.9):** the rules are marked with an `aegispulse:` description.
+- **Other settings are left alone:** other hostnames, DNS records and WAF rules are kept. A conflicting record of another type stops the run.
 
 ## MB-17 — LibreDB Studio data-store viewer (Phase 9, ADR-0021)
 **Prerequisites:**

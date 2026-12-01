@@ -75,6 +75,15 @@ uv run python -I scripts/infisical/seed.py --env prod             # asks you to 
 - **Verify:** re-running the dry run reports `would generate 0`.
 
 ## MB-08 — Operator identities (after MB-05 and MB-07)
+**Automated:** `uv run python -I scripts/infisical/operator_identities.py --env dev --dry-run`, then run it without `--dry-run`. Repeat with `--env prod`, which asks you to type `prod` to confirm.
+- Run it from the MB-03 shell, where `INFISICAL_TOKEN` is set. `KUBECONFIG` must reach the cluster, because the script reads the public cluster CA from `kube-root-ca.crt`.
+- It converges everything below idempotently, using the Infisical v0.167.0 API:
+  - a custom role `aegispulse-operator-read-E`: `describeSecret` + `readValue` on secrets and `read` on folders, in environment E only;
+  - the identity, with org role no-access and delete protection;
+  - Kubernetes Auth;
+  - a project membership holding only that role.
+- It prints the identity id. The manual steps below describe the same result.
+
 For each environment `E` in {dev, prod}, with namespace `N` = `aegispulse-dev` or `aegispulse`:
 1. Create the identity `aegispulse-operator-E` (Organization → Identities), org role **No Access**. Add it to project AegisPulse with a custom role **read secrets in environment E only** (no write, no other environment).
 2. Auth method, **recommended: Kubernetes Auth.** There is no static credential to store: the operator presents its ServiceAccount token, and Infisical validates it through the cluster's TokenReview API. Settings:
