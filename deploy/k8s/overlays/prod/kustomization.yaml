@@ -91,6 +91,9 @@ patches:
   - target: { kind: InfisicalSecret }
     patch: |-
       - op: replace
+        path: /spec/authentication/universalAuth/secretsScope/projectId
+        value: 16d178ac-eebb-4295-9243-b52b04ff3286 # the prod Infisical project (deploy/infisical/secrets-catalog.yaml)
+      - op: replace
         path: /spec/authentication/universalAuth/secretsScope/envSlug
         value: prod
       - op: replace

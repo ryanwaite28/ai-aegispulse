@@ -5,10 +5,9 @@
 |---|---|
 | Instance | `https://infisical.rmwhs.com`, self-hosted in the cluster's `infisical` namespace (running; verified 2026-11-23) |
 | Organization | **HomeLab** (`5eae7a07-7aaa-4bfd-b6cd-3cf6c63d5070`) |
-| Project | **AegisPulse** (`16d178ac-eebb-4295-9243-b52b04ff3286`) |
-| Environments | **Development** (slug `dev`) → namespace `aegispulse-dev` · **Production** (slug `prod`) → namespace `aegispulse` (confirmed MB-04) |
+| Projects | One per environment (ADR-0012 addendum 2026-12-01). **AegisPulse Dev** (id in `deploy/infisical/secrets-catalog.yaml` after MB-04b), environment **Development** (slug `dev`) → namespace `aegispulse-dev`. **AegisPulse** (`16d178ac-eebb-4295-9243-b52b04ff3286`), environment **Production** (slug `prod`) → namespace `aegispulse`. The old Development environment of AegisPulse is deleted after the move (MB-04b step 5) |
 | Admin identity | `svc_admin` (`21fca586-8772-4aff-b9d2-cc9b9c6d2c8a`), org-level machine identity. **Workstation bootstrap and rotation only.** Never deployed to the cluster, never a CI variable |
-| Operator identities | `aegispulse-operator-dev`, `aegispulse-operator-prod` (to create, MB-08): one per environment, read-only to that environment only |
+| Operator identities | `aegispulse-operator-dev` (`2fed9aea-d2e5-40d6-8a0e-20c9bb8f1a1e`), `aegispulse-operator-prod` (`56e69c0c-35b6-4827-b3d6-9f9826838318`), created 2026-12-01 (MB-08): each a Viewer of its own environment's project only |
 | Kubernetes Operator | Installed 2026-11-23 (MB-05): Helm chart `infisical-helm-charts/secrets-operator` **0.11.18**, release `infisical-operator` in namespace `infisical-operator`, image `infisical/kubernetes-operator:v0.11.18` |
 | Local development | **Not in Infisical.** `make env` generates a throwaway `.env` (`scripts/dev/gen-local-secrets.sh`). Local never shares a value with dev or prod (NFR-06) |
 
@@ -30,7 +29,7 @@ Every runtime and data store has a folder. The authoritative list of keys, gener
    ```
    The token lives only in that shell, so commands run there act as `svc_admin`.
 - **Report back:** "MB-03 done" and `infisical --version`.
-- **Verify** (read-only, run by the operator): `infisical secrets folders get --projectId 16d178ac-eebb-4295-9243-b52b04ff3286 --env dev --path /` succeeds.
+- **Verify** (read-only, run by the operator): `infisical secrets folders get --projectId 16d178ac-eebb-4295-9243-b52b04ff3286 --env prod --path /` succeeds.
 
 ## MB-04 — Environment slugs and `svc_admin` scope
 1. In Project Settings → Environments, read the **slug** of Development and of Production.
@@ -74,16 +73,29 @@ uv run python -I scripts/infisical/seed.py --env prod             # asks you to 
 - **Report back:** the final summary line of each run, for example `seed[dev]: 0 present, generated 62, deferred 41 (values never printed)`. Also report any error text, which names folders and keys only.
 - **Verify:** re-running the dry run reports `would generate 0`.
 
+## MB-04b — Project "AegisPulse Dev" (one project per environment, ADR-0012 addendum 2026-12-01)
+Why: on the free edition the only read role, Viewer, spans a whole project. Separate projects are what keep the dev credential away from prod secrets.
+1. In the Infisical UI (org HomeLab), create the project **AegisPulse Dev**. `svc_admin` must be a project Admin: it is if you create the project as `svc_admin`, otherwise add it.
+2. In Project Settings → Environments, keep only **Development** with slug `dev`. Delete Staging and Production.
+3. Report the project id (Project Settings; it is not a secret). The agent records it in the catalog and the dev overlay.
+4. Then, in the new project:
+   - re-run the seeder: `seed.py --env dev`, then `--references --broker-host rabbitmq.rabbitmq.svc.cluster.local:5672`;
+   - re-enter the owner-entered dev values: MB-16 `/cases` audit keys (new `dev-1`), MB-15 `/registry` `PLATFORM_ADMIN_BOOTSTRAP_EMAIL`, MB-10 `/observability` `OTEL_EXPORTER_OTLP_HEADERS`;
+   - re-run the seeder once more, which adds the platform-admin password.
+5. After MB-08 succeeds for dev, delete the **Development** environment of project **AegisPulse** (Project Settings → Environments). This leaves the prod project holding prod only.
+
 ## MB-08 — Operator identities (after MB-05 and MB-07)
 **Automated:** `uv run python -I scripts/infisical/operator_identities.py --env dev --dry-run`, then run it without `--dry-run`. Repeat with `--env prod`, which asks you to type `prod` to confirm.
-- Run it from the MB-03 shell, where `INFISICAL_TOKEN` is set. `KUBECONFIG` must reach the cluster, because the script reads the public cluster CA from `kube-root-ca.crt`.
+- Run it from the MB-03 shell, where `INFISICAL_TOKEN` is set. `KUBECONFIG` must reach the cluster as cluster admin, because the script writes the credentials Secret. `--env dev` needs MB-04b first.
 - It converges everything below idempotently, using the Infisical v0.167.0 API:
   - the identity, with org role no-access and delete protection;
   - Universal Auth (access-token TTL 1 day);
-  - a project membership with the built-in role `no-access`;
-  - a permanent identity privilege `aegispulse-operator-read-E`: `describeSecret` + `readValue` on secrets and `read` on folders, in environment E only.
-- **Why a privilege and not a custom role:** the self-hosted instance runs the free edition, and v0.167.0 refuses custom roles without the Enterprise plan ("plan RBAC restriction"). Identity privileges are not plan-gated, so `no-access` plus one privilege gives the same least privilege, and the dev identity cannot read prod.
-- The script stops if the identity carries any other privilege, so access can't silently widen.
+  - membership with the built-in role **Viewer** in E's own project;
+  - no membership in the other environment's project: an existing one is removed.
+- **Why Viewer in separate projects:** on the free edition, v0.167.0 offers no environment-scoped grant:
+  - custom roles and folder access controls need a paid plan;
+  - identity additional privileges are disabled for projects created after 2026-08-20.
+  Viewer spans its whole project, so the project boundary is the environment boundary.
 - Requests send an explicit User-Agent, because Cloudflare blocks Python's default one (error 1010).
 - Unless Secret `aegispulse-infisical-universal-auth` already exists in N, it mints one client secret and writes it straight into that Secret (keys `clientId`, `clientSecret`) via `kubectl` on stdin. The secret is never printed.
 - `--rotate` mints a new client secret, replaces the Secret, then revokes the identity's other client secrets.
@@ -91,7 +103,7 @@ uv run python -I scripts/infisical/seed.py --env prod             # asks you to 
 - It prints the identity id. The manual steps below describe the same result.
 
 For each environment `E` in {dev, prod}, with namespace `N` = `aegispulse-dev` or `aegispulse`:
-1. Create the identity `aegispulse-operator-E` (Organization → Identities), org role **No Access**. Add it to project AegisPulse with the built-in project role **No Access**, then, under the identity's project access, add an **additional privilege** (permanent) `aegispulse-operator-read-E`: secrets *Describe* + *Read value* and folders *Read*, condition environment equals E. Don't use the Viewer role, which reads every environment.
+1. Create the identity `aegispulse-operator-E` (Organization → Identities), org role **No Access**. Add it as **Viewer** to E's own project only: **AegisPulse Dev** for dev, **AegisPulse** for prod. Never add it to the other project.
 2. Auth method **Universal Auth**, access token TTL 86400. Create one client secret. As cluster admin, put it straight into the namespace, typing the values only into your own shell:
    `kubectl -n N create secret generic aegispulse-infisical-universal-auth --from-literal=clientId=<client id> --from-literal=clientSecret=<client secret>`.
    The script does the same without the values ever appearing in shell history.

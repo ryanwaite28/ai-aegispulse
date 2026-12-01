@@ -13,6 +13,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Changed
+- **One Infisical project per environment (ADR-0012 addendum, owner decision 2026-12-01).**
+  - **Why:** the free edition (v0.167.0) has no environment-scoped grant. Custom roles and folder access controls need a paid plan, identity privileges are disabled for new projects, and Viewer reads a whole project.
+  - **Layout:** dev moves to a new project, **AegisPulse Dev** (MB-04b); prod stays in **AegisPulse**. Each operator identity is a Viewer of its own project only.
+  - **Code:** the catalog holds one project id per environment, used by the seeder, the MB-08 script and the overlays. The MB-08 script removes any membership in the other project. Lint check 5b fails a cross-environment `projectId` (negative-tested).
 - **Infisical operator identities use Universal Auth (ADR-0012 addendum, owner decision 2026-12-01).**
   - **Why:** Infisical v0.167.0 refuses Kubernetes Auth against the private in-cluster API address ("Local IPs not allowed as URL") unless its internal-IP guard is switched off server-wide.
   - **Credential:** `scripts/infisical/operator_identities.py` writes the read-only client secret straight into `aegispulse-infisical-universal-auth` in each namespace. `--rotate` replaces it and revokes the old secrets.
@@ -22,9 +26,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Added
 - **Owner-step automation (MB-08, MB-10, MB-11).** The operator runs each script from their own shell; credentials come only from that environment.
-  - **`scripts/infisical/operator_identities.py` (MB-08):** sets up the identity, Kubernetes Auth, a `no-access` membership and one privilege that can only read its own environment.
-    - Custom project roles need Infisical Enterprise; identity privileges don't, so this works on the free self-hosted edition.
-    - Stops if the identity has any other privilege.
+  - **`scripts/infisical/operator_identities.py` (MB-08):** sets up each operator identity, with Viewer access to its own environment's project only (see Changed).
     - Paths and request bodies come from Infisical v0.167.0's OpenAPI.
     - Idempotent, with a dry-run and a prod confirmation.
   - **`scripts/observability/load_alerts.py` (MB-10, FR-MSG-04):** loads each alert once per environment into the shared org.
@@ -34,7 +36,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **`scripts/cloudflare/edge.py` (MB-11):** sets up tunnel ingress, proxied CNAMEs and the §5.9 WAF rules on both zones.
     - Plan by default; changes are made only with `--apply`.
     - Leaves other hostnames, DNS records and WAF rules untouched.
-  - **Tests:** 19 unit tests against fake APIs, now in pytest `testpaths`.
+  - **Tests:** unit tests against fake APIs for all three scripts, now in pytest `testpaths`.
   - **User-Agent:** every request sends an explicit one. Cloudflare in front of the homelab hosts blocks Python's default agent (error 1010), which made the first MB-08 run fail with a bare 403. Non-JSON error bodies are now included in the message.
 - **MB-09 script `deploy/bootstrap/30-rabbitmq-grants.sh`:** vhost, users and grants from the generated tables, with cluster naming (`-dev` suffix, no tags).
   - Passwords come only through `infisical run` and are refused when empty.

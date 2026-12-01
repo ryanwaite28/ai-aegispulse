@@ -92,6 +92,9 @@ patches:
   - target: { kind: InfisicalSecret }
     patch: |-
       - op: replace
+        path: /spec/authentication/universalAuth/secretsScope/projectId
+        value: PENDING-MB-04B # the dev Infisical project (deploy/infisical/secrets-catalog.yaml)
+      - op: replace
         path: /spec/authentication/universalAuth/secretsScope/envSlug
         value: dev
       - op: replace

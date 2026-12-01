@@ -71,6 +71,14 @@ class FolderPlan:
     deferred: dict[str, str]  # key -> reason
 
 
+def project_for(env: str, path: Path = CATALOG) -> str:
+    """The Infisical project of an environment (one project per environment, ADR-0012 addendum 2026-12-01)."""
+    project = str(yaml.safe_load(path.read_text())["environments"][env]["project"])
+    if project.startswith("PENDING"):
+        raise ValueError(f"the {env} Infisical project id is still {project}: create the project and record its id")
+    return project
+
+
 def load_catalog(path: Path = CATALOG) -> dict[str, dict[str, str]]:
     data = yaml.safe_load(path.read_text())
     folders: dict[str, dict[str, str]] = data["folders"]
@@ -201,7 +209,11 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    catalog = yaml.safe_load(CATALOG.read_text())
+    try:  # resolved up front, but only required once Infisical is contacted (a rotate dry run never is)
+        project: str | None = project_for(args.env)
+        pending = ""
+    except ValueError as error:
+        project, pending = None, str(error)
     folders = load_catalog()
     refs = load_references()
     problems = reference_errors(folders, refs)
@@ -218,7 +230,10 @@ def main(argv: list[str] | None = None) -> int:
             print("seed: not confirmed; nothing changed")
             return 1
         if not args.dry_run:
-            cli = InfisicalCli(args.env, catalog["project"], os.environ.get("INFISICAL_DOMAIN", DEFAULT_DOMAIN))
+            if project is None:
+                print(f"seed: {pending}", file=sys.stderr)
+                return 2
+            cli = InfisicalCli(args.env, project, os.environ.get("INFISICAL_DOMAIN", DEFAULT_DOMAIN))
             cli.set_from_file(folder, {key: GENERATORS[generator]()})
         done = "would be rotated" if args.dry_run else "rotated"
         print(f"seed[{args.env}]: {folder}/{key} {done} (value never printed)")
@@ -231,7 +246,10 @@ def main(argv: list[str] | None = None) -> int:
             print("seed: not confirmed; nothing changed")
             return 1
 
-    cli = InfisicalCli(args.env, catalog["project"], os.environ.get("INFISICAL_DOMAIN", DEFAULT_DOMAIN))
+    if project is None:
+        print(f"seed: {pending}", file=sys.stderr)
+        return 2
+    cli = InfisicalCli(args.env, project, os.environ.get("INFISICAL_DOMAIN", DEFAULT_DOMAIN))
     totals = {"present": 0, "generated": 0, "deferred": 0}
     for folder, keys in folders.items():
         existing = cli.existing_keys(folder)

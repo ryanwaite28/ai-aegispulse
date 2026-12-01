@@ -24,12 +24,14 @@ The source specifies Infisical, which is already self-hosted on the cluster. The
 - **Observed state (2026-11-23).** The Infisical server is running. The Kubernetes Operator is installed (chart `secrets-operator` 0.11.18, MB-05). The environment slugs are `dev`/`prod` (MB-04).
 - **Accepted homelab risk.** `svc_admin` keeps org-level Admin for simplicity. An enterprise setup would use a project-scoped admin identity, short-TTL, IP-restricted client secrets, SSO+MFA break-glass and audit export (details in `docs/runbooks/infisical.md`).
 
-## Addendum (2026-12-01): operator identities use Universal Auth
-- **Context.** The self-hosted Infisical (v0.167.0, free edition) has two constraints that only surfaced at MB-08.
+## Addendum (2026-12-01): Universal Auth, and one Infisical project per environment
+- **Context.** The self-hosted Infisical (v0.167.0, free edition) has three constraints that only surfaced at MB-08.
   - **Kubernetes Auth.** It validates the Kubernetes host against a private-address guard (`blockLocalAndPrivateIpAddresses`). Every in-cluster API address resolves to a private IP. Kubernetes Auth would therefore need `ALLOW_INTERNAL_IP_CONNECTIONS=true` server-wide, which turns that guard off for the whole instance.
-  - **Custom roles.** Custom project roles need the Enterprise plan ("plan RBAC restriction").
-- **Decision (owner, 2026-12-01).** Keep the server's guard on and use **Universal Auth** for `aegispulse-operator-dev`/`-prod`.
-  - Each identity has a project membership with the built-in `no-access` role, plus one permanent identity privilege. That privilege grants `describeSecret`/`readValue` on secrets and `read` on folders in its own environment only, so access stays least-privilege without Enterprise.
+  - **No environment-scoped grant.** Custom project roles need the Enterprise plan ("plan RBAC restriction"), and so do folder access controls (`secretsFolderRbac`). Identity additional privileges are a legacy feature, disabled for projects created after 2026-08-20, which includes AegisPulse. The only built-in read role is Viewer, and it reads every environment of its project.
+- **Decisions (owner, 2026-12-01).**
+  - **Universal Auth.** Keep the server's guard on and use Universal Auth for `aegispulse-operator-dev`/`-prod`.
+  - **One project per environment.** Production stays in project **AegisPulse** (`16d178ac-…`). Development moves to a new project, **AegisPulse Dev**, with a single environment, slug `dev` (MB-04b). Each operator identity is a **Viewer of its own project only**, so a dev credential cannot read prod. The script removes the identity's membership in the other project if one exists.
+  - **Where the ids live.** The catalog holds the project id per environment (`environments.<env>.project`), and so do the seeder, the MB-08 script and the overlays. Lint check 5b fails a render whose `projectId` is not that environment's project.
   - `scripts/infisical/operator_identities.py` mints the client secret and writes it straight into Secret `aegispulse-infisical-universal-auth` in that namespace, via `kubectl` on stdin. The secret is never printed, never stored elsewhere, and never in git.
   - The InfisicalSecrets reference that Secret through `credentialsRef`.
 - **Consequences.**
@@ -38,6 +40,8 @@ The source specifies Infisical, which is already self-hosted on the cluster. The
     - only the CI deployer and cluster-admin can read Secrets in the namespace;
     - `--rotate` mints a new secret and revokes the old ones (`docs/runbooks/key-rotation.md`).
   - The bootstrap no longer creates `aegispulse-infisical-auth` or its `system:auth-delegator` binding. This supersedes "authenticated with Kubernetes Auth … Universal Auth is the fallback" above.
+  - **Dev values move.** The development values move to the new project. Re-run the seeder there, and re-enter the owner-entered dev values (MB-16 audit keys, MB-15 email, MB-10 OTLP header). Nothing was deployed yet, so no running data depends on the old dev values. Afterwards, the Development environment of project AegisPulse is deleted, so the prod Viewer holds no dev data either.
+  - This supersedes the "Actual layout" project/environment line above.
 
 ## Consequences
 - The cluster must have the Infisical Operator installed and verified (Phase 9 bootstrap).

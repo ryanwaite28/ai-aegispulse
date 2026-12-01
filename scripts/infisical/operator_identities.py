@@ -14,12 +14,11 @@ For environment E (namespace N = aegispulse-dev | aegispulse) it converges, idem
    aegispulse-infisical-universal-auth is missing in N (or with --rotate), one client secret is minted and written
    straight into that Secret through kubectl on stdin, never printed or stored elsewhere; --rotate then revokes the
    identity's other client secrets. The InfisicalSecrets read it through credentialsRef;
-3. project membership with the built-in role `no-access`;
-4. a permanent identity privilege `aegispulse-operator-read-E`: describeSecret + readValue on secrets and read on
-   folders, environment E only.
-Custom project roles need the Enterprise plan (v0.167.0 role-service: "plan RBAC restriction"); identity privileges
-are not plan-gated, so no-access + one privilege gives the same least privilege on the free self-hosted edition.
-It prints the identity ids (not secrets) for the overlays. API paths and bodies match Infisical v0.167.0 (its OpenAPI).
+3. membership with the built-in role `viewer` in E's own Infisical project, and none in the other environment's
+   project (an existing one is removed). One project per environment is what isolates dev from prod on the free
+   edition: custom roles, identity privileges and folder access controls are all unavailable there in v0.167.0, and
+   Viewer reads every environment of its project.
+It prints the identity ids (not secrets). API paths and bodies match Infisical v0.167.0 (its OpenAPI).
 INFISICAL_TOKEN is only sent as the bearer header; the minted client secret goes only into the cluster Secret.
 """
 
@@ -79,20 +78,8 @@ def http_transport(domain: str, token: str) -> Transport:
     return call
 
 
-def privilege_slug(env: str) -> str:
-    return f"aegispulse-operator-read-{env}"
-
-
 def identity_name(env: str) -> str:
     return f"aegispulse-operator-{env}"
-
-
-def role_permissions(env: str) -> list[Json]:
-    """Read-only on one environment: secret values and folders, nothing else (no imports, no write, no settings)."""
-    return [
-        {"subject": "secrets", "action": ["describeSecret", "readValue"], "conditions": {"environment": {"$eq": env}}},
-        {"subject": "secret-folders", "action": ["read"], "conditions": {"environment": {"$eq": env}}},
-    ]
 
 
 def universal_auth_body() -> Json:
@@ -139,6 +126,7 @@ class Converger:
     api: Transport
     project_id: str
     dry_run: bool
+    other_project_id: str | None = None
     kube: Kube = field(default_factory=Kube)
     rotate: bool = False
     log: Callable[[str], None] = print
@@ -163,26 +151,6 @@ class Converger:
 
     def org_id(self) -> str:
         return str(self.api("GET", f"/v1/projects/{self.project_id}", None)["project"]["orgId"])
-
-    def ensure_privilege(self, env: str, identity_id: str | None) -> None:
-        slug = privilege_slug(env)
-        body: Json = {"slug": slug, "permissions": role_permissions(env), "type": {"isTemporary": False}}
-        what = f"privilege {slug} (read secrets in environment {env} only) on {identity_name(env)}"
-        collection = "/v2/identity-project-additional-privilege"
-        if identity_id is None:
-            self._write("POST", collection, body | {"projectId": self.project_id}, f"grant {what}")
-            return
-        listed = self.api("GET", f"{collection}?identityId={identity_id}&projectId={self.project_id}", None)
-        privileges = listed.get("privileges", [])
-        others = [str(p.get("slug")) for p in privileges if p.get("slug") != slug]
-        if others:
-            raise RuntimeError(f"{identity_name(env)} has other privileges {others}: remove them in the UI first")
-        existing = next((p for p in privileges if p.get("slug") == slug), None)
-        if existing is None:
-            payload = body | {"identityId": identity_id, "projectId": self.project_id}
-            self._write("POST", collection, payload, f"grant {what}")
-        else:
-            self._write("PATCH", f"{collection}/{existing['id']}", body, f"update {what}")
 
     def ensure_identity(self, env: str, org_id: str) -> str | None:
         name = identity_name(env)
@@ -242,8 +210,8 @@ class Converger:
                 self.log(f"revoked older client secret id {old['id']}")
 
     def ensure_membership(self, env: str, identity_id: str | None) -> None:
-        body = {"roles": [{"role": "no-access", "isTemporary": False}]}
-        what = f"project membership for {identity_name(env)} with built-in role no-access"
+        body = {"roles": [{"role": "viewer", "isTemporary": False}]}
+        what = f"membership for {identity_name(env)} in its {env} project with built-in role viewer"
         if identity_id is None:
             self._write("POST", f"/v1/projects/{self.project_id}/identity-memberships/<new>", body, f"add {what}")
             return
@@ -251,18 +219,39 @@ class Converger:
         method = "PATCH" if self._get_or_none(path) is not None else "POST"
         self._write(method, path, body, f"{'set' if method == 'PATCH' else 'add'} {what}")
 
+    def remove_other_membership(self, env: str, identity_id: str | None) -> None:
+        if identity_id is None or self.other_project_id is None:
+            return
+        path = f"/v1/projects/{self.other_project_id}/identity-memberships/{identity_id}"
+        if self._get_or_none(path) is not None:
+            what = f"remove {identity_name(env)} from the other environment's project"
+            self.actions.append(what)
+            if self.dry_run:
+                self.log(f"[dry-run] would {what}")
+                return
+            self.api("DELETE", path, None)
+            self.log(what)
+
     def run(self, env: str) -> str | None:
         org = self.org_id()
         ident = self.ensure_identity(env, org)
         client_id = self.ensure_universal_auth(env, ident)
         self.ensure_membership(env, ident)
-        self.ensure_privilege(env, ident)
+        self.remove_other_membership(env, ident)
         self.ensure_credentials(env, ident, client_id)
         return ident
 
 
-def project_id(path: Path = CATALOG) -> str:
-    return str(yaml.safe_load(path.read_text())["project"])
+def project_ids(env: str, path: Path = CATALOG) -> tuple[str, str | None]:
+    """(this environment's project, the other environment's project or None while it is still pending)."""
+    envs = yaml.safe_load(path.read_text())["environments"]
+    mine = str(envs[env]["project"])
+    if mine.startswith("PENDING"):
+        raise ValueError(f"the {env} Infisical project id is still {mine}: create the project and record its id")
+    other = str(next(v["project"] for k, v in envs.items() if k != env))
+    if other == mine:
+        raise ValueError("dev and prod must use different Infisical projects (ADR-0012 addendum 2026-12-01)")
+    return mine, None if other.startswith("PENDING") else other
 
 
 def main(argv: list[str] | None = None, environ: Mapping[str, str] = os.environ) -> int:
@@ -280,7 +269,8 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] = os.environ)
         return 1
     domain = environ.get("INFISICAL_DOMAIN", DEFAULT_DOMAIN)
     try:
-        conv = Converger(http_transport(domain, token), project_id(), args.dry_run, rotate=args.rotate)
+        mine, other = project_ids(args.env)
+        conv = Converger(http_transport(domain, token), mine, args.dry_run, other_project_id=other, rotate=args.rotate)
         ident = conv.run(args.env)
     except (ApiError, RuntimeError, ValueError, subprocess.CalledProcessError) as err:
         print(f"operator_identities: {err}", file=sys.stderr)

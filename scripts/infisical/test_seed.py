@@ -121,3 +121,17 @@ def test_rotate_dry_run_writes_nothing(monkeypatch: pytest.MonkeyPatch, capsys: 
     monkeypatch.setenv("INFISICAL_TOKEN", "x")
     assert seed.main(["--env", "dev", "--dry-run", "--rotate", "redis/REDIS_PASSWORD_FILES"]) == 0
     assert "would be rotated" in capsys.readouterr().out
+
+
+def test_projects_are_per_environment(tmp_path: Path) -> None:
+    catalog = tmp_path / "catalog.yaml"
+    catalog.write_text("environments:\n  dev: {project: PENDING-MB-04B}\n  prod: {project: p-prod}\n")
+    assert seed.project_for("prod", catalog) == "p-prod"
+    with pytest.raises(ValueError, match="PENDING"):
+        seed.project_for("dev", catalog)
+
+
+def test_seeding_a_pending_project_stops_before_contacting_infisical(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INFISICAL_TOKEN", "x")
+    monkeypatch.setattr(seed, "project_for", lambda env: (_ for _ in ()).throw(ValueError(f"{env} PENDING")))
+    assert seed.main(["--env", "dev", "--dry-run"]) == 2

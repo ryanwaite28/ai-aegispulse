@@ -18,9 +18,9 @@ _spec.loader.exec_module(oi)
 ApiError = oi.ApiError
 Converger = oi.Converger
 main = oi.main
-role_permissions = oi.role_permissions
 
-PROJECT = "16d178ac-eebb-4295-9243-b52b04ff3286"
+PROJECT = "11111111-1111-1111-1111-111111111111"
+OTHER = "22222222-2222-2222-2222-222222222222"
 FAKE_SECRET = "fake-client-secret-value"
 
 
@@ -38,7 +38,7 @@ class FakeKube:
 
 class FakeInfisical:
     def __init__(self) -> None:
-        self.privileges: dict[str, dict[str, Any]] = {}
+        self.other_members: dict[str, dict[str, Any]] = {}
         self.identities: list[dict[str, Any]] = []
         self.ua: dict[str, dict[str, Any]] = {}
         self.client_secrets: dict[str, list[dict[str, Any]]] = {}
@@ -49,16 +49,14 @@ class FakeInfisical:
         self.calls.append((method, path))
         if (method, path) == ("GET", f"/v1/projects/{PROJECT}"):
             return {"project": {"orgId": "org-1"}}
-        if path.startswith("/v2/identity-project-additional-privilege"):
+        if path.startswith(f"/v1/projects/{OTHER}/identity-memberships/"):
+            ident = path.rsplit("/", 1)[1]
             if method == "GET":
-                ident = path.split("identityId=", 1)[1].split("&", 1)[0]
-                return {"privileges": [p for p in self.privileges.values() if p["identityId"] == ident]}
-            assert body is not None
-            if method == "POST":
-                assert body["identityId"] in self.members, "membership must exist before a privilege"
-                self.privileges[f"pv-{len(self.privileges)}"] = {"id": f"pv-{len(self.privileges)}", **body}
-            else:
-                self.privileges[path.rsplit("/", 1)[1]].update(body)
+                if ident not in self.other_members:
+                    raise ApiError(404, method, path, "not found")
+                return {"identityMembership": self.other_members[ident]}
+            assert method == "DELETE"
+            del self.other_members[ident]
             return {}
         if (method, path) == ("POST", "/v1/identities/search"):
             assert body is not None
@@ -105,7 +103,7 @@ def converge(
     api: FakeInfisical, kube: FakeKube, env: str, dry_run: bool = False, rotate: bool = False
 ) -> tuple[str | None, list[str], list[str]]:
     logs: list[str] = []
-    conv = Converger(api, PROJECT, dry_run, kube=kube, rotate=rotate, log=logs.append)
+    conv = Converger(api, PROJECT, dry_run, other_project_id=OTHER, kube=kube, rotate=rotate, log=logs.append)
     return conv.run(env), conv.actions, logs
 
 
@@ -116,10 +114,7 @@ def test_mb08_first_run_sets_up_universal_auth_and_writes_credentials_into_the_n
     assert actions[0] == "create identity aegispulse-operator-dev (org role no-access)"
     assert api.identities[0]["role"] == "no-access"
     assert api.ua[ident]["accessTokenTTL"] == oi.TOKEN_TTL_SECONDS
-    assert api.members[ident] == {"roles": [{"role": "no-access", "isTemporary": False}]}
-    (privilege,) = api.privileges.values()
-    assert privilege["slug"] == "aegispulse-operator-read-dev"
-    assert privilege["permissions"] == role_permissions("dev")
+    assert api.members[ident] == {"roles": [{"role": "viewer", "isTemporary": False}]}
     secret = kube.secrets[("aegispulse-dev", "aegispulse-infisical-universal-auth")]
     assert secret["stringData"] == {"clientId": f"cid-{ident}", "clientSecret": FAKE_SECRET}
     assert not any(FAKE_SECRET in line for line in logs)
@@ -130,7 +125,6 @@ def test_mb08_second_run_keeps_the_existing_client_secret() -> None:
     converge(api, kube, "dev")
     ident, _, _ = converge(api, kube, "dev")
     assert len(api.identities) == 1
-    assert len(api.privileges) == 1
     assert ident is not None
     assert len(api.client_secrets[ident]) == 1
     assert ("PATCH", f"/v1/auth/universal-auth/identities/{ident}") in api.calls
@@ -151,27 +145,34 @@ def test_mb08_dry_run_writes_nothing() -> None:
     api, kube = FakeInfisical(), FakeKube()
     ident, actions, _ = converge(api, kube, "prod", dry_run=True)
     assert ident is None
-    assert len(actions) == 5
+    assert len(actions) == 4
     assert all(method == "GET" or path.endswith("/search") for method, path in api.calls)
     assert kube.secrets == {}
 
 
-def test_mb08_refuses_identity_with_unexpected_extra_privileges() -> None:
+def test_mb08_identity_is_removed_from_the_other_environments_project() -> None:
     api, kube = FakeInfisical(), FakeKube()
     ident, _, _ = converge(api, kube, "dev")
     assert ident is not None
-    api.privileges["stray"] = {"id": "stray", "identityId": ident, "slug": "read-prod-too"}
-    with pytest.raises(RuntimeError, match="other privileges"):
-        converge(api, kube, "dev")
+    api.other_members[ident] = {"roles": [{"role": "no-access"}]}
+    _, actions, _ = converge(api, kube, "dev", dry_run=True)
+    assert "remove aegispulse-operator-dev from the other environment's project" in actions
+    assert ident in api.other_members
+    converge(api, kube, "dev")
+    assert api.other_members == {}
 
 
-def test_mb08_environments_never_share_scope() -> None:
-    for env, other in (("dev", "prod"), ("prod", "dev")):
-        perms = role_permissions(env)
-        assert {p["subject"] for p in perms} == {"secrets", "secret-folders"}
-        assert all(p["conditions"] == {"environment": {"$eq": env}} for p in perms)
-        assert other not in str(perms)
-        assert not {"create", "edit", "delete"} & {a for p in perms for a in p["action"]}
+def test_mb08_projects_are_per_environment_and_never_shared(tmp_path: Path) -> None:
+    catalog = tmp_path / "catalog.yaml"
+    catalog.write_text("environments:\n  dev: {project: PENDING-MB-04B}\n  prod: {project: p-prod}\n")
+    assert oi.project_ids("prod", catalog) == ("p-prod", None)
+    with pytest.raises(ValueError, match="PENDING"):
+        oi.project_ids("dev", catalog)
+    catalog.write_text("environments:\n  dev: {project: same}\n  prod: {project: same}\n")
+    with pytest.raises(ValueError, match="different"):
+        oi.project_ids("dev", catalog)
+    catalog.write_text("environments:\n  dev: {project: p-dev}\n  prod: {project: p-prod}\n")
+    assert oi.project_ids("dev", catalog) == ("p-dev", "p-prod")
 
 
 def test_mb08_refuses_empty_credentials_and_missing_token() -> None:

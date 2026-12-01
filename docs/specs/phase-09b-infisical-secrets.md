@@ -21,8 +21,7 @@
 3. **Universal Auth with a namespace-scoped credential** (ADR-0012 addendum 2026-12-01). Kubernetes Auth was the original plan, but Infisical v0.167.0 refuses the private in-cluster API address unless its internal-IP guard is switched off server-wide.
    - `scripts/infisical/operator_identities.py` (MB-08) sets up each identity:
      - org role no-access;
-     - a project membership with the built-in `no-access` role;
-     - one environment-scoped privilege (custom roles need Enterprise);
+     - membership with the built-in Viewer role in its own environment's project only. There is one project per environment, because the free edition has no environment-scoped grant;
      - Universal Auth;
      - a client secret written straight into `aegispulse-infisical-universal-auth` via `kubectl` on stdin.
    - `--rotate` replaces the client secret and revokes the old ones.
