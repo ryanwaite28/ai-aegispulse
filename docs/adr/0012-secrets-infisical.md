@@ -37,7 +37,8 @@ The source specifies Infisical, which is already self-hosted on the cluster. The
 - **Consequences.**
   - A static, environment-scoped, read-only credential now lives in each namespace. Mitigations:
     - lint check 5b fails if any workload reads that Secret;
-    - only the CI deployer and cluster-admin can read Secrets in the namespace;
+    - only cluster-admin and the operator can read Secrets in the namespace; the CI deployer cannot (verified with `kubectl auth can-i`);
+    - the operator itself has cluster-wide Secret access, so the ValidatingAdmissionPolicy `aegispulse-infisicalsecret-scope` (bootstrap, MB-07) denies any InfisicalSecret that points at another namespace's credentials or outputs, or at another environment's project;
     - `--rotate` mints a new secret and revokes the old ones (`docs/runbooks/key-rotation.md`).
   - The bootstrap no longer creates `aegispulse-infisical-auth` or its `system:auth-delegator` binding. This supersedes "authenticated with Kubernetes Auth … Universal Auth is the fallback" above.
   - **Dev values move.** The development values move to the new project. Re-run the seeder there, and re-enter the owner-entered dev values (MB-16 audit keys, MB-15 email, MB-10 OTLP header). Nothing was deployed yet, so no running data depends on the old dev values. Afterwards, the Development environment of project AegisPulse is deleted, so the prod Viewer holds no dev data either.

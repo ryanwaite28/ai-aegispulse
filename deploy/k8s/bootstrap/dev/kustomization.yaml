@@ -1,8 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# Every namespaced object lands in aegispulse-dev: the shared store-init generator carries no namespace of its own
-# (2026-12-01 defect: without this the init Secrets went to `default`).
-namespace: aegispulse-dev
 resources:
   - resources.yaml
-  - ../store-init
+  - store-init # the shared init Secrets, namespaced to this environment
+  - ../cluster # cluster-scoped guards (same objects in both bootstraps)

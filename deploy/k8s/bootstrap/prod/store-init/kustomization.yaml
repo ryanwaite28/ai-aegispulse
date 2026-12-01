@@ -1,0 +1,7 @@
+# The shared store-init Secrets, placed in aegispulse (the generator carries no namespace of its own; 2026-12-01 defect:
+# without this they went to `default`). Kept in its own layer so cluster-scoped objects never get a namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: aegispulse
+resources:
+  - ../../store-init

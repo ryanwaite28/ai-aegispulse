@@ -51,7 +51,7 @@
    - `seed.py --env E`: generates the ADR-0021 studio passwords and anything else missing.
    - `seed.py --env E --references --broker-host <shared RabbitMQ host:port>`.
    - In the Infisical UI, open `/ingestion/PG_PASSWORD` and confirm it **resolves**. This checks the reference syntax against the running version.
-2. **MB-07:** `kubectl kustomize deploy/k8s/bootstrap/E | kubectl apply -f -`. This applies the Namespace, quota, RBAC and the store-init Secrets.
+2. **MB-07:** `kubectl kustomize deploy/k8s/bootstrap/E | kubectl apply -f -`. This applies the Namespace, quota, RBAC, the store-init Secrets (namespaced in `bootstrap/E/store-init`) and the cluster-scoped admission policy `aegispulse-infisicalsecret-scope` (`bootstrap/cluster`). That policy confines every InfisicalSecret to its namespace's credentials, outputs, project and Infisical host.
 3. **MB-08:** `scripts/infisical/operator_identities.py --env E` (dry-run first). Report the printed identity id. The agent checks read-only that the credentials Secret exists, without reading its data.
 4. **Verification (agent, read-only):** `kubectl -n N get infisicalsecrets` all `Ready`, and the Secrets exist.
    - **Negative test:** an InfisicalSecret in `aegispulse-dev` with `envSlug: prod` fails to sync (NFR-06, security review i6).

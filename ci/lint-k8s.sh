@@ -51,13 +51,23 @@ for env in dev prod; do # every namespaced object names its environment's namesp
 import sys, yaml
 cluster = {"Namespace", "ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition", "PriorityClass",
            "StorageClass", "IngressClass", "PersistentVolume", "ValidatingWebhookConfiguration",
-           "MutatingWebhookConfiguration"}
+           "MutatingWebhookConfiguration", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"}
 bad = [d["kind"] + "/" + d["metadata"]["name"] for d in yaml.safe_load_all(open(sys.argv[1]))
        if d and d["kind"] not in cluster and d["metadata"].get("namespace") != sys.argv[2]]
 [print("FAIL", sys.argv[1].rsplit("/", 1)[-1] + ":", b, "is not in namespace", sys.argv[2]) for b in bad]
 sys.exit(1 if bad else 0)' "$f" "$ns" || fail=1
   done
 done
+# the admission policy's environment → project map equals the secrets catalog (bootstrap/cluster, ADR-0012 addendum)
+uv run -q --no-project --with pyyaml==6.0.4 python -c '
+import re, sys, yaml
+cat = {e: v["project"] for e, v in yaml.safe_load(open(sys.argv[1]))["environments"].items()}
+vap = next(d for d in yaml.safe_load_all(open(sys.argv[2])) if d["kind"] == "ValidatingAdmissionPolicy")
+expr = next(v["expression"] for v in vap["spec"]["variables"] if v["name"] == "projects")
+got = dict(re.findall(r"\x27([a-z]+)\x27: \x27([0-9a-f-]+)\x27", expr))
+if got != cat:
+    print("FAIL bootstrap/cluster admission policy projects", got, "!= secrets catalog", cat); sys.exit(1)' \
+  "$root/deploy/infisical/secrets-catalog.yaml" "$root/deploy/k8s/bootstrap/cluster/infisicalsecret-policy.yaml" || fail=1
 for f in "$out"/overlays-*.yaml; do # edge options (components/edge-options): API rate limit set, whole numbers, 0 = off
   uv run -q --no-project --with pyyaml==6.0.4 python -c '
 import re, sys, yaml

@@ -25,6 +25,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **Admission policy `aegispulse-infisicalsecret-scope`** (`deploy/k8s/bootstrap/cluster`, NFR-06, ADR-0012 addendum). Found by the Phase 9 gap review.
+  - **The gap:** the Infisical operator reads credentials from any namespace an InfisicalSecret names, so a dev CI token could have synced prod secrets into `aegispulse-dev`.
+  - **The policy:** a built-in ValidatingAdmissionPolicy in the cluster-admin bootstrap. In AegisPulse namespaces, InfisicalSecrets must use Universal Auth with the namespace's own credentials, write outputs only to that namespace, and target their environment's project and the AegisPulse Infisical host.
+  - **Tests:** 8/8 allow/deny scenarios on k3d against the real CRD. A new lint check ties the policy's project map to the secrets catalog (negative-tested).
+  - **Bootstrap layout:** the store-init Secrets moved to a namespaced layer (`bootstrap/<env>/store-init`), so cluster-scoped objects never get a namespace.
 - **Edge options per environment** (`deploy/k8s/overlays/<env>/edge-options.yaml`, `components/edge-options`).
   - The API Ingress rate limit (`apiLimitRps`, `apiLimitBurstMultiplier`) is set per environment, adjustable with a one-line change. `"0"` disables it; ingress-nginx v1.15.1 skips rate limiting at 0 (checked in its source).
   - The options ConfigMap is build-time only and never deployed. Default renders are byte-identical to before.

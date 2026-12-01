@@ -1,0 +1,6 @@
+# Cluster-scoped guards shared by bootstrap/{dev,prod} (cluster-admin, MB-07). Applying both bootstraps applies the same
+# objects twice, which is idempotent.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - infisicalsecret-policy.yaml
