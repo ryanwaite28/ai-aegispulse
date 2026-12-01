@@ -7,7 +7,9 @@ set -euo pipefail
 bin="${1:-/usr/local/bin}"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 fetch() { # name url sha256 member
-  curl -fsSL --retry 3 -o "$work/$1.tgz" "$2"
+  # GitHub release downloads intermittently fail with non-standard codes (618, pipelines 62 and 78), which plain
+  # --retry does not retry; the sha256 check below still guards every byte.
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o "$work/$1.tgz" "$2"
   echo "$3  $work/$1.tgz" | sha256sum -c --quiet -
   tar -xzf "$work/$1.tgz" -C "$work" "$4"
   install -m 0755 "$work/$4" "$bin/$4"

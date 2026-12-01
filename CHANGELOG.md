@@ -123,6 +123,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **CI tool downloads:** `ci/install-k8s-tools.sh` now retries every error (`--retry-all-errors`, 5 tries, 5 s apart). GitHub's intermittent 618 responses failed `lint:manifests` in pipelines 62 and 78, because plain `--retry` skips non-standard codes. The sha256 verification is unchanged. The Phase 10 CI tools image removes these downloads.
 - **MB-07 bootstrap: init Secrets went to `default`.** The shared `bootstrap/store-init` generator carries no namespace, so `kubectl apply` put `aegispulse-{postgres,mongo}-initdb` in `default`, and the prod apply overwrote dev's.
   - **Fix:** `bootstrap/{dev,prod}` now set `namespace:`. The render diff is only those two Secrets.
   - **Guard:** new lint check 2: every namespaced object in a dev/prod bootstrap or overlay render must be in that environment's namespace. Negative-tested against the old render.
