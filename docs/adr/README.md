@@ -23,5 +23,6 @@
 | [0019](0019-keyed-audit-hash-chain.md) | Keyed audit hash chain (HMAC-SHA256, key outside the database) | Accepted |
 | [0020](0020-repository-and-branch-strategy.md) | Repository and branch strategy: `feature/project` → dev, fast-forward `main` → prod | Accepted |
 | [0021](0021-libredb-studio-data-store-viewer.md) | LibreDB Studio as the read-only data-store viewer for dev and prod | Accepted |
+| [0022](0022-ci-image-builds-buildah.md) | CI image builds with buildah (chroot isolation, vfs storage) instead of the archived kaniko | Accepted |
 
 New ADRs: copy `0000-template.md`, take the next number, and amend `PROJECT.md` in the same MR (`/new-adr`).

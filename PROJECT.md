@@ -12,7 +12,7 @@
 | **Messaging library** | [docs/libs/RXJS_RABBITMQ.md](docs/libs/RXJS_RABBITMQ.md) (`rxjs-rabbitmq`) |
 | **Authoring guide** | [docs/PROJECT_TEMPLATE_GUIDE.md](docs/PROJECT_TEMPLATE_GUIDE.md) |
 | **Document status** | v1.0 — baseline, all requirements `PENDING` |
-| **Last updated** | 2026-12-01 (§5.9: Cloudflare custom WAF rules optional, owner decision; hostnames already routed) · 2026-12-01 (ADR-0012 addendum: one Infisical project per environment, operator identities are Viewers of their own project with Universal Auth and a namespace-scoped credential; Infisical free edition + private-address guard) · 2026-11-30 (ADR-0021 LibreDB Studio read-only viewer: §5.7.2/§5.7.3 `studio_reader`, §5.7.5 `libredb-studio` ingress, platform services, Phase 9 workstream 9e, MB-17) · 2026-11-30 (ADR-0020 repository and branch strategy: new §9.8, §9.1/§9.2/§9.6, MB-12, §11.0 gate items 1 and 8, status vocabulary) · 2026-11-30 (§11.0 gate item 1: green pipeline on `feature/project`; `main` only for tested states, owner-merged; Phases 7 and 8 COMPLETE) · 2026-11-29 (ADR-0019 keyed audit chain: FR-AUD-01/03, §7.4 `hash_alg`/`hash_key_id` + `audit_chain_cutover`, §10.4 `AUDIT_HMAC_KEYS`/`AUDIT_HMAC_KEY_ID`, §9.3 Infisical; FR-AUD-03 head-hash check + weekly full re-verification) · 2026-11-29 (ADR-0018 broker-authenticated producers: §5.7.3 per-principal grants + topic permissions, §6.4 `user_id` + `x-aegis-producer`, §6.5 topic `aegispulse.retry` + kit producer check, §8.4 `PRODUCER_NOT_ALLOWED`, §9.3 MB-09; §10.4 internal service URLs; §5.1 case sweep CronJobs; FR-AUD-02 platform-scope chain) · 2026-11-24 (Phase 8: `fx-static-v1` as contract reference file; Phase 7: §7.6 `dead_letters` registry fields, FR-MSG-03 replay path, §6.5 raw consumer; DLQ headers `x-aegis-error-message`/`-stack-hash`, `ops.audit.dead_letter_resolved`; envelope `classification.source_trust_level` for §1.4.3; `ops.audit.file_deleted` for FR-FILE-12 / FR-AUD-02; §5.1 CronJob `aegispulse-cron-secret-expiry`, 9 CronJobs; §5.7.3 ingestion object-store list grant for FR-WHK-08) · 2026-11-23 (JVM heap 50%; ADR-0017 SERVICE secret reconciliation; client-credentials rate limit; JWKS source; changePassword session keep; `registry.tenant.deactivated`; FR-TEN-09) |
+| **Last updated** | 2026-12-01 (ADR-0022: buildah for CI image builds, `build:images` + `ci/build.sh`) · 2026-12-01 (§5.9: Cloudflare custom WAF rules optional, owner decision; hostnames already routed) · 2026-12-01 (ADR-0012 addendum: one Infisical project per environment, operator identities are Viewers of their own project with Universal Auth and a namespace-scoped credential; Infisical free edition + private-address guard) · 2026-11-30 (ADR-0021 LibreDB Studio read-only viewer: §5.7.2/§5.7.3 `studio_reader`, §5.7.5 `libredb-studio` ingress, platform services, Phase 9 workstream 9e, MB-17) · 2026-11-30 (ADR-0020 repository and branch strategy: new §9.8, §9.1/§9.2/§9.6, MB-12, §11.0 gate items 1 and 8, status vocabulary) · 2026-11-30 (§11.0 gate item 1: green pipeline on `feature/project`; `main` only for tested states, owner-merged; Phases 7 and 8 COMPLETE) · 2026-11-29 (ADR-0019 keyed audit chain: FR-AUD-01/03, §7.4 `hash_alg`/`hash_key_id` + `audit_chain_cutover`, §10.4 `AUDIT_HMAC_KEYS`/`AUDIT_HMAC_KEY_ID`, §9.3 Infisical; FR-AUD-03 head-hash check + weekly full re-verification) · 2026-11-29 (ADR-0018 broker-authenticated producers: §5.7.3 per-principal grants + topic permissions, §6.4 `user_id` + `x-aegis-producer`, §6.5 topic `aegispulse.retry` + kit producer check, §8.4 `PRODUCER_NOT_ALLOWED`, §9.3 MB-09; §10.4 internal service URLs; §5.1 case sweep CronJobs; FR-AUD-02 platform-scope chain) · 2026-11-24 (Phase 8: `fx-static-v1` as contract reference file; Phase 7: §7.6 `dead_letters` registry fields, FR-MSG-03 replay path, §6.5 raw consumer; DLQ headers `x-aegis-error-message`/`-stack-hash`, `ops.audit.dead_letter_resolved`; envelope `classification.source_trust_level` for §1.4.3; `ops.audit.file_deleted` for FR-FILE-12 / FR-AUD-02; §5.1 CronJob `aegispulse-cron-secret-expiry`, 9 CronJobs; §5.7.3 ingestion object-store list grant for FR-WHK-08) · 2026-11-23 (JVM heap 50%; ADR-0017 SERVICE secret reconciliation; client-credentials rate limit; JWKS source; changePassword session keep; `registry.tenant.deactivated`; FR-TEN-09) |
 
 ---
 
@@ -705,7 +705,7 @@ Internet ─▶ Cloudflare (TLS, WAF, 100 MB body cap) ─▶ cloudflared tunnel
 │   postgresql-18 · mongodb-8 (1-node replica set) · redis-8 · object-store (S3 API)       │
 └───────────────────────────────────────────┬──────────────────────────────────────────────┘
       shared cluster services: rabbitmq (vhosts aegispulse-prod, aegispulse-dev) · infisical (+ operator; envs prod, dev)
-      openobserve (logs/metrics/traces) · trivy-operator · gitlab + runner (kaniko)
+      openobserve (logs/metrics/traces) · trivy-operator · gitlab + runner (buildah, ADR-0022)
       uptime-kuma + ntfy (installed in Phase 18 if absent) · libredb-studio (read-only data-store viewer, ADR-0021)
 ```
 
@@ -1315,7 +1315,7 @@ Internal route convention (uniform RPC, decided in Phase 1a): **every** HTTP-inv
 | Frontend | React 19, Vite, TypeScript, TanStack Router + TanStack Query, Zustand (session), Tailwind CSS + Radix UI primitives, Recharts, `@microsoft/fetch-event-source`, served by `nginx-unprivileged` |
 | Testing | Vitest, Testcontainers (Node/Java/Python), JUnit Jupiter + AssertJ, pytest + hypothesis, Playwright + axe-core, k6, Schemathesis (OpenAPI fuzz) |
 | Local emulation | Docker Compose (§10.3), optional k3d |
-| Container builds | multi-stage Dockerfiles; distroless/`-slim` bases; kaniko in CI (cluster standard; upstream kaniko is archived — evaluate the maintained fork or buildah in Phase 10) |
+| Container builds | multi-stage Dockerfiles; distroless/`-slim` bases; buildah in CI (chroot isolation, vfs storage, unprivileged runner pod; ADR-0022, replacing the archived kaniko) |
 | IaC | Kustomize (plain manifests + overlays, ADR-0006), Terraform for Cloudflare DNS/tunnel routes (optional) and AWS reference docs |
 | CI/CD | self-hosted GitLab CE pipelines, kubernetes executor runners |
 | Security tooling | Gitleaks (pre-commit + CI), GitLab SAST/Secret Detection/Dependency Scanning, SonarQube Community Build, Trivy (image + config + fs), Syft SBOM, cosign, OWASP ZAP (baseline + API scan), Trivy Operator (runtime) |
@@ -2608,7 +2608,7 @@ eval:models:         { stage: test,    script: [./ci/eval.sh], rules: [{changes:
 contract:            { stage: contract, script: [./ci/contract.sh] }              # spectral, asyncapi validate, oasdiff/asyncapi diff vs main, schema conformance
 sonarqube:           { stage: contract, script: [./ci/scan-sonar.sh] }            # quality gate wait=true
 build:images:        { stage: build,   parallel: { matrix: [{ IMAGE: [gateway, ingestion, files, events, orchestrator, registry, cases, risk-scoring, sensitivity-scanner, doc-extraction, data-intel, console, scheduler-trigger, migrate] }] },
-                       image: { name: gcr.io/kaniko-project/executor:debug, entrypoint: [""] }, script: [./ci/build.sh] }
+                       image: quay.io/buildah/stable@sha256:… (v1.45.1-immutable), script: [./ci/build.sh $IMAGE] }   # ADR-0022; names/args: ci/images.tsv; feature/project, hotfix/*, MRs only
 scan:trivy:          { stage: scan,    script: [./ci/scan-trivy.sh] }             # image + SBOM (syft) ; fail on CRITICAL/HIGH fixable
 check:layers:        { stage: scan,    script: [./ci/check-layer-sizes.sh] }      # every layer < 95 MB
 sign:images:         { stage: sign,    script: [./ci/sign.sh], rules: [{ if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH }, { if: $CI_COMMIT_TAG }] }
@@ -2664,7 +2664,7 @@ Scripted in `deploy/bootstrap/*.sh`; each script is idempotent and re-read befor
 | Argo CD (GitOps) | Deferred — pipeline-driven deploy with drift detection job is sufficient for one environment. |
 | SonarQube self-hosted vs. SonarCloud | **SonarQube Community Build** in namespace `sonarqube` (~2 GiB limit) if capacity allows; fallback SonarCloud (requires mirroring/connecting the repo — open decision, see Appendix A). |
 | Terraform | Only for Cloudflare DNS/tunnel config (optional) and documentation-grade AWS reference; no cluster objects. |
-| Kaniko | Current cluster standard; upstream archived → evaluate Chainguard-maintained kaniko or buildah in Phase 10 (no privileged builds either way). |
+| buildah (ADR-0022) | Replaces the archived kaniko: `quay.io/buildah/stable` immutable tag pinned by digest, `--isolation chroot --storage-driver vfs` in the unprivileged runner pod; compressed layers checked < 95 MB before push. |
 
 ### 9.5 Build & Task Commands (`Makefile`)
 
@@ -3384,7 +3384,12 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 
 #### Workstream: Pipeline
 - [ ] Full `.gitlab-ci.yml` (§9.2) with per-runtime `rules:changes`, caches (pnpm store, Gradle, uv)
-- [ ] `ci/build.sh` (kaniko, `--cache=true`, tags `$CI_COMMIT_SHORT_SHA`, outputs digest file)
+- [ ] `ci/build.sh` (buildah per ADR-0022, tags `$CI_COMMIT_SHORT_SHA`, outputs digest file) — 10a, 2026-12-01:
+  - **Source:** `ci/build.sh` + `ci/images.tsv` (15 images, same Dockerfiles/args as compose) and the `build:images` matrix job. It runs on `feature/project`, `hotfix/*` and MRs, never on `main`/tags.
+  - **Layer cap:** compressed layers are checked < 95 MB before the push.
+  - **Lint:** keeps `images.tsv`, the CI matrix and the overlays' images identical.
+  - **Verified on k3d** in an unprivileged 1 CPU / 2 GiB pod (no push): gateway 70 s (largest layer 58 MB), registry 130 s (69 MB). Memory peaked at the 2 GiB limit without an OOM kill, so watch it in CI.
+  - **Pending:** the green CI run with pushes. Registry-backed cache follows.
 - [ ] Deploy runs the pre-rollout Jobs in §5.3 order, each as delete-previous → apply → wait `complete` (fixed Job names; pod templates are immutable; 9a spec), before the Deployments roll
 - [ ] `ci/deploy.sh`, `ci/rollback.sh`, `ci/smoke.sh`, `ci/release.sh` per §9.2/§9.6
 
@@ -3800,7 +3805,7 @@ What drives cost: at rest the managed datastores and broker dominate (~75%); und
 | A18 | Two-node cluster with `optiplex` as storage node (v1.0 baseline) | `optiplex-tower` is the storage node (1 TB data SSD); `optiplex` is the app-compute worker; budgets by tier (ADR-0015) | Owner added a third node with a dedicated data disk |
 | A16 | v1.0 baseline gateway was plain Fastify (`gateway/fastify-http`) | NestJS on the Fastify adapter at `gateway/nest-http` (ADR-0013); internal service adapters stay plain Fastify | Owner decision; evaluated with no architectural risk |
 
-Open decisions (record outcome via ADR before the phase that needs it): SonarQube hosting (Phase 10), kaniko vs. buildah (Phase 10), Uptime Kuma/ntfy hosting location (Phase 18). Decided: object store → SeaweedFS (ADR-0011, Phase 0).
+Open decisions (record outcome via ADR before the phase that needs it): SonarQube hosting (Phase 10), buildah chosen over kaniko (ADR-0022, 2026-12-01), Uptime Kuma/ntfy hosting location (Phase 18). Decided: object store → SeaweedFS (ADR-0011, Phase 0).
 
 ## Appendix B — Glossary
 

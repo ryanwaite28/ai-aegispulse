@@ -41,3 +41,4 @@ docs/sessions/.errors.log
 
 bin/
 .vscode/
+ci-out/

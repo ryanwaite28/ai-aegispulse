@@ -1,7 +1,7 @@
 # AegisPulse pipeline (PROJECT.md §9.2). Phase 0 skeleton: .pre, lint, test.
 # Later phases add contract, build, scan, sign, deploy-dev, verify-dev, deploy-prod, verify-prod, release.
 # Logic lives in ci/*.sh (cluster standard K3S_CONTEXT §3.2); keep this file declarative.
-stages: [.pre, lint, test, contract]
+stages: [.pre, lint, test, contract, build]
 
 workflow:
   rules:
@@ -116,3 +116,40 @@ contract:
     - corepack enable pnpm
     - curl -LsSf https://astral.sh/uv/0.13.9/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
   script: [./ci/contract.sh]
+
+# §9.2 build:images, ADR-0022: buildah (chroot isolation, vfs storage) in the unprivileged runner pod; one image per job.
+# Pushes $CI_REGISTRY_IMAGE/<image>:$CI_COMMIT_SHORT_SHA with the job token and records the digest for the deploy.
+# Never on main or tags: those promote the digests dev verified (ADR-0020, no rebuild).
+build:images:
+  stage: build
+  image: quay.io/buildah/stable@sha256:e5a33092657823b0830186ea525054cf4cdeef29b6a44833444c59d86f561f29 # v1.45.1-immutable
+  needs: [] # independent of tests so images are ready as early as possible; deploy needs both
+  variables:
+    GIT_DEPTH: "1"
+  parallel:
+    matrix:
+      - IMAGE:
+          [
+            gateway,
+            ingestion,
+            files,
+            events,
+            orchestrator,
+            scheduler-trigger,
+            registry,
+            cases,
+            risk-scoring,
+            scanner,
+            doc-extraction,
+            data-intel,
+            console,
+            migrate,
+            tools,
+          ]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script: [./ci/build.sh "$IMAGE"]
+  artifacts:
+    paths: [ci-out/digests/]
+    expire_in: 30 days

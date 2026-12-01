@@ -68,6 +68,18 @@ got = dict(re.findall(r"\x27([a-z]+)\x27: \x27([0-9a-f-]+)\x27", expr))
 if got != cat:
     print("FAIL bootstrap/cluster admission policy projects", got, "!= secrets catalog", cat); sys.exit(1)' \
   "$root/deploy/infisical/secrets-catalog.yaml" "$root/deploy/k8s/bootstrap/cluster/infisicalsecret-policy.yaml" || fail=1
+# ci/images.tsv (what ci/build.sh builds) = the build:images matrix = the app images dev/prod deploy (ADR-0022)
+uv run -q --no-project --with pyyaml==6.0.4 python -c '
+import re, sys, yaml
+tsv = {l.split("\t")[0] for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")}
+ci = yaml.safe_load(open(sys.argv[2]))["build:images"]["parallel"]["matrix"][0]["IMAGE"]
+bad = []
+for render in sys.argv[3:]:
+    used = set(re.findall(r"image: registry\.rmwhs\.com/apps/aegispulse/([a-z-]+)[:@]", open(render).read()))
+    if used != tsv: bad.append(f"{render.rsplit(chr(47), 1)[-1]} deploys {sorted(used ^ tsv)} not matching ci/images.tsv")
+if set(ci) != tsv or len(ci) != len(tsv): bad.append(f"build:images matrix differs from ci/images.tsv: {sorted(set(ci) ^ tsv)}")
+[print("FAIL", b) for b in bad]
+sys.exit(1 if bad else 0)' "$root/ci/images.tsv" "$root/.gitlab-ci.yml" "$out/overlays-dev.yaml" "$out/overlays-prod.yaml" || fail=1
 for f in "$out"/overlays-*.yaml; do # edge options (components/edge-options): API rate limit set, whole numbers, 0 = off
   uv run -q --no-project --with pyyaml==6.0.4 python -c '
 import re, sys, yaml
