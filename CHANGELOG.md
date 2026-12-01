@@ -25,12 +25,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
-- **Phase 10a, CI image builds** ([ADR-0022](docs/adr/0022-ci-image-builds-buildah.md)): buildah with chroot isolation and vfs storage, running in the unprivileged runner pod. It replaces the archived kaniko.
+- **Phase 10a, CI image builds** ([ADR-0022](docs/adr/0022-ci-image-builds-kaniko.md)): kaniko from the maintained fork `osscontainertools/kaniko`, running in the unprivileged runner pod.
+  - **Why not buildah:** it was tried first, and pipeline 81 failed all 15 builds because AppArmor on the nodes denies mounts.
   - **Build:** `ci/build.sh <image>` builds from `ci/images.tsv` (15 images, same Dockerfiles and args as compose).
-  - **Push:** compressed layers are checked under 95 MB before pushing `registry.rmwhs.com/apps/aegispulse/<image>:<sha>` with the job token. The digest is recorded in `ci-out/digests/`.
+  - **Push:** compressed layers are checked under 95 MB from kaniko's build tarball. The image goes to `registry.rmwhs.com/apps/aegispulse/<image>:<sha>` with the job token, and the digest is recorded in `ci-out/digests/`.
   - **Job:** `build:images` matrix on `feature/project`, `hotfix/*` and MRs, never on `main`.
   - **Lint:** keeps the manifest, the CI matrix and the overlays' images identical (negative-tested).
-  - **k3d check (no push):** gateway and the Java registry image build in an unprivileged 2 GiB pod.
+  - **k3d check (no push):** console, gateway and the Java registry image build in an unprivileged 2 GiB pod with the checkout on a volume.
 - **Dev sleep/wake** (`ci/env-sleep.sh`, `ci/env-wake.sh`, `ci/lib/env-power.sh`, `make env-sleep|env-wake ENV=dev|local`).
   - Scales a non-prod namespace to zero and back, keeping data: replicas are recorded in an annotation, CronJobs are suspended and resumed, and wake brings stores up first.
   - Idempotent; refuses prod by name and by label. Verified on k3d: state restored exactly.

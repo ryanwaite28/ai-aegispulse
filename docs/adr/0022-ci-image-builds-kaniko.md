@@ -1,10 +1,25 @@
-# ADR-0022 — CI image builds with buildah (chroot isolation, vfs storage)
+# ADR-0022 — CI image builds with kaniko (maintained fork); buildah tried and rejected
 
 - **Status:** Accepted
 - **Date:** 2026-12-01
 - **Deciders:** Ryan M. Waite
 - **PROJECT.md sections affected:** §4.3 (platform services), §6.3 (container builds), §9.2 (`build:images`), §10 (tooling decisions), §11 Phase 10, open decisions
 - **Related FR/NFR:** NFR-15 (images, 95 MB layers), ADR-0007 (supply chain), ADR-0020 (branches)
+
+## Revision (2026-12-01, same day): kaniko fork, not buildah
+- **What happened:** the first decision below (buildah) failed on the real runner. In pipeline 81 all 15 `build:images` jobs stopped at `mounting an overlay … permission denied`.
+- **Root cause:** the nodes run Ubuntu 26.04 with AppArmor, and containerd's default profile denies `mount` inside containers. buildah needs mounts even with `--isolation chroot`.
+- **Why the pre-test missed it:** the k3d spike passed because Docker Desktop's VM has no AppArmor, so k3d cannot prove this class of behaviour.
+- **Evidence for kaniko:** it never calls `mount`. It already builds and pushes on this runner (`demo/gitlab-runner-demo`, job 7, 2026-11-12).
+- **Decision:** CI builds use **kaniko from the maintained fork `osscontainertools/kaniko`**.
+  - Image: `ghcr.io/osscontainertools/kaniko:v1.29.1-debug`, pinned by digest `sha256:ebc38a98…`, 23 days old at adoption. Releases come about every two weeks; the upstream GoogleContainerTools project is archived.
+  - `ci/build.sh` is POSIX `sh`, because the `-debug` image ships BusyBox and no bash.
+  - Temp files live under `/kaniko`, because kaniko replaces the rest of the pod filesystem with the built image.
+  - The 95 MB layer check reads the tarball kaniko writes before it pushes (`--tar-path`).
+- **Verified on k3d** in an unprivileged 1 CPU / 2 GiB pod with the checkout on a volume (no push): console, gateway (largest layer 56 MB) and registry (Java/Gradle) all build. Memory peaked at the limit through page cache, with no OOM kill.
+- **Lesson:** runtime-security behaviour (AppArmor, seccomp) has to be proven on the homelab runner itself; k3d is not evidence for it.
+
+The original record follows.
 
 ## Context
 - **The open decision.** PROJECT.md left "kaniko vs. buildah" for Phase 10 (ADR-0007): upstream kaniko (`gcr.io/kaniko-project/executor`) is archived and receives no fixes.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Interim CI installer for the pinned Phase 9 manifest tools (docs/steering/tech.md), linux/amd64 only.
 # Every archive is verified against the sha256 published with its release and committed here; a mismatch aborts.
-# To be replaced by a pinned CI tools image built the same way as the app images (buildah, ADR-0022).
+# To be replaced by a pinned CI tools image built the same way as the app images (kaniko, ADR-0022).
 # Usage: ci/install-k8s-tools.sh [bin-dir]   (default /usr/local/bin)
 set -euo pipefail
 bin="${1:-/usr/local/bin}"

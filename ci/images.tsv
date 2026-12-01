@@ -1,4 +1,4 @@
-# Application images built by ci/build.sh (ADR-0022). Same Dockerfiles and build args as deploy/compose (single source:
+# Application images built by ci/build.sh (kaniko, ADR-0022). Same Dockerfiles and build args as deploy/compose (single source:
 # keep in sync; ci/tests checks every name here is an image the dev/prod overlays deploy, and vice versa).
 # name	dockerfile	build args (KEY=VALUE, comma-separated; GIT_SHA is always added)
 gateway	deploy/docker/node-service.Dockerfile	SERVICE=gateway

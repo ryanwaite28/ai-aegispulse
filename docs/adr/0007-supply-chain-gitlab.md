@@ -18,7 +18,7 @@ The source requires Gitleaks, SonarQube, Trivy, and OWASP ZAP. The cluster stand
 
 ## Consequences
 - DAST runs after deploy, not before, because there is a single environment. A manual rollback job is provided.
-- The kaniko upstream is archived, so we reevaluate in Phase 10. Outcome: buildah ([ADR-0022](0022-ci-image-builds-buildah.md), 2026-12-01).
+- The kaniko upstream is archived, so we reevaluate in Phase 10. Outcome: kaniko from the maintained fork `osscontainertools/kaniko` ([ADR-0022](0022-ci-image-builds-kaniko.md), 2026-12-01; buildah was tried and rejected).
 
 ## Verification
 Phase 10 evidence: report artifacts for every gate, a cosign verify log, and a rollback drill.

@@ -117,12 +117,15 @@ contract:
     - curl -LsSf https://astral.sh/uv/0.13.9/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
   script: [./ci/contract.sh]
 
-# §9.2 build:images, ADR-0022: buildah (chroot isolation, vfs storage) in the unprivileged runner pod; one image per job.
+# §9.2 build:images, ADR-0022: kaniko (maintained fork osscontainertools/kaniko) in the unprivileged runner pod; one image
+# per job (kaniko replaces the pod's own filesystem with the built image, so never two builds in one pod).
 # Pushes $CI_REGISTRY_IMAGE/<image>:$CI_COMMIT_SHORT_SHA with the job token and records the digest for the deploy.
 # Never on main or tags: those promote the digests dev verified (ADR-0020, no rebuild).
 build:images:
   stage: build
-  image: quay.io/buildah/stable@sha256:e5a33092657823b0830186ea525054cf4cdeef29b6a44833444c59d86f561f29 # v1.45.1-immutable
+  image:
+    name: ghcr.io/osscontainertools/kaniko@sha256:ebc38a988e5aa1aaea99240e931aeeeff9d8e6bb5a0bd0e00eaf79973bf0a773 # v1.29.1-debug
+    entrypoint: [""]
   needs: [] # independent of tests so images are ready as early as possible; deploy needs both
   variables:
     GIT_DEPTH: "1"
