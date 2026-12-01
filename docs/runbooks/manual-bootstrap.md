@@ -33,6 +33,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-15 | First `PLATFORM_ADMIN` in dev/prod (FR-TEN-09): set `PLATFORM_ADMIN_BOOTSTRAP_EMAIL` in Infisical `/registry`, re-run `seed.py` (adds the password), run the bootstrap Job at first deploy, then log in and change the password | Phase 9/10 first deploy | operator | **PARTIAL** 2026-11-30: bootstrap email set, seeder re-run (owner-reported); bootstrap Job + first login at first deploy |
 | MB-16 | Infisical `/cases`: `AUDIT_HMAC_KEYS` (`dev-1:`/`prod-1:` + 32 random bytes, base64) and `AUDIT_HMAC_KEY_ID` per environment (ADR-0019). Generated once, **never regenerated or deleted**: entries signed with a key need it to verify | Phase 9 first deploy of cases | Infisical admin | **DONE** 2026-11-30 (dev, prod; owner-reported; never regenerate) |
 | MB-17 | LibreDB Studio: enable seed connections once (shared release, owner confirms), then run `deploy/libredb/register.sh register dev` / `prod` after each environment's first apply (ADR-0021) | Phase 9 first apply (per env) | cluster operator | OPEN (Phase 9) |
+| MB-18 | Build runner on `optiplex-tower` (ADR-0015 addendum): PriorityClass `ci-build-low`, a project runner tagged `aegis-build`, Helm release `gitlab-runner-build` | Phase 10 image builds at usable speed | cluster admin + GitLab owner | OPEN |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -101,6 +102,25 @@ uv run python -I scripts/cloudflare/edge.py --account-id <id> --tunnel-id <id> -
 - **DNS:** proxied CNAMEs point to the tunnel.
 - **WAF (§5.9):** the rules are marked with an `aegispulse:` description.
 - **Other settings are left alone:** other hostnames, DNS records and WAF rules are kept. A conflicting record of another type stops the run.
+
+## MB-18 — Build runner on `optiplex-tower` (Phase 10, ADR-0015 addendum, ADR-0022)
+Why: the shared runner runs all 15 image builds next to lint and test jobs on the busy nodes, which took 22–35 min per image. The tower has 8 vCPU / 31 GiB, mostly idle. Build pods run there at the lowest priority, so the data stores always win.
+1. Apply the PriorityClass (cluster-scoped): `kubectl apply -f deploy/bootstrap/gitlab-runner-build/priorityclass.yaml`.
+2. In GitLab, project **apps/aegispulse** → Settings → CI/CD → Runners → **New project runner**:
+   - tags `aegis-build`;
+   - **Run untagged jobs** off;
+   - not protected, because MR builds also use it;
+   - description `aegis-build (optiplex-tower)`.
+
+   Copy the runner authentication token (`glrt-…`) and put it straight into the cluster, typing it only into your own shell:
+   `kubectl -n gitlab-runner create secret generic gitlab-runner-build-token --from-literal=runner-token=<glrt-token> --from-literal=runner-registration-token=""`
+3. Install the release with the reviewed values, on the same chart version as the existing runner:
+   `helm upgrade --install gitlab-runner-build gitlab/gitlab-runner --version 0.91.2 -n gitlab-runner -f deploy/bootstrap/gitlab-runner-build/values.yaml`
+   (If the `gitlab` Helm repo is missing: `helm repo add gitlab https://charts.gitlab.io`.)
+4. Check: the runner shows **online** in GitLab, and `kubectl -n gitlab-runner get pods -l release=gitlab-runner-build` shows the runner manager Running.
+- **Report back:** "MB-18 done" and the runner's id from the Runners page. Never the token.
+- **Then (agent):** `build:images` gets `tags: [aegis-build]`, pushed after the runner is online so jobs never sit pending. The agent then confirms the job pods land on `optiplex-tower` and records the durations.
+- **Undo:** `helm uninstall gitlab-runner-build -n gitlab-runner`, delete the runner in GitLab, and remove the `tags` line from `build:images`.
 
 ## MB-17 — LibreDB Studio data-store viewer (Phase 9, ADR-0021)
 **Prerequisites:**

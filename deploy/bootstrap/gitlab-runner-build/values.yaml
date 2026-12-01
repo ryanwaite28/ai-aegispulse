@@ -1,0 +1,34 @@
+# MB-18 (ADR-0015 addendum, ADR-0022): a second GitLab Runner release, `gitlab-runner-build`, whose job pods run only on
+# optiplex-tower and only take jobs tagged `aegis-build` (tags and "run untagged: off" are set when the runner is
+# created in GitLab). The existing `gitlab-runner` release keeps every other job. No secret here: the runner
+# authentication token lives in Secret gitlab-runner-build-token (key runner-token), created by the owner.
+#   helm upgrade --install gitlab-runner-build gitlab/gitlab-runner --version 0.91.2 -n gitlab-runner \
+#     -f deploy/bootstrap/gitlab-runner-build/values.yaml
+gitlabUrl: https://gitlab.rmwhs.com/
+concurrent: 3 # at most three image builds at once on the node (each up to 2 CPU / 4 GiB)
+checkInterval: 10
+rbac:
+  create: true # namespaced Role for the job pods in gitlab-runner
+runners:
+  secret: gitlab-runner-build-token
+  config: |
+    [[runners]]
+      name = "aegis-build (optiplex-tower)"
+      [runners.kubernetes]
+        namespace = "gitlab-runner"
+        privileged = false
+        image = "alpine:3.22"
+        cpu_request = "500m"
+        cpu_limit = "2"
+        memory_request = "1Gi"
+        memory_limit = "4Gi"
+        ephemeral_storage_request = "4Gi"
+        ephemeral_storage_limit = "20Gi"
+        helper_cpu_limit = "500m"
+        helper_memory_limit = "256Mi"
+        priority_class_name = "ci-build-low"
+        poll_timeout = 600
+        [runners.kubernetes.node_selector]
+          "kubernetes.io/hostname" = "optiplex-tower"
+        [runners.kubernetes.node_tolerations]
+          "dedicated=storage" = "NoSchedule"

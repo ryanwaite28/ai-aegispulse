@@ -25,6 +25,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **Dedicated build runner design** (ADR-0015 addendum, MB-18, `deploy/bootstrap/gitlab-runner-build/`).
+  - A second GitLab Runner release whose job pods run only on `optiplex-tower`, for jobs tagged `aegis-build`.
+  - PriorityClass `ci-build-low`, which never preempts, so the data stores always win. At most 3 builds at 2 CPU / 4 GiB each.
+  - Owner applies it; the CI tag switch follows once the runner is online.
 - **Phase 10a, CI image builds** ([ADR-0022](docs/adr/0022-ci-image-builds-kaniko.md)): kaniko from the maintained fork `osscontainertools/kaniko`, running in the unprivileged runner pod.
   - **Why not buildah:** it was tried first, and pipeline 81 failed all 15 builds because AppArmor on the nodes denies mounts.
   - **Build:** `ci/build.sh <image>` builds from `ci/images.tsv` (15 images, same Dockerfiles and args as compose).

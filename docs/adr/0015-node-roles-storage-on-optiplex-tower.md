@@ -57,3 +57,21 @@ We will:
 - `CHECK_ONLY=1 deploy/bootstrap/20-node-roles.sh` shows the storage labels and taint on `optiplex-tower` only.
 - On the tower, `findmnt /mnt/data` and `findmnt /var/lib/rancher/k3s/storage` both resolve to the `k3s-data` filesystem.
 - Phase 9 exit evidence: `kubectl get pods -o wide` in both namespaces shows postgres, mongo, redis, and objectstore on `optiplex-tower`, and stateless pods on `optiplex` (spilling to `elitedesk-800` only under pressure). Each storage PV's node affinity is `optiplex-tower`, and its path is on the SSD.
+
+## Addendum (2026-12-01): `optiplex-tower` also hosts CI image builds
+- **Context:** pipeline 82 ran the 15 kaniko builds (ADR-0022) on the shared runner, competing with lint and test jobs on `elitedesk-800` (control plane + GitLab) and `optiplex`. Node images took about 22 min (28 s on a fast workstation), Java images about 35 min, and `lint:node` about 31 min. `optiplex-tower` has 8 vCPU / 31 GiB with about 27% CPU and 32% memory requested. The owner offered it as a build node.
+- **Decision:** a second GitLab Runner release, `gitlab-runner-build` (`deploy/bootstrap/gitlab-runner-build/values.yaml`, MB-18).
+  - **Placement:** it takes only jobs tagged `aegis-build`. Its job pods are pinned to `optiplex-tower` and tolerate `dedicated=storage`.
+  - **Priority:** they run at PriorityClass `ci-build-low` (-100, never preempts), so under node pressure the kubelet evicts builds before any data store.
+  - **Caps:** at most 3 builds at once, each limited to 2 CPU / 4 GiB and 20 GiB of ephemeral storage.
+  - **Disk:** ephemeral storage is on the 256 GB OS disk, so build I/O never touches the 1 TB data SSD that backs the PVs.
+- **Unchanged:**
+  - Data stores and their PVs stay on this node.
+  - AegisPulse runtime pods never schedule here (no toleration).
+  - The existing runner keeps all other jobs.
+  - The §5.4 tier budgets cover workloads, not CI pods. CI is bounded by the runner caps above.
+- **Verification:**
+  - `build:images` jobs run on `optiplex-tower`.
+  - No data-store pod is evicted or restarted during a pipeline.
+  - Build durations are recorded in the Phase 10 evidence.
+

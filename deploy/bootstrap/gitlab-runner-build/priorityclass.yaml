@@ -1,0 +1,12 @@
+# ADR-0015 addendum (2026-12-01): CI build pods on optiplex-tower never preempt anything and are the first evicted under
+# node pressure, so the data stores sharing the node always win. Cluster-scoped; applied by the owner (MB-18).
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: ci-build-low
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+value: -100
+preemptionPolicy: Never
+globalDefault: false
+description: "CI image builds on the storage node: lowest priority, never preempts (ADR-0015 addendum)"
