@@ -48,8 +48,7 @@ enabled=1
 kubectl -n "$studio_ns" get deploy "$deploy" -o yaml | grep -q libredb-seed || enabled=0
 if ! kubectl -n "$studio_ns" get secret "$secret" >/dev/null 2>&1; then
   [[ "$cmd" == register ]] || { echo "register: nothing registered yet ($secret absent)"; exit 0; }
-  kubectl -n "$studio_ns" create secret generic "$secret" >/dev/null
-  echo "register: created empty $studio_ns/$secret (staging)"
+  create_secret=1 # created only after every read below succeeded: a failed run changes nothing
 fi
 
 # The store NetworkPolicies admit only pods labelled like the Studio Deployment (ADR-0021); a mismatch would silently
@@ -69,6 +68,11 @@ creds_changed=0
 if [[ "$cmd" == register ]]; then
   for env in "$@"; do
     ns="$(ns_of "$env")"; up="$(echo "$env" | tr '[:lower:]' '[:upper:]')"
+    for src in aegispulse-postgres-secrets aegispulse-mongo-secrets; do
+      kubectl -n "$ns" get secret "$src" >/dev/null 2>&1 || {
+        echo "register: $ns/$src does not exist yet; run this after the first $env deploy has synced the store Secrets" >&2
+        exit 1; }
+    done
     pg="$(secret_value "$ns" aegispulse-postgres-secrets PG_STUDIO_PASSWORD)"
     mg="$(secret_value "$ns" aegispulse-mongo-secrets MONGO_STUDIO_PASSWORD)"
     [[ -n "$pg" && -n "$mg" ]] || { echo "register: $ns lacks PG_STUDIO_PASSWORD/MONGO_STUDIO_PASSWORD (re-run the Infisical seeder, MB-06)" >&2; exit 1; }
@@ -76,6 +80,10 @@ if [[ "$cmd" == register ]]; then
     export "AEGISPULSE_${up}_MONGO_URI=mongodb://studio_reader:${mg}@aegispulse-mongo.${ns}.svc.cluster.local:27017/aegispulse_events?authSource=admin&directConnection=true"
     unset pg mg
   done
+  if [[ "${create_secret:-0}" == 1 ]]; then
+    kubectl -n "$studio_ns" create secret generic "$secret" >/dev/null
+    echo "register: created $studio_ns/$secret (staging)"
+  fi
   set +e
   patch="$(kubectl -n "$studio_ns" get secret "$secret" -o json | merge creds "$@")"; rc=$?
   set -e

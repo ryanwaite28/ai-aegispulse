@@ -128,7 +128,7 @@ Why: the shared runner runs all 15 image builds next to lint and test jobs on th
 - The environment's stores are running.
 
 **Steps (operator, from a machine with `KUBECONFIG=~/.kube/config`).** Order matters: stage first, then enable. Enabling seeding before the ConfigMap exists, or with an empty connections list, can leave the shared Studio failing.
-1. **Stage dev** after the dev apply (its stores and synced Secrets must exist): `deploy/libredb/register.sh register dev`.
+1. **Stage dev** after the first dev deploy (its stores and synced Secrets must exist): `KUBECONFIG=~/.kube/config deploy/libredb/register.sh register dev`. The script requires `KUBECONFIG` to be set explicitly. Run before the deploy, it stops without changing anything.
    - **Checks first:** the script verifies that the Studio pods carry `app.kubernetes.io/name=libredb-studio` and `app.kubernetes.io/instance=libredb`, which the store NetworkPolicies admit. If they don't, it stops.
    - **If seeding isn't enabled yet:**
      - it creates `libredb-seed-credentials` and `libredb-seed-connections` itself, with the real AegisPulse entries (never an empty list);
