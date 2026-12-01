@@ -29,7 +29,7 @@
 | 4. NetworkPolicy: postgres :5432 and mongo :27017 ← namespace `libredb-studio` | ✅ base manifests, lint, k3d test | — |
 | 5. Seed entries `deploy/libredb/aegispulse-connections.yaml` + `ci/lint-libredb.sh` | ✅ | — |
 | 6. `deploy/libredb/register.sh {register\|remove} [dev] [prod]` | ✅ written, shellchecked, dry-run tested against a fake ConfigMap | 🛑 run it (needs read on the AegisPulse store Secrets and write on two `libredb-studio` objects; never CI, never the agent) |
-| 7. One-time Studio seeding bootstrap (shared Helm release, context doc "Step 0") | ✅ the script detects whether it is done and stops with directions | 🛑 owner confirms and applies (it changes a shared release) |
+| 7. One-time Studio seeding bootstrap (shared Helm release, context doc "Step 0") | ✅ the script stages first: it creates the seed Secret/ConfigMap with real AegisPulse entries, then prints `STAGED` and the values change (2026-12-01 order fix) | 🛑 owner then enables seeding on the shared release; a re-run verifies |
 | 8. Verify in the UI | — | 🛑 sign in, check the four AegisPulse connections and the "Seed sources" card; report "done" plus any undefined-variable message |
 | 9. Evidence + ledger | ✅ from the owner's report and read-only `kubectl get` (once MB-14 restores access) | — |
 
@@ -63,7 +63,11 @@ mongodb://studio_reader:<pw>@aegispulse-mongo.<ns>.svc.cluster.local:27017/aegis
 ```
 
 ## `register.sh` behaviour
-- **Preconditions:** `KUBECONFIG` is set explicitly; the namespace `libredb-studio` and the deployment `libredb-libredb-studio` exist; seeding is enabled (`libredb-seed` appears in the deployment). If not, it stops and prints the context doc's Step 0 for the owner. It never edits the Helm release.
+- **Preconditions:** `KUBECONFIG` is set explicitly, and the namespace `libredb-studio` and the deployment `libredb-libredb-studio` exist.
+- **If seeding is not enabled yet** (no `libredb-seed` in the deployment), the script stages:
+  - it creates the seed Secret and ConfigMap with real AegisPulse entries, never an empty list;
+  - it skips the Studio restart and prints `STAGED` plus the values change for the owner.
+- It never edits the Helm release. Staging first avoids enabling seeding against a missing or empty ConfigMap.
 - **Credentials:**
   - Read with `kubectl get secret … -o jsonpath | base64 -d`, then sent as a JSON merge patch on stdin (`kubectl patch --patch-file /dev/stdin`). Nothing is passed on argv, echoed or written to disk.
   - Only `AEGISPULSE_{DEV,PROD}_{PG_PASSWORD,MONGO_URI}` keys are touched.

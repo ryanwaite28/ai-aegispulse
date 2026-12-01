@@ -135,6 +135,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **MB-17 order conflict (owner-reported).** The runbook enabled Studio seeding before anything created the seed ConfigMap, and `register.sh` refused to run until seeding was enabled.
+  - **Fix:** `register.sh` now stages first. It creates the Secret and ConfigMap with real AegisPulse entries (never an empty list), prints `STAGED` and the values change, and skips the Studio restart. The owner then enables seeding, and a re-run verifies.
+  - **Tested:** the selftest passes, and merging into an empty base yields exactly the two dev connections.
 - **`migrate` image layer over the push cap.** The official `flyway/flyway` image ships every JDBC driver in one 282 MB layer (256 MB compressed), and Cloudflare rejected it (pipeline 82, 413).
   - **Fix:** the image now uses the same Flyway 11.20.3 on the same Temurin 21 JRE Alpine base, with only the PostgreSQL driver. Largest layer: 51 MB.
   - **Verified** against fresh Postgres 18 with the repo's init script: all 37 migrations applied, matching disk per schema; `validate` passes.

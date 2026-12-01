@@ -41,15 +41,15 @@ merge lint >/dev/null || { echo "register: deploy/libredb/aegispulse-connections
 if ! kubectl -n "$studio_ns" get deploy "$deploy" >/dev/null 2>&1; then
   echo "register: deployment $studio_ns/$deploy not found; is LibreDB Studio installed?" >&2; exit 3
 fi
-if ! kubectl -n "$studio_ns" get configmap "$cm" >/dev/null 2>&1 \
-  || ! kubectl -n "$studio_ns" get secret "$secret" >/dev/null 2>&1 \
-  || ! kubectl -n "$studio_ns" get deploy "$deploy" -o yaml | grep -q libredb-seed; then
-  cat >&2 <<EOF
-register: LibreDB Studio seed connections are not enabled yet (one-time, shared release).
-Follow "Step 0: One-time bootstrap" in docs/libredb-studio-context.md (create $secret and $cm, add seedConnections +
-extraEnvFrom to the install script's values, helm upgrade via the script), then re-run this command.
-EOF
-  exit 3
+# Order (MB-17): this script may run before the owner enables seeding on the shared release. It then STAGES: it creates
+# $secret and $cm itself, with real AegisPulse entries (never an empty connections list, which Studio's schema may
+# reject), and stops before restarting Studio, printing the values change to make. The Helm change stays the owner's.
+enabled=1
+kubectl -n "$studio_ns" get deploy "$deploy" -o yaml | grep -q libredb-seed || enabled=0
+if ! kubectl -n "$studio_ns" get secret "$secret" >/dev/null 2>&1; then
+  [[ "$cmd" == register ]] || { echo "register: nothing registered yet ($secret absent)"; exit 0; }
+  kubectl -n "$studio_ns" create secret generic "$secret" >/dev/null
+  echo "register: created empty $studio_ns/$secret (staging)"
 fi
 
 # The store NetworkPolicies admit only pods labelled like the Studio Deployment (ADR-0021); a mismatch would silently
@@ -97,7 +97,11 @@ fi
 
 # --- seed file: read-modify-apply; only aegispulse-{env}-* entries change
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; chmod 700 "$work"
-kubectl -n "$studio_ns" get configmap "$cm" -o 'jsonpath={.data.seed-connections\.yaml}' > "$work/current.yaml"
+if kubectl -n "$studio_ns" get configmap "$cm" >/dev/null 2>&1; then
+  kubectl -n "$studio_ns" get configmap "$cm" -o 'jsonpath={.data.seed-connections\.yaml}' > "$work/current.yaml"
+else
+  printf 'version: "1"\nconnections: []\n' > "$work/current.yaml" # merge base only; what is applied has our entries
+fi
 if [[ "$cmd" == register ]]; then merge merge "$@" < "$work/current.yaml" > "$work/seed.yaml"
 else merge remove "$@" < "$work/current.yaml" > "$work/seed.yaml"; fi
 python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$work/seed.yaml"
@@ -105,6 +109,16 @@ kubectl -n "$studio_ns" create configmap "$cm" --from-file=seed-connections.yaml
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 echo "register: seed entries updated ($cmd: $*); Studio picks them up within ~3 min"
 
+if [[ $enabled -eq 0 ]]; then
+  cat <<STAGED
+register: STAGED. Studio does not load seed connections yet (one-time, shared release; owner decision).
+Add to the libredb-studio values (install script template and live release), then helm upgrade via the script:
+  seedConnections: { enabled: true, existingConfigMap: $cm, configMapKey: seed-connections.yaml, cacheTTL: 60000 }
+  extraEnvFrom: keep the libredb-studio-config entry and add  - secretRef: { name: $secret, optional: true }
+Then re-run: $0 $cmd $*   (a no-op apart from verifying), and check the Studio UI.
+STAGED
+  exit 0
+fi
 if [[ $creds_changed -eq 1 ]]; then
   kubectl -n "$studio_ns" rollout restart "deploy/$deploy" >/dev/null
   kubectl -n "$studio_ns" rollout status "deploy/$deploy" --timeout=180s

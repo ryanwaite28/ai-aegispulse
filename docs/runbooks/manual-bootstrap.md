@@ -127,16 +127,21 @@ Why: the shared runner runs all 15 image builds next to lint and test jobs on th
 - The Infisical seeder (MB-06 flow) has generated `PG_STUDIO_PASSWORD` (folder `/postgres`) and `MONGO_STUDIO_PASSWORD` (folder `/mongo`) in **both** environments **before** the first store apply. The store init scripts create `studio_reader` only on an empty volume.
 - The environment's stores are running.
 
-**Steps (operator, from a machine with `KUBECONFIG=~/.kube/config`):**
-1. **Check the one-time seeding bootstrap** (the "Step 0" commands in `docs/libredb-studio-context.md`).
-   - If it is not done, it changes the **shared** `libredb` Helm release: confirm, then follow that section. Change the install script's values, then `helm upgrade` through the script.
-   - `register.sh` detects this state and stops with these directions.
-2. **Register dev** after the dev apply: `deploy/libredb/register.sh register dev`.
-   - The script first checks that the Studio pods carry `app.kubernetes.io/name=libredb-studio` and `app.kubernetes.io/instance=libredb`, which the store NetworkPolicies admit. If they don't, it stops.
-3. **Prod, only once Cloudflare Access (SSO + MFA) protects `libredb.rmwhs.com`:** `LIBREDB_PROD_ACCESS_GATED=yes deploy/libredb/register.sh register prod`. Without the variable the script refuses (ADR-0021 addendum).
-   - The script reads the passwords from the synced Secrets without printing them.
-   - It merge-patches only `AEGISPULSE_*` keys, rewrites only `aegispulse-*` seed entries, and restarts Studio only when credentials changed.
-4. **Check the UI.** Sign in to `https://libredb.rmwhs.com`.
+**Steps (operator, from a machine with `KUBECONFIG=~/.kube/config`).** Order matters: stage first, then enable. Enabling seeding before the ConfigMap exists, or with an empty connections list, can leave the shared Studio failing.
+1. **Stage dev** after the dev apply (its stores and synced Secrets must exist): `deploy/libredb/register.sh register dev`.
+   - **Checks first:** the script verifies that the Studio pods carry `app.kubernetes.io/name=libredb-studio` and `app.kubernetes.io/instance=libredb`, which the store NetworkPolicies admit. If they don't, it stops.
+   - **If seeding isn't enabled yet:**
+     - it creates `libredb-seed-credentials` and `libredb-seed-connections` itself, with the real AegisPulse entries (never an empty list);
+     - it prints `STAGED` and the exact values change;
+     - it does not restart Studio.
+   - **Credentials** are read from the synced Secrets and are never printed.
+2. **Enable seeding (one time, shared release, owner decision; only if step 1 printed `STAGED`).**
+   - Add the printed `seedConnections` block and the extra `extraEnvFrom` secretRef to the install script's values. Keep the existing `libredb-studio-config` entry.
+   - `helm upgrade` through the script.
+   - The ConfigMap and Secret already exist, so Studio starts with the AegisPulse connections.
+3. **Re-run** `deploy/libredb/register.sh register dev`. It now verifies only, and restarts Studio only if credentials changed.
+4. **Prod, only once Cloudflare Access (SSO + MFA) protects `libredb.rmwhs.com`:** `LIBREDB_PROD_ACCESS_GATED=yes deploy/libredb/register.sh register prod`. Without the variable the script refuses (ADR-0021 addendum).
+5. **Check the UI.** Sign in to `https://libredb.rmwhs.com`.
    - Group **AegisPulse** shows `AegisPulse dev (Postgres)` / `(MongoDB events)`, and the prod pair once registered.
    - The admin **Seed sources** card reports no undefined variables.
 
