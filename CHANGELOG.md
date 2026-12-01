@@ -78,6 +78,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Phases 7 and 8 are **COMPLETE** on `feature/project` (pipeline #51 green at `6f6c1da`): [phase-08](docs/evidence/phase-08.md), [phase-07](docs/evidence/phase-07.md). The four exit demos pass on a clean-state stack, E2E is 367/367, and all review findings are addressed.
 
 ### Docs
+- **PROJECT.md §5.9:** the Cloudflare custom WAF rules are optional. Owner decision: the zones are on the free tier with the managed WAF already applied. The remaining controls are app login throttling, ingress `limit-rps` and webhook HMAC. The AegisPulse hostnames are already routed by the tunnel. MB-11 is done.
 - **ADR-0021 addendum** records the review outcomes.
 - **`PROJECT.md`:**
   - §5.3 quotas;
