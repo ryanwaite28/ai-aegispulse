@@ -63,7 +63,7 @@ We will:
 - **Decision:** a second GitLab Runner release, `gitlab-runner-build` (`deploy/bootstrap/gitlab-runner-build/values.yaml`, MB-18).
   - **Placement:** it takes only jobs tagged `aegis-build`. Its job pods are pinned to `optiplex-tower` and tolerate `dedicated=storage`.
   - **Priority:** they run at PriorityClass `ci-build-low` (-100, never preempts), so under node pressure the kubelet evicts builds before any data store.
-  - **Caps:** at most 3 builds at once, each limited to 2 CPU / 4 GiB and 20 GiB of ephemeral storage.
+  - **Caps:** at most 3 builds at once, each limited to 2 CPU / 4 GiB. Each build reserves 10 GiB of ephemeral storage, capped at 20 GiB. Pipeline 83 showed why the reservation matters: 6 unreserved builds were evicted for disk pressure on `optiplex`, along with a `trivy-system` pod.
   - **Disk:** ephemeral storage is on the 256 GB OS disk, so build I/O never touches the 1 TB data SSD that backs the PVs.
 - **Unchanged:**
   - Data stores and their PVs stay on this node.

@@ -149,9 +149,15 @@ build:images:
             migrate,
             tools,
           ]
+  # Manual until the dedicated build runner exists (MB-18): 15 builds on the shared runner filled optiplex's scratch disk
+  # in pipeline 83 (kubelet evicted 6 builds and a platform pod). After MB-18: tags: [aegis-build] and automatic again.
   rules:
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      when: manual
+      allow_failure: true
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+      allow_failure: true
   script: [./ci/build.sh "$IMAGE"]
   artifacts:
     paths: [ci-out/digests/]

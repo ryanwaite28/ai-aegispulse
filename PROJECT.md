@@ -3391,7 +3391,9 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **Builder history:** buildah failed in pipeline 81 because AppArmor denies mounts; k3d could not show this. kaniko is verified on k3d in an unprivileged 1 CPU / 2 GiB pod with the checkout on a volume: console, gateway (56 MB) and registry (Java) all build. Memory peaks at the limit through page cache, so watch it in CI.
   - **CI result:** pipeline 82 pushed 14/15 images on the shared runner. The 15th, `migrate`, had a 256 MB layer and was slimmed to 51 MB in `9beb19f`. Builds were slow (22–35 min each) because of contention with lint and test jobs.
   - **Dedicated build runner** on `optiplex-tower` (ADR-0015 addendum, MB-18): job tag `aegis-build`, PriorityClass `ci-build-low`, at most 3 builds at 2 CPU / 4 GiB each.
-  - **Pending:** MB-18, then the tag switch, a green run, and only-changed-image rebuilds. A registry-backed cache follows.
+  - **Pipeline 83:** migrate fixed and pushed. Six Node builds were evicted for ephemeral-storage pressure on `optiplex`, together with a `trivy-system` pod.
+  - **Interim:** `build:images` is manual until MB-18, so no automatic build load lands on the shared nodes.
+  - **Pending:** MB-18, then the tag switch back to automatic, a green run, and only-changed-image rebuilds. A registry-backed cache follows.
 - [ ] Deploy runs the pre-rollout Jobs in §5.3 order, each as delete-previous → apply → wait `complete` (fixed Job names; pod templates are immutable; 9a spec), before the Deployments roll
 - [ ] `ci/deploy.sh`, `ci/rollback.sh`, `ci/smoke.sh`, `ci/release.sh` per §9.2/§9.6
 

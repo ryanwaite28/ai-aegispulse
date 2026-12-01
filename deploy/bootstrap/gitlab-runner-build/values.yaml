@@ -22,7 +22,9 @@ runners:
         cpu_limit = "2"
         memory_request = "1Gi"
         memory_limit = "4Gi"
-        ephemeral_storage_request = "4Gi"
+        # Reserved per build so the scheduler places builds only where scratch disk exists: pipeline 83 had 6 of 15
+        # unreserved builds evicted for node ephemeral-storage pressure on optiplex, together with a platform pod.
+        ephemeral_storage_request = "10Gi"
         ephemeral_storage_limit = "20Gi"
         helper_cpu_limit = "500m"
         helper_memory_limit = "256Mi"
