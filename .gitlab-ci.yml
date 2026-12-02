@@ -13,7 +13,9 @@ workflow:
 
 default:
   tags: [default, generic]
-  interruptible: true
+  # Not interruptible (10c): with path rules a push only runs what changed since the previous push, so cancelling the
+  # previous pipeline would drop verification of its changes (seen 2026-12-02: 34dd8eb's full run cancelled by 84d40b8).
+  interruptible: false
 
 variables:
   GIT_DEPTH: "0" # full history for gitleaks + migration immutability checks
@@ -370,7 +372,6 @@ deploy:dev:
     name: dev
     url: https://aegispulse.rmwhs-dev.space
   resource_group: dev
-  interruptible: false # never cancel a deploy halfway because a newer commit arrived
   timeout: 2h # first deploys pull every image through Cloudflare; Job/rollout waits are 30/15 min each
   rules:
     - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")

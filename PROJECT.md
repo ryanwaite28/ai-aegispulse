@@ -3397,6 +3397,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Full run:** MRs, `main`, tags, schedules, manual runs, `FULL_PIPELINE=1` and any `.gitlab-ci.yml` change run everything.
     - **Deploy without builds:** `plan:images` now writes reused digests, so a deploy works even when the build matrix is skipped.
     - **Tested:** a unit test checks that the path lists cover every image input (negative-tested). The lists stay under GitLab's 50-entry limit.
+    - **No cancellation:** pipelines are not interruptible, so every push's subset runs to completion.
   - **Next:** caches (pnpm, Gradle, uv) and dropping the per-image reuse jobs.
 - [ ] `ci/build.sh` (kaniko fork per ADR-0022, tags `$CI_COMMIT_SHORT_SHA`, outputs digest file) — 10a, 2026-12-01:
   - **Source:** `ci/build.sh` + `ci/images.tsv` (15 images, same Dockerfiles/args as compose) and the `build:images` matrix job. It runs on `feature/project`, `hotfix/*` and MRs, never on `main`/tags.
