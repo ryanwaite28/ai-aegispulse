@@ -20,6 +20,15 @@ default:
 variables:
   GIT_DEPTH: "0" # full history for gitleaks + migration immutability checks
 
+# §9.2 GitLab analyzers available on this CE (Free) instance: SAST (Semgrep), Secret Detection, IaC SAST (KICS). Their
+# jobs are allow_failure templates; check:sast (ci/check-sast-reports.sh) is the blocking gate over their reports.
+# Dependency Scanning is Ultimate-only (its jobs need $GITLAB_FEATURES =~ dependency_scanning): scan:deps (Trivy on the
+# lockfiles) is the equivalent control. Analyzer images are pinned by digest below (versions >= 14 days old).
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST-IaC.gitlab-ci.yml
+
 .node: &node
   image: node:24.22.3-alpine3.24
   before_script:
@@ -46,6 +55,12 @@ variables:
     paths: [.gradle-home]
   variables:
     GRADLE_USER_HOME: .gradle-home
+
+.deploy-tools: &deploy_tools
+  image: ghcr.io/astral-sh/uv:0.13.9-python3.13-trixie-slim
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
+    - ./ci/install-k8s-tools.sh # kustomize, kubeconform, trivy, kubectl: pinned + sha256-verified
 
 # Phase 10c path rules. A full run (every job) for merge requests, main, tags, scheduled and manual ("web") pipelines and
 # FULL_PIPELINE=1; on other branch pushes a job runs only when its inputs changed since the previous push. A change can
@@ -108,6 +123,25 @@ variables:
   contract: &paths_contract
     - "packages/contracts/**/*"
     - ci/contract.sh
+    - ".gitlab-ci.yml"
+  sast: &paths_sast # source a static analyzer reads (docs-only pushes skip)
+    - "gateway/**/*"
+    - "services/**/*"
+    - "workers/**/*"
+    - "packages/**/*"
+    - "apps/**/*"
+    - "deploy/**/*"
+    - "ci/**/*"
+    - "scripts/**/*"
+    - "tests/**/*"
+    - "**/*.{ts,js,mjs,py,java,kt,sh,yml,yaml,json,properties,tf}"
+    - .sast-exceptions
+    - ".gitlab-ci.yml"
+  deps: &paths_deps
+    - pnpm-lock.yaml
+    - uv.lock
+    - .trivyignore
+    - ci/scan-deps.sh
     - ".gitlab-ci.yml"
   shell: &paths_shell
     - "**/*.sh"
@@ -183,6 +217,7 @@ variables:
     - ci/install-k8s-tools.sh
     - ci/netpol-test.sh
     - tests/security/netpol.sh
+    - ci/rollback-drill.sh
 
 gitleaks:
   stage: .pre
@@ -228,6 +263,7 @@ check:guardrails:
     - ./ci/check-boundaries.sh
     - ./ci/check-migrations.sh
     - ./ci/check-exceptions.sh # .trivyignore entries are time-boxed and ticketed
+    - ./ci/check-exceptions.sh .sast-exceptions # same rule for the SAST gate
     - ./ci/tests/run.sh # includes the budget checker's self-tests on plain-YAML fixtures
 
 lint:manifests:
@@ -283,6 +319,62 @@ contract:
     - !reference [.full-run, rules]
     - changes: *paths_contract
   script: [./ci/contract.sh]
+
+# GitLab analyzers (template jobs, overridden: pinned images, path rules, uniquely named report copies for the gate).
+semgrep-sast:
+  image: { name: "registry.gitlab.com/security-products/semgrep:6.34.0@sha256:c0734c197eab12746fc0328d4eb355b387095b7cf1083b1b6d7abde2c0c4e087" }
+  tags: [aegis-build] # memory-heavy on a repo this size; the tower runner has headroom
+  needs: []
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_sast
+  after_script: [mkdir -p ci-out/sast, cp gl-sast-report.json ci-out/sast/semgrep.json]
+  artifacts: { paths: [gl-sast-report.json, ci-out/sast/], expire_in: 90 days }
+
+kics-iac-sast:
+  image: { name: "registry.gitlab.com/security-products/kics:6.12.0@sha256:e52c78c801d513ae84a213b385b3ccc42c93b26bc43207bc767e9442a5e3c6ac" }
+  needs: []
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_sast
+  after_script: [mkdir -p ci-out/sast, cp gl-sast-report.json ci-out/sast/kics.json]
+  artifacts: { paths: [gl-sast-report.json, ci-out/sast/], expire_in: 90 days }
+
+secret_detection:
+  image: "registry.gitlab.com/security-products/secrets:7.42.1@sha256:914323a866a9b8f7e172b7331a360dbbf3fe64d9fd929669d8913a8b3f9d6079"
+  needs: []
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_sast
+  artifacts: { expire_in: 90 days }
+
+# Blocking gate over the three reports: Critical/High (any severity for secrets) fails unless time-boxed in
+# .sast-exceptions; a missing report or failed scan fails too (an analyzer that did not run is not a pass).
+check:sast:
+  <<: *python
+  stage: contract
+  needs: [semgrep-sast, kics-iac-sast, secret_detection]
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_sast
+  script: [./ci/check-sast-reports.sh ci-out/sast/semgrep.json ci-out/sast/kics.json gl-secret-detection-report.json]
+
+# Dependency scanning (see include note): Trivy on pnpm-lock.yaml + uv.lock, fixable CRITICAL/HIGH blocks.
+scan:deps:
+  <<: *deploy_tools
+  stage: test
+  needs: []
+  cache:
+    key: trivy-db
+    paths: [.cache/trivy]
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_deps
+  script: [./ci/scan-deps.sh]
+  artifacts:
+    when: always
+    paths: [ci-out/scan/deps.trivy.json]
+    expire_in: 90 days
 
 # §9.2 build:images, ADR-0022: kaniko (maintained fork osscontainertools/kaniko) in the unprivileged runner pod; one image
 # per job (kaniko replaces the pod's own filesystem with the built image, so never two builds in one pod).
@@ -348,12 +440,6 @@ build:images:
     paths: [ci-out/digests/]
     expire_in: 30 days
 
-.deploy-tools: &deploy_tools
-  image: ghcr.io/astral-sh/uv:0.13.9-python3.13-trixie-slim
-  before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
-    - ./ci/install-k8s-tools.sh # kustomize, kubeconform, trivy, kubectl: pinned + sha256-verified
-
 # §9.2 scan:trivy / §3 supply chain: Trivy on every deployed digest (fails on fixable CRITICAL/HIGH; exceptions in
 # .trivyignore, time-boxed) and a Syft CycloneDX SBOM per image. Tower runner: scans of large images need memory.
 scan:images:
@@ -395,7 +481,27 @@ check:deploy-render:
 deploy:dev:
   <<: *deploy_tools
   stage: deploy-dev
-  needs: [plan:images, { job: build:images, optional: true }, { job: scan:images, optional: true }, check:deploy-render]
+  # Every gate of this pipeline, not just the image path: with needs, a job does not wait for earlier stages, so a
+  # failing lint/test/scan job would otherwise not stop the deploy (gap found 2026-12-02). Optional: path rules may
+  # leave a gate out of a pipeline whose inputs it does not cover.
+  needs:
+    - plan:images
+    - { job: build:images, optional: true }
+    - { job: scan:images, optional: true }
+    - check:deploy-render
+    - { job: gitleaks, optional: true }
+    - { job: check:guardrails, optional: true }
+    - { job: lint:shell, optional: true }
+    - { job: lint:node, optional: true }
+    - { job: lint:python, optional: true }
+    - { job: lint:java, optional: true }
+    - { job: lint:manifests, optional: true }
+    - { job: test:node, optional: true }
+    - { job: test:python, optional: true }
+    - { job: test:java, optional: true }
+    - { job: contract, optional: true }
+    - { job: check:sast, optional: true }
+    - { job: scan:deps, optional: true }
   environment:
     name: dev
     url: https://aegispulse.rmwhs-dev.space
@@ -449,6 +555,22 @@ verify:dev:netpol:
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_deploy
   script: [./ci/netpol-test.sh dev]
+
+# §9.6 / Phase 10 rollback drill (manual): roll dev back to the release deploy:dev replaced, verify, roll forward, verify
+# (ci/rollback-drill.sh). Exit 2 = nothing to drill (no previous release or identical digests), shown as a warning.
+drill:dev:rollback:
+  <<: *deploy_tools
+  stage: verify-dev
+  needs: [deploy:dev]
+  environment:
+    name: dev
+    action: verify
+  resource_group: dev
+  rules:
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      when: manual
+  allow_failure: true
+  script: [./ci/rollback-drill.sh dev]
 
 # §9.6 release: a vMAJOR.MINOR.PATCH tag (owner-created on main, ADR-0020) becomes a GitLab Release whose notes are that
 # version's CHANGELOG section (ci/release.sh fails if it is missing). Uses the job token; no extra credentials.

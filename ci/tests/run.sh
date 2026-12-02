@@ -96,5 +96,42 @@ expect "netpol: a target without a probe result fails" 1 netpol missing
 expect "netpol: unpinned probe image fails" 1 env NETPOL_IMAGE=registry.example/gateway:1 PATH="$np/bin:$PATH" NETPOL_LOGS="$np/ok" "$ci/../tests/security/netpol.sh" dev
 expect "netpol: usage" 2 "$ci/../tests/security/netpol.sh" staging
 
+# --- check-sast-reports (GitLab analyzer report gate) ---
+sr="$tmp/sast"; mkdir -p "$sr"
+rep() { # rep <file> <scan type> <status> <severity|-> [rule]
+  python3 -c '
+import json, sys
+f, kind, status, sev = sys.argv[1:5]; rule = sys.argv[5] if len(sys.argv) > 5 else "rule-1"
+vulns = [] if sev == "-" else [{"id": "x", "name": "n", "severity": sev, "identifiers": [{"type": "semgrep_id", "value": rule}], "location": {"file": "a.ts", "start_line": 3}}]
+json.dump({"scan": {"type": kind, "status": status, "analyzer": {"id": "a"}}, "vulnerabilities": vulns}, open(f, "w"))' "$@"
+}
+rep "$sr/clean.json" sast success -; rep "$sr/medium.json" sast success Medium; rep "$sr/high.json" sast success High
+rep "$sr/crit.json" sast success Critical; rep "$sr/failed.json" sast failure -; rep "$sr/secret-low.json" secret_detection success Low
+rep "$sr/high-exc.json" sast success High gitlab.rule-x; rep "$sr/secret-exc.json" secret_detection success Low gitlab.rule-x
+printf 'gitlab.rule-x exp:2999-01-01 # ticket: #1 test\n' > "$sr/exc"; printf 'gitlab.rule-x exp:2000-01-01 # ticket: #1 test\n' > "$sr/exc-old"
+expect "sast-gate: clean and medium-only reports pass" 0 "$ci/check-sast-reports.sh" "$sr/clean.json" "$sr/medium.json"
+expect "sast-gate: a High finding fails" 1 "$ci/check-sast-reports.sh" "$sr/clean.json" "$sr/high.json"
+expect "sast-gate: a Critical finding fails" 1 "$ci/check-sast-reports.sh" "$sr/crit.json"
+expect "sast-gate: a missing report fails (analyzer did not run)" 1 "$ci/check-sast-reports.sh" "$sr/clean.json" "$sr/absent.json"
+expect "sast-gate: a failed scan fails" 1 "$ci/check-sast-reports.sh" "$sr/failed.json"
+expect "sast-gate: any secret finding fails" 1 "$ci/check-sast-reports.sh" "$sr/secret-low.json"
+expect "sast-gate: a live exception admits its High finding" 0 env SAST_EXCEPTIONS_FILE="$sr/exc" "$ci/check-sast-reports.sh" "$sr/high-exc.json"
+expect "sast-gate: an expired exception does not" 1 env SAST_EXCEPTIONS_FILE="$sr/exc-old" "$ci/check-sast-reports.sh" "$sr/high-exc.json"
+expect "sast-gate: secrets cannot be excepted" 1 env SAST_EXCEPTIONS_FILE="$sr/exc" "$ci/check-sast-reports.sh" "$sr/secret-exc.json"
+expect "sast-gate: usage" 2 "$ci/check-sast-reports.sh"
+
+# --- rollback-drill preconditions (no cluster needed for these outcomes) ---
+rd="$tmp/drill"; mkdir -p "$rd/repo/ci-out/releases/dev"
+cp -R "$ci" "$rd/repo/ci"
+rel() { printf '{"env":"dev","sha":"%s","registry":"r.example/a","images":{"gateway":"sha256:%s"}}' "$1" "$(printf "$2%.0s" {1..64})"; }
+expect "rollback-drill: missing current release fails" 1 "$rd/repo/ci/rollback-drill.sh" dev
+rel cur a > "$rd/repo/ci-out/releases/dev/latest.json"
+expect "rollback-drill: no previous release is 'nothing to drill' (2), not a pass" 2 "$rd/repo/ci/rollback-drill.sh" dev
+rel old a > "$rd/repo/ci-out/releases/dev/previous.json"
+expect "rollback-drill: identical digests are 'nothing to drill' (2)" 2 "$rd/repo/ci/rollback-drill.sh" dev
+rel old b > "$rd/repo/ci-out/releases/dev/previous.json"
+expect "rollback-drill: differing release without deployer token fails at login" 2 env -u AEGIS_DEPLOY_SA_TOKEN_DEV "$rd/repo/ci/rollback-drill.sh" dev
+expect "rollback-drill: usage" 2 "$rd/repo/ci/rollback-drill.sh" staging
+
 echo; echo "ci self-tests: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

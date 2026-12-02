@@ -25,6 +25,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **GitLab analyzers with a blocking gate** (ADR-0007 addendum). SAST (Semgrep), IaC SAST (KICS) and Secret Detection run with images pinned by digest. `check:sast` fails on Critical/High findings, on any secret, on a missing report and on a failed scan; time-boxed exceptions go in `.sast-exceptions`. Dependency scanning is `scan:deps` (Trivy on the lockfiles), because GitLab Dependency Scanning is Ultimate-only.
 - **NetworkPolicy and isolation test** (`verify:dev:netpol`, `ci/netpol-test.sh`, `tests/security/netpol.sh`). After each dev deploy a probe Job must be refused by every dev Service, by prod's Services and by the internet. kube-dns is the positive control, and undeployed prod targets are reported as skipped, never as passes.
 - **Image scanning and SBOMs** (`scan:images`, `ci/scan-trivy.sh`). Trivy scans every deployed digest and blocks the deploy on fixable CRITICAL/HIGH, listing package, installed version and fixed version. Each image gets a Syft CycloneDX SBOM.
   - **Exceptions:** `.trivyignore` entries need `exp:` and a ticket, and expired ones fail `check:guardrails` (`ci/check-exceptions.sh`).
@@ -164,6 +165,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **`deploy:dev` did not wait for lint and tests.** With `needs`, a job does not wait for earlier stages, so a failing lint, test or contract job did not stop the dev deploy. Every gate is now an (optional) need.
 - **`lint:manifests` could not read `.gitlab-ci.yml`** after the 10c path rules introduced GitLab's `!reference` tag. The images-consistency check now uses a loader that understands it.
 - **Intermittent `UNAUTHORIZED` / `ERR_JWKS_TIMEOUT` in dev CronJobs** (cluster health check, 2026-12-02). TypeScript services refetch registry's JWKS every 10 min with a **1 s** timeout. On a contended `optiplex` (79% CPU, CI jobs plus every runtime), registry, reserving only 100m CPU, missed it, so valid tokens were rejected and `audit-verify` timed out.
   - **Fix:** the JWKS fetch timeout is now 5 s (`JWKS_FETCH_OPTIONS`, unit-tested), and registry's dev CPU request is 175m (from 100m), the most the 2-CPU dev quota allows.

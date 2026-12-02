@@ -12,7 +12,7 @@
 | **Messaging library** | [docs/libs/RXJS_RABBITMQ.md](docs/libs/RXJS_RABBITMQ.md) (`rxjs-rabbitmq`) |
 | **Authoring guide** | [docs/PROJECT_TEMPLATE_GUIDE.md](docs/PROJECT_TEMPLATE_GUIDE.md) |
 | **Document status** | v1.0 — baseline, all requirements `PENDING` |
-| **Last updated** | 2026-12-01 (ADR-0023 LAN registry path, Phase 10 slice 10d, MB-20) · 2026-12-01 (Phase 10c: content-keyed image reuse) · 2026-12-01 (Phase 10b: `ci/deploy.sh`/`rollback.sh`, `deploy:dev` gated on MB-12) · 2026-12-01 (ADR-0015 addendum: CI image builds on `optiplex-tower` via a dedicated low-priority runner, MB-18) · 2026-12-01 (ADR-0022: kaniko (maintained fork) for CI image builds, `build:images` + `ci/build.sh`; buildah rejected) · 2026-12-01 (§5.9: Cloudflare custom WAF rules optional, owner decision; hostnames already routed) · 2026-12-01 (ADR-0012 addendum: one Infisical project per environment, operator identities are Viewers of their own project with Universal Auth and a namespace-scoped credential; Infisical free edition + private-address guard) · 2026-11-30 (ADR-0021 LibreDB Studio read-only viewer: §5.7.2/§5.7.3 `studio_reader`, §5.7.5 `libredb-studio` ingress, platform services, Phase 9 workstream 9e, MB-17) · 2026-11-30 (ADR-0020 repository and branch strategy: new §9.8, §9.1/§9.2/§9.6, MB-12, §11.0 gate items 1 and 8, status vocabulary) · 2026-11-30 (§11.0 gate item 1: green pipeline on `feature/project`; `main` only for tested states, owner-merged; Phases 7 and 8 COMPLETE) · 2026-11-29 (ADR-0019 keyed audit chain: FR-AUD-01/03, §7.4 `hash_alg`/`hash_key_id` + `audit_chain_cutover`, §10.4 `AUDIT_HMAC_KEYS`/`AUDIT_HMAC_KEY_ID`, §9.3 Infisical; FR-AUD-03 head-hash check + weekly full re-verification) · 2026-11-29 (ADR-0018 broker-authenticated producers: §5.7.3 per-principal grants + topic permissions, §6.4 `user_id` + `x-aegis-producer`, §6.5 topic `aegispulse.retry` + kit producer check, §8.4 `PRODUCER_NOT_ALLOWED`, §9.3 MB-09; §10.4 internal service URLs; §5.1 case sweep CronJobs; FR-AUD-02 platform-scope chain) · 2026-11-24 (Phase 8: `fx-static-v1` as contract reference file; Phase 7: §7.6 `dead_letters` registry fields, FR-MSG-03 replay path, §6.5 raw consumer; DLQ headers `x-aegis-error-message`/`-stack-hash`, `ops.audit.dead_letter_resolved`; envelope `classification.source_trust_level` for §1.4.3; `ops.audit.file_deleted` for FR-FILE-12 / FR-AUD-02; §5.1 CronJob `aegispulse-cron-secret-expiry`, 9 CronJobs; §5.7.3 ingestion object-store list grant for FR-WHK-08) · 2026-11-23 (JVM heap 50%; ADR-0017 SERVICE secret reconciliation; client-credentials rate limit; JWKS source; changePassword session keep; `registry.tenant.deactivated`; FR-TEN-09) |
+| **Last updated** | 2026-12-02 (ADR-0007 addendum: GitLab CE analyzers SAST/Secret Detection/IaC SAST + `check:sast` gate; dependency scanning via `scan:deps` (Trivy, lockfiles); `deploy:dev` needs every gate; `verify:dev:netpol`) · 2026-12-01 (ADR-0023 LAN registry path, Phase 10 slice 10d, MB-20) · 2026-12-01 (Phase 10c: content-keyed image reuse) · 2026-12-01 (Phase 10b: `ci/deploy.sh`/`rollback.sh`, `deploy:dev` gated on MB-12) · 2026-12-01 (ADR-0015 addendum: CI image builds on `optiplex-tower` via a dedicated low-priority runner, MB-18) · 2026-12-01 (ADR-0022: kaniko (maintained fork) for CI image builds, `build:images` + `ci/build.sh`; buildah rejected) · 2026-12-01 (§5.9: Cloudflare custom WAF rules optional, owner decision; hostnames already routed) · 2026-12-01 (ADR-0012 addendum: one Infisical project per environment, operator identities are Viewers of their own project with Universal Auth and a namespace-scoped credential; Infisical free edition + private-address guard) · 2026-11-30 (ADR-0021 LibreDB Studio read-only viewer: §5.7.2/§5.7.3 `studio_reader`, §5.7.5 `libredb-studio` ingress, platform services, Phase 9 workstream 9e, MB-17) · 2026-11-30 (ADR-0020 repository and branch strategy: new §9.8, §9.1/§9.2/§9.6, MB-12, §11.0 gate items 1 and 8, status vocabulary) · 2026-11-30 (§11.0 gate item 1: green pipeline on `feature/project`; `main` only for tested states, owner-merged; Phases 7 and 8 COMPLETE) · 2026-11-29 (ADR-0019 keyed audit chain: FR-AUD-01/03, §7.4 `hash_alg`/`hash_key_id` + `audit_chain_cutover`, §10.4 `AUDIT_HMAC_KEYS`/`AUDIT_HMAC_KEY_ID`, §9.3 Infisical; FR-AUD-03 head-hash check + weekly full re-verification) · 2026-11-29 (ADR-0018 broker-authenticated producers: §5.7.3 per-principal grants + topic permissions, §6.4 `user_id` + `x-aegis-producer`, §6.5 topic `aegispulse.retry` + kit producer check, §8.4 `PRODUCER_NOT_ALLOWED`, §9.3 MB-09; §10.4 internal service URLs; §5.1 case sweep CronJobs; FR-AUD-02 platform-scope chain) · 2026-11-24 (Phase 8: `fx-static-v1` as contract reference file; Phase 7: §7.6 `dead_letters` registry fields, FR-MSG-03 replay path, §6.5 raw consumer; DLQ headers `x-aegis-error-message`/`-stack-hash`, `ops.audit.dead_letter_resolved`; envelope `classification.source_trust_level` for §1.4.3; `ops.audit.file_deleted` for FR-FILE-12 / FR-AUD-02; §5.1 CronJob `aegispulse-cron-secret-expiry`, 9 CronJobs; §5.7.3 ingestion object-store list grant for FR-WHK-08) · 2026-11-23 (JVM heap 50%; ADR-0017 SERVICE secret reconciliation; client-credentials rate limit; JWKS source; changePassword session keep; `registry.tenant.deactivated`; FR-TEN-09) |
 
 ---
 
@@ -1319,7 +1319,7 @@ Internal route convention (uniform RPC, decided in Phase 1a): **every** HTTP-inv
 | Container builds | multi-stage Dockerfiles; distroless/`-slim` bases; kaniko in CI from the maintained fork `osscontainertools/kaniko` (unprivileged runner pod, no mount syscalls; ADR-0022 — buildah was rejected because the nodes' AppArmor profile denies mounts) |
 | IaC | Kustomize (plain manifests + overlays, ADR-0006), Terraform for Cloudflare DNS/tunnel routes (optional) and AWS reference docs |
 | CI/CD | self-hosted GitLab CE pipelines, kubernetes executor runners |
-| Security tooling | Gitleaks (pre-commit + CI), GitLab SAST/Secret Detection/Dependency Scanning, SonarQube Community Build, Trivy (image + config + fs), Syft SBOM, cosign, OWASP ZAP (baseline + API scan), Trivy Operator (runtime) |
+| Security tooling | Gitleaks (pre-commit + CI), GitLab SAST/Secret Detection/IaC SAST (dependency scanning via Trivy on lockfiles on CE, ADR-0007), SonarQube Community Build, Trivy (image + config + fs), Syft SBOM, cosign, OWASP ZAP (baseline + API scan), Trivy Operator (runtime) |
 | Secrets | Infisical (self-hosted) + Infisical Kubernetes Operator; GitLab CI variables for pipeline-only secrets |
 | Observability | OpenTelemetry (traces/metrics/logs) → OpenObserve; RabbitMQ Prometheus metrics; Uptime Kuma + ntfy |
 
@@ -2588,12 +2588,15 @@ workflow:
     - if: $CI_COMMIT_BRANCH                               # main, feature branches without an MR, schedules, web runs
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
 
-include:
+include:                                                 # analyzer images pinned by digest; allow_failure templates
   - template: Jobs/Secret-Detection.gitlab-ci.yml        # Gitleaks-based
   - template: Jobs/SAST.gitlab-ci.yml                    # Semgrep analyzers
-  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
   - template: Jobs/SAST-IaC.gitlab-ci.yml                # KICS on deploy/k8s
-  - template: Jobs/Container-Scanning.gitlab-ci.yml      # Trivy-based, per image
+# Clarification 2026-12-02 (ADR-0007 addendum): the instance is GitLab CE (Free). Dependency Scanning is Ultimate-only
+# (its jobs never run there), so scan:deps (Trivy on pnpm-lock.yaml + uv.lock) is the dependency control; Container
+# Scanning is the same Trivy engine as scan:trivy below, which already scans every deployed digest, so it is not included.
+check:sast:          { stage: contract, script: [./ci/check-sast-reports.sh ...] }  # blocking gate over the 3 analyzer reports
+scan:deps:           { stage: test,    script: [./ci/scan-deps.sh] }             # fixable CRITICAL/HIGH in lockfiles blocks
 
 gitleaks:            { stage: .pre,    script: [./ci/scan-gitleaks.sh] }          # full history on main, diff on MR
 lint:node:           { stage: lint,    script: [./ci/lint-node.sh] }              # eslint, tsc --noEmit, dependency-cruiser
@@ -3435,6 +3438,14 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 #### Workstream: Security gates
 - [ ] Gitleaks (pre-commit + CI full history on main), GitLab Secret Detection
 - [ ] GitLab SAST + Dependency Scanning + IaC SAST; SonarQube quality gate (coverage ≥ 75% overall, ≥ 85% service/domain; 0 new blocker/critical; hotspots reviewed) — custom rules: constant-time compare, no string-built SQL, no filename-derived object keys
+  - **2026-12-02, ADR-0007 addendum:**
+    - **Analyzers:** Semgrep 6.34.0, KICS 6.12.0 and secrets 7.42.1, pinned by digest.
+    - **`check:sast` gate:** fails on Critical/High, on any secret, on a missing report and on a failed scan; exceptions go in `.sast-exceptions`. Ten self-test cases.
+    - **`scan:deps`:** Trivy on the lockfiles, local run clean (0 fixable CRITICAL/HIGH).
+    - **Local KICS run:** 481 findings (2 Critical, 183 Medium, 296 Info). Both Critical findings were `allowPrivilegeEscalation` gaps in the k3d-only RabbitMQ manifests and are fixed.
+    - **Semgrep:** it cannot run under amd64 emulation on the dev Mac, so its first result comes from the pipeline.
+    - **`deploy:dev`:** now needs every gate.
+    - **Pending:** the first pipeline run, then SonarQube.
 - [ ] Trivy image + config scans; Syft CycloneDX SBOM attached to pipeline and as cosign attestation — 2026-12-02:
   - **`scan:images` (`ci/scan-trivy.sh`, `scan` stage, blocks the deploy):** Trivy 0.76.2 checks every deployed digest and fails on fixable CRITICAL/HIGH. A Syft 1.57.2 CycloneDX SBOM per image is kept as a 90-day artifact.
   - **Dry-run (CI image, public images):** both scanner paths work, and the SBOMs are CycloneDX 1.7. Even current `alpine:3.22` has 7 fixable HIGH, so the first real run is expected to fail and drive base-image updates.
@@ -3447,6 +3458,9 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 #### Workstream: Process
 - [ ] Protected branches/tags (§9.8: `main` fast-forward only, `feature/project` no force-push), MR approval rule, pipeline-must-succeed; workflow rules: `deploy-dev` for `feature/project` and `hotfix/*` only, `deploy-prod` for `main` and `v*` only, no `build` on `main` (digest reuse), asserted by `check:guardrails`
 - [ ] Rollback drill executed
+  - **2026-12-02:** `drill:dev:rollback` (manual, `ci/rollback-drill.sh`) rolls back to the release `deploy:dev` replaced (`previous.json`), checks that every Deployment and CronJob image equals that release's digests and that Deployments are Ready, rolls forward and checks again, and prints both durations.
+    - **Outcomes:** exit 2 when there is nothing to drill. The image check was tested read-only against the live dev objects: 13 images matched, and an altered digest was caught.
+    - **Pending:** the first execution.
 
 **Phase 10 exit evidence:** green main pipeline with all stages; Gitleaks/SAST/Sonar/Trivy/ZAP report artifacts; cosign verify log; rollback drill log.
 **Phase note:** status `PENDING`.

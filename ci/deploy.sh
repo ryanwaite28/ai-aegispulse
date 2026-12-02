@@ -138,5 +138,7 @@ images = {$(for n in "${!digest[@]}"; do printf '"%s": "%s", ' "$n" "${digest[$n
 print(json.dumps({"env": env, "sha": sha, "registry": registry, "images": dict(sorted(images.items()))}, indent=2))
 PY
 cp "ci-out/releases/$env/$sha.json" "ci-out/releases/$env/latest.json"
+# the rollback target this deploy found, kept for the rollback drill (ci/rollback-drill.sh)
+[[ -f "$work/previous.json" ]] && cp "$work/previous.json" "ci-out/releases/$env/previous.json"
 k get pods -o wide
 echo "deploy [$env]: $sha deployed (${#digest[@]} images, release ci-out/releases/$env/$sha.json)"

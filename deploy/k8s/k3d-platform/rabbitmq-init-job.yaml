@@ -15,6 +15,7 @@ spec:
         - name: init
           image: curlimages/curl:8.23.0
           command: ["/bin/sh", "/init/init.sh"]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } } # KICS 5572cc5e
           envFrom:
             - secretRef: { name: rabbitmq-env }
           env:

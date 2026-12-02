@@ -1,0 +1,5 @@
+# Accepted GitLab SAST / IaC SAST findings (PROJECT.md §3 supply chain, Phase 10; gate: ci/check-sast-reports.sh).
+# One per line, time-boxed and ticketed, same format as .trivyignore:
+#   <rule or query identifier> exp:YYYY-MM-DD   # ticket: <issue/MR reference> <one-line justification>
+# Secret Detection findings are never excepted here: remove and rotate the secret instead.
+# ci/check-exceptions.sh fails on missing fields and on expired entries. Prefer fixing the code over adding a line.

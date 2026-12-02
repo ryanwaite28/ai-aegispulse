@@ -26,6 +26,8 @@ spec:
       containers:
         - name: rabbitmq
           image: rabbitmq:4.4.1-management-alpine
+          # KICS 5572cc5e: no privilege gain; the entrypoint still drops from root to the rabbitmq user (no new privs needed)
+          securityContext: { allowPrivilegeEscalation: false }
           env:
             - { name: RABBITMQ_DEFAULT_USER, value: aegis_admin }
             - name: RABBITMQ_DEFAULT_PASS
