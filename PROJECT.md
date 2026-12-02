@@ -3398,7 +3398,8 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Deploy without builds:** `plan:images` now writes reused digests, so a deploy works even when the build matrix is skipped.
     - **Tested:** a unit test checks that the path lists cover every image input (negative-tested). The lists stay under GitLab's 50-entry limit.
     - **No cancellation:** pipelines are not interruptible, so every push's subset runs to completion.
-  - **Next:** caches (pnpm, Gradle, uv) and dropping the per-image reuse jobs.
+  - **Caches:** pnpm store, Gradle home and uv already cache per lockfile; nothing to add.
+  - **Product decision:** keep the per-image reuse jobs. Path rules already skip the whole build matrix when no image input changed, and removing the remaining cost (about a minute per reused image) would need a dynamic child pipeline whose artifacts the deploy cannot reach. The alternative was rejected as complexity with little value.
 - [ ] `ci/build.sh` (kaniko fork per ADR-0022, tags `$CI_COMMIT_SHORT_SHA`, outputs digest file) — 10a, 2026-12-01:
   - **Source:** `ci/build.sh` + `ci/images.tsv` (15 images, same Dockerfiles/args as compose) and the `build:images` matrix job. It runs on `feature/project`, `hotfix/*` and MRs, never on `main`/tags.
   - **Layer cap:** compressed layers are checked < 95 MB from kaniko's build tarball.
@@ -3422,7 +3423,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **First run (pipeline 92):** InfisicalSecret sync (17/17), data stores, and `mongo-rs-init` all succeeded. It stopped on registry pulls (403).
   - **Fix:** pull Secret via InfisicalSecret template plus `components/image-pull` (MB-19). The Job-order bug was fixed at the same time.
   - **`ci/smoke.sh dev` + `verify:dev:smoke` (2026-12-02):** the E2E and security suites run against `https://aegispulse-api.rmwhs-dev.space` after every dev deploy, with an isolated world per run. Credentials come from MB-21; until then the job exits 2, an allowed and visible failure. The prod read-mostly subset follows with prod promotion.
-  - **Still to write:** `ci/release.sh`.
+  - **`ci/release.sh` + `release` job (2026-12-02):** a `vX.Y.Z` tag creates a GitLab Release with that version's CHANGELOG section as notes (pinned release-cli v0.24.0, job token). It fails if the section is missing or empty. Tested: a real section, a missing section, an empty section, and a bad tag.
 
 #### Workstream: Security gates
 - [ ] Gitleaks (pre-commit + CI full history on main), GitLab Secret Detection

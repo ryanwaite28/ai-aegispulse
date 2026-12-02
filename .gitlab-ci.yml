@@ -1,7 +1,7 @@
 # AegisPulse pipeline (PROJECT.md §9.2). Phase 0 skeleton: .pre, lint, test.
 # Later phases add contract, build, scan, sign, deploy-dev, verify-dev, deploy-prod, verify-prod, release.
 # Logic lives in ci/*.sh (cluster standard K3S_CONTEXT §3.2); keep this file declarative.
-stages: [.pre, lint, test, contract, build, deploy-dev, verify-dev]
+stages: [.pre, lint, test, contract, build, deploy-dev, verify-dev, release]
 
 workflow:
   rules:
@@ -404,3 +404,17 @@ verify:dev:smoke:
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_deploy
   script: [./ci/smoke.sh dev]
+
+# §9.6 release: a vMAJOR.MINOR.PATCH tag (owner-created on main, ADR-0020) becomes a GitLab Release whose notes are that
+# version's CHANGELOG section (ci/release.sh fails if it is missing). Uses the job token; no extra credentials.
+release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli@sha256:3f52d526f48e8d10625c722fa6d6423ee82aadeae1b1aa91f07b62551d96dacf # v0.24.0
+  needs: []
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+  script: [sh ci/release.sh]
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: AegisPulse $CI_COMMIT_TAG
+    description: ci-out/release-notes.md
