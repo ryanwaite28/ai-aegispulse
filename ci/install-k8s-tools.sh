@@ -20,10 +20,12 @@ fetch kubeconform "https://github.com/yannh/kubeconform/releases/download/v0.8.0
   9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883 kubeconform
 fetch trivy "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz" \
   bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf trivy
+fetch syft "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz" \
+  ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b syft # CycloneDX SBOMs (ci/scan-trivy.sh)
 # kubectl (ci/deploy.sh, Phase 10b) ships as a bare binary, matching the cluster's v1.36.3; same sha256 pinning.
 curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o "$work/kubectl" \
   "https://dl.k8s.io/release/v1.36.3/bin/linux/amd64/kubectl"
 echo "ebbd080e7c2e275093b55915722043257eb24004363e20acb3c4d71919f88336  $work/kubectl" | sha256sum -c --quiet -
 install -m 0755 "$work/kubectl" "$bin/kubectl"
 # sed -n 1p reads all input (head -1 closes the pipe early: SIGPIPE, exit 141 under pipefail, deploy:dev pipeline 93)
-kustomize version; kubeconform -v; trivy --version | sed -n 1p; kubectl version --client | sed -n 1p
+kustomize version; kubeconform -v; trivy --version | sed -n 1p; kubectl version --client | sed -n 1p; syft version | sed -n 2p

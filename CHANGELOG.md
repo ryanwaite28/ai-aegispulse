@@ -25,6 +25,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **Image scanning and SBOMs** (`scan:images`, `ci/scan-trivy.sh`). Trivy scans every deployed digest and blocks the deploy on fixable CRITICAL/HIGH, listing package, installed version and fixed version. Each image gets a Syft CycloneDX SBOM.
+  - **Exceptions:** `.trivyignore` entries need `exp:` and a ticket, and expired ones fail `check:guardrails` (`ci/check-exceptions.sh`).
+  - **Tools:** Syft 1.57.2 is added to the sha256-pinned installer.
+  - **Tested:** in the CI image against public images.
 - **Release job** (`ci/release.sh`, §9.6). A `vX.Y.Z` tag creates a GitLab Release from that version's CHANGELOG section, using pinned `release-cli` v0.24.0 and the job token. It refuses to release without a non-empty section.
 - **Dev smoke** (`ci/smoke.sh`, `verify:dev:smoke`). After each dev deploy, the E2E and security suites run against the dev gateway, as a real client and with an isolated world per run. The dev platform-admin credentials come from GitLab variables scoped to `dev` (MB-21); until then the job exits 2, an allowed failure, never a silent pass. Prod is refused until its read-mostly subset exists.
 - **Phase 10c path rules.** Branch pushes run only the jobs whose inputs changed. Docs-only pushes run just `gitleaks` and the guardrails.

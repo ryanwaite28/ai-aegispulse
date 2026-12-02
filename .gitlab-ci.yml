@@ -1,7 +1,7 @@
 # AegisPulse pipeline (PROJECT.md §9.2). Phase 0 skeleton: .pre, lint, test.
 # Later phases add contract, build, scan, sign, deploy-dev, verify-dev, deploy-prod, verify-prod, release.
 # Logic lives in ci/*.sh (cluster standard K3S_CONTEXT §3.2); keep this file declarative.
-stages: [.pre, lint, test, contract, build, deploy-dev, verify-dev, release]
+stages: [.pre, lint, test, contract, build, scan, deploy-dev, verify-dev, release]
 
 workflow:
   rules:
@@ -143,6 +143,8 @@ variables:
     - ci/image-inputs.tsv
     - ci/build.sh
     - ci/lib/plan_images.py
+    - ci/scan-trivy.sh
+    - .trivyignore
     - ".gitlab-ci.yml"
   deploy: &paths_deploy
     - ".dockerignore"
@@ -171,6 +173,8 @@ variables:
     - ci/image-inputs.tsv
     - ci/build.sh
     - ci/lib/plan_images.py
+    - ci/scan-trivy.sh
+    - .trivyignore
     - ".gitlab-ci.yml"
     - "deploy/**/*"
     - ci/deploy.sh
@@ -221,6 +225,7 @@ check:guardrails:
   script:
     - ./ci/check-boundaries.sh
     - ./ci/check-migrations.sh
+    - ./ci/check-exceptions.sh # .trivyignore entries are time-boxed and ticketed
     - ./ci/tests/run.sh # includes the budget checker's self-tests on plain-YAML fixtures
 
 lint:manifests:
@@ -347,6 +352,27 @@ build:images:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
     - ./ci/install-k8s-tools.sh # kustomize, kubeconform, trivy, kubectl: pinned + sha256-verified
 
+# §9.2 scan:trivy / §3 supply chain: Trivy on every deployed digest (fails on fixable CRITICAL/HIGH; exceptions in
+# .trivyignore, time-boxed) and a Syft CycloneDX SBOM per image. Tower runner: scans of large images need memory.
+scan:images:
+  <<: *deploy_tools
+  stage: scan
+  needs: [plan:images, { job: build:images, optional: true }]
+  tags: [aegis-build]
+  cache:
+    key: trivy-db
+    paths: [.cache/trivy]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_images
+  script: [./ci/scan-trivy.sh]
+  artifacts:
+    when: always
+    paths: [ci-out/scan/, ci-out/sbom/]
+    expire_in: 90 days
+
 # Every pipeline that built images: both environments render with all 15 digests pinned (no cluster access).
 check:deploy-render:
   <<: *deploy_tools
@@ -367,7 +393,7 @@ check:deploy-render:
 deploy:dev:
   <<: *deploy_tools
   stage: deploy-dev
-  needs: [plan:images, { job: build:images, optional: true }, check:deploy-render]
+  needs: [plan:images, { job: build:images, optional: true }, { job: scan:images, optional: true }, check:deploy-render]
   environment:
     name: dev
     url: https://aegispulse.rmwhs-dev.space

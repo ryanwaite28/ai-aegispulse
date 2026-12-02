@@ -1,0 +1,3 @@
+# Accepted Trivy findings (PROJECT.md §3 supply chain, Phase 10). One per line, time-boxed and ticketed:
+#   <CVE or check ID> exp:YYYY-MM-DD   # ticket: <issue/MR reference> <one-line justification>
+# ci/check-exceptions.sh fails on missing fields and on expired entries. Prefer fixing the image over adding a line.

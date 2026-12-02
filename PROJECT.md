@@ -3428,10 +3428,14 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 #### Workstream: Security gates
 - [ ] Gitleaks (pre-commit + CI full history on main), GitLab Secret Detection
 - [ ] GitLab SAST + Dependency Scanning + IaC SAST; SonarQube quality gate (coverage ≥ 75% overall, ≥ 85% service/domain; 0 new blocker/critical; hotspots reviewed) — custom rules: constant-time compare, no string-built SQL, no filename-derived object keys
-- [ ] Trivy image + config scans; Syft CycloneDX SBOM attached to pipeline and as cosign attestation
+- [ ] Trivy image + config scans; Syft CycloneDX SBOM attached to pipeline and as cosign attestation — 2026-12-02:
+  - **`scan:images` (`ci/scan-trivy.sh`, `scan` stage, blocks the deploy):** Trivy 0.76.2 checks every deployed digest and fails on fixable CRITICAL/HIGH. A Syft 1.57.2 CycloneDX SBOM per image is kept as a 90-day artifact.
+  - **Dry-run (CI image, public images):** both scanner paths work, and the SBOMs are CycloneDX 1.7. Even current `alpine:3.22` has 7 fixable HIGH, so the first real run is expected to fail and drive base-image updates.
+  - **Config scans:** already in `lint:manifests`.
+  - **Pending:** the cosign attestation (MB-13).
 - [ ] cosign sign on main/tags; verify in deploy
 - [ ] ZAP baseline against console + ZAP API scan with `/v1/openapi.json` using a DAST service account; rules file `ci/zap-rules.tsv`; fail on High
-- [ ] `.trivyignore`/ZAP exceptions require expiry date + ticket reference (`ci/check-exceptions.sh`)
+- [ ] `.trivyignore`/ZAP exceptions require expiry date + ticket reference (`ci/check-exceptions.sh`) — 2026-12-02: `.trivyignore` entries must read `<ID> exp:YYYY-MM-DD # ticket: <ref> <why>`. Missing fields and expired entries fail `check:guardrails` (tested). Trivy's own parser reads only the ID and `exp:`, so the inline ticket is safe (v0.76.2 source). ZAP exceptions join with the ZAP slice.
 
 #### Workstream: Process
 - [ ] Protected branches/tags (§9.8: `main` fast-forward only, `feature/project` no force-push), MR approval rule, pipeline-must-succeed; workflow rules: `deploy-dev` for `feature/project` and `hotfix/*` only, `deploy-prod` for `main` and `v*` only, no `build` on `main` (digest reuse), asserted by `check:guardrails`
