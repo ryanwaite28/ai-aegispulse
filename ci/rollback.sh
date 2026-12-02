@@ -29,6 +29,9 @@ cp -R deploy/k8s "$work/k8s"
 overlay="$work/k8s/overlays/$env"
 while IFS=$'\t' read -r name ref; do (cd "$overlay" && kustomize edit set image "aegispulse-$name=$ref"); done < "$work/images.tsv"
 kustomize build "$overlay" > "$work/render.yaml"
+# shellcheck source=ci/lib/config-hash.sh
+. ci/lib/config-hash.sh
+stamp_config_hash "$overlay" "$work/render.yaml"
 kubectl apply -f "$work/render.yaml" -l 'app.kubernetes.io/component notin (migration,datastore,secrets)' >/dev/null
 fail=0
 for d in $(kubectl -n "$ns" get deploy -o name); do

@@ -29,6 +29,9 @@ while IFS=$'\t' read -r name _; do
   (cd "$overlay" && kustomize edit set image "aegispulse-$name=$registry/$name@${digest[$name]}")
 done < ci/images.tsv
 kustomize build "$overlay" > "$work/render.yaml"
+# shellcheck source=ci/lib/config-hash.sh
+. ci/lib/config-hash.sh
+stamp_config_hash "$overlay" "$work/render.yaml"
 if grep -q 'pending-ci' "$work/render.yaml" || grep -E "image: $registry/[a-z-]+:" "$work/render.yaml" >/dev/null; then
   echo "deploy: render still has unpinned AegisPulse images" >&2; exit 1
 fi
