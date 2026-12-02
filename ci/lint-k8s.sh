@@ -72,7 +72,9 @@ if got != cat:
 uv run -q --no-project --with pyyaml==6.0.4 python -c '
 import re, sys, yaml
 tsv = {l.split("\t")[0] for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")}
-ci = yaml.safe_load(open(sys.argv[2]))["build:images"]["parallel"]["matrix"][0]["IMAGE"]
+class L(yaml.SafeLoader): pass
+L.add_constructor("!reference", lambda loader, node: loader.construct_sequence(node))  # GitLab tag
+ci = yaml.load(open(sys.argv[2]), Loader=L)["build:images"]["parallel"]["matrix"][0]["IMAGE"]
 bad = []
 for render in sys.argv[3:]:
     used = set(re.findall(r"image: registry\.rmwhs\.com/apps/aegispulse/([a-z-]+)[:@]", open(render).read()))

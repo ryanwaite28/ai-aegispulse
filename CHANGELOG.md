@@ -156,6 +156,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **`lint:manifests` could not read `.gitlab-ci.yml`** after the 10c path rules introduced GitLab's `!reference` tag. The images-consistency check now uses a loader that understands it.
 - **Intermittent `UNAUTHORIZED` / `ERR_JWKS_TIMEOUT` in dev CronJobs** (cluster health check, 2026-12-02). TypeScript services refetch registry's JWKS every 10 min with a **1 s** timeout. On a contended `optiplex` (79% CPU, CI jobs plus every runtime), registry, reserving only 100m CPU, missed it, so valid tokens were rejected and `audit-verify` timed out.
   - **Fix:** the JWKS fetch timeout is now 5 s (`JWKS_FETCH_OPTIONS`, unit-tested), and registry's dev CPU request is 175m (from 100m), the most the 2-CPU dev quota allows.
   - **Also found:** the same check found the cluster's `trivy-operator` OOMKilled 354 times (256Mi limit). That is the owner's component; recommendations were given.
