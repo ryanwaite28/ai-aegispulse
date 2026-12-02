@@ -176,8 +176,12 @@ def main(environ: Mapping[str, str] = os.environ) -> int:
     decisions = plan(images, inputs, lookup, rebuild_all)
     out = ROOT / "ci-out" / "plan"
     out.mkdir(parents=True, exist_ok=True)
+    digests = ROOT / "ci-out" / "digests"
+    digests.mkdir(parents=True, exist_ok=True)
     for name, decision in decisions.items():
         (out / name).write_text(decision + "\n")
+        if decision.startswith("reuse "):  # the deploy can use these even when the build matrix is skipped (10c)
+            (digests / name).write_text(decision.split()[1] + "\n")
     reused = sum(d.startswith("reuse") for d in decisions.values())
     print(f"plan: {reused} reused, {len(decisions) - reused} to build")
     return 0

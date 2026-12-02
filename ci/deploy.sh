@@ -23,7 +23,7 @@ declare -A digest=()
 while IFS=$'\t' read -r name _; do
   [[ -z "$name" || "$name" == \#* ]] && continue
   f="ci-out/digests/$name"
-  [[ -s "$f" ]] || { echo "deploy: missing digest for $name ($f): did build:images run for this commit?" >&2; exit 1; }
+  [[ -s "$f" ]] || { echo "deploy: missing digest for $name ($f): no reusable image and build:images did not run for this commit; re-run the pipeline with FULL_PIPELINE=1" >&2; exit 1; }
   digest[$name]="$(tr -d '[:space:]' < "$f")"
   [[ "${digest[$name]}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "deploy: malformed digest for $name" >&2; exit 1; }
   (cd "$overlay" && kustomize edit set image "aegispulse-$name=$registry/$name@${digest[$name]}")

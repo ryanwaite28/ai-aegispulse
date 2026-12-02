@@ -25,6 +25,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **Phase 10c path rules.** Branch pushes run only the jobs whose inputs changed. Docs-only pushes run just `gitleaks` and the guardrails.
+  - **Full run:** MRs, `main`, tags, scheduled and manual pipelines, `FULL_PIPELINE=1`, and any CI-config change run everything.
+  - **Deploy:** `plan:images` publishes reused digests, so `deploy:dev` no longer needs the build matrix to have run.
+  - **Tested:** a unit test keeps the path lists covering every image input.
 - **Automatic restart on config changes** (`ci/lib/config-hash.sh`, used by `ci/deploy.sh` and `ci/rollback.sh`). The runtime ConfigMap has a fixed name, so pods never saw config changes such as the OTLP endpoint fix. Every Deployment's pod template now carries the ConfigMap's content hash, so a change rolls the services and nothing else does. Tested in the CI image: all 13 Deployments stamped and nothing else; same config gives the same hash; one changed setting gives a new hash.
 - **Automatic restart on secret changes** (`components/secret-reload`, dev/prod). All 13 Deployments carry `secrets.infisical.com/auto-reload: "true"`, so the Infisical operator rolls a Deployment whenever a Secret it syncs and the Deployment uses changes. Rotations and fixes (for example the OTel header) now reach running pods without manual restarts. StatefulSets are excluded on purpose.
 - **ADR-0023, internal registry path (Phase 10 slice 10d, MB-20).** `registry.rmwhs.com` resolves to ingress-nginx inside the homelab, with a Let's Encrypt certificate obtained by DNS-01, so CI pushes and node pulls stay on the LAN. This addresses the Cloudflare 524 uploads and the minute-long first pulls.

@@ -3393,7 +3393,11 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **Order:** scheduled next in Phase 10, ahead of prod promotion, smoke and ZAP, which all depend on reliable, fast deploys.
 - [ ] Full `.gitlab-ci.yml` (§9.2) with per-runtime `rules:changes`, caches (pnpm store, Gradle, uv) — 10c, 2026-12-01:
   - **Done: content-keyed image reuse.** `ci/lib/plan_images.py` + `ci/image-inputs.tsv` compute a key per image from the git objects of its inputs. An image whose `src-<key>` tag already exists is reused, with no build and no upload through Cloudflare (pipeline 94 hit 524 on large uploads). `REBUILD_ALL=1` on the scheduled pipeline rebuilds everything.
-  - **Next:** per-language lint/test path rules (full suite on MRs, `main` and nightly), a docs-only fast path, and caches.
+  - **Done 2026-12-02: path rules.** Branch pushes run each language's lint and test jobs, `contract`, `lint:shell` and `lint:manifests` only when their inputs changed. `plan:images`, `build:images`, `check:deploy-render` and `deploy:dev` run only when an image or deployable input changed. Docs-only pushes run `gitleaks` and `check:guardrails` only.
+    - **Full run:** MRs, `main`, tags, schedules, manual runs, `FULL_PIPELINE=1` and any `.gitlab-ci.yml` change run everything.
+    - **Deploy without builds:** `plan:images` now writes reused digests, so a deploy works even when the build matrix is skipped.
+    - **Tested:** a unit test checks that the path lists cover every image input (negative-tested). The lists stay under GitLab's 50-entry limit.
+  - **Next:** caches (pnpm, Gradle, uv) and dropping the per-image reuse jobs.
 - [ ] `ci/build.sh` (kaniko fork per ADR-0022, tags `$CI_COMMIT_SHORT_SHA`, outputs digest file) — 10a, 2026-12-01:
   - **Source:** `ci/build.sh` + `ci/images.tsv` (15 images, same Dockerfiles/args as compose) and the `build:images` matrix job. It runs on `feature/project`, `hotfix/*` and MRs, never on `main`/tags.
   - **Layer cap:** compressed layers are checked < 95 MB from kaniko's build tarball.

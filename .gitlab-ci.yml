@@ -45,6 +45,137 @@ variables:
   variables:
     GRADLE_USER_HOME: .gradle-home
 
+# Phase 10c path rules. A full run (every job) for merge requests, main, tags, scheduled and manual ("web") pipelines and
+# FULL_PIPELINE=1; on other branch pushes a job runs only when its inputs changed since the previous push. A change can
+# therefore skip a branch pipeline only after a previous push already ran that job, and the MR to main always runs
+# everything. ci/lib/test_plan_images.py keeps the image/deploy lists in step with ci/image-inputs.tsv.
+.full-run:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG || $FULL_PIPELINE == "1"
+
+.paths:
+  node: &paths_node
+    - "gateway/**/*"
+    - "services/ingestion/**/*"
+    - "services/files/**/*"
+    - "services/events/**/*"
+    - "services/orchestrator/**/*"
+    - "workers/**/*"
+    - "packages/ts-platform/**/*"
+    - "packages/contracts/**/*"
+    - "deploy/jobs/**/*"
+    - "apps/**/*"
+    - "tests/**/*"
+    - package.json
+    - pnpm-lock.yaml
+    - pnpm-workspace.yaml
+    - tsconfig.base.json
+    - eslint.config.mjs
+    - ".npmrc"
+    - ".nvmrc"
+    - ci/lint-node.sh
+    - ci/test-node.sh
+    - ".gitlab-ci.yml"
+  java: &paths_java
+    - "services/registry/**/*"
+    - "services/cases/**/*"
+    - "packages/java-platform/**/*"
+    - "packages/contracts/**/*"
+    - build.gradle.kts
+    - settings.gradle.kts
+    - gradle.properties
+    - "gradle/**/*"
+    - gradlew
+    - ci/lint-java.sh
+    - ci/test-java.sh
+    - ".gitlab-ci.yml"
+  python: &paths_python
+    - "**/*.py"
+    - "services/risk-scoring/**/*"
+    - "services/sensitivity-scanner/**/*"
+    - "services/doc-extraction/**/*"
+    - "services/data-intel/**/*"
+    - "packages/py-platform/**/*"
+    - "packages/contracts/**/*"
+    - pyproject.toml
+    - uv.lock
+    - ".python-version"
+    - ci/lint-python.sh
+    - ci/test-python.sh
+    - ".gitlab-ci.yml"
+  contract: &paths_contract
+    - "packages/contracts/**/*"
+    - ci/contract.sh
+    - ".gitlab-ci.yml"
+  shell: &paths_shell
+    - "**/*.sh"
+    - ".gitlab-ci.yml"
+  manifests: &paths_manifests
+    - "deploy/**/*"
+    - "ci/**/*"
+    - ".gitlab-ci.yml"
+  images: &paths_images # broad on purpose (GitLab allows 50 entries); test_plan_images checks coverage
+    - ".dockerignore"
+    - ".npmrc"
+    - ".nvmrc"
+    - ".python-version"
+    - package.json
+    - pnpm-lock.yaml
+    - pnpm-workspace.yaml
+    - tsconfig.base.json
+    - build.gradle.kts
+    - settings.gradle.kts
+    - gradle.properties
+    - "gradle/**/*"
+    - gradlew
+    - pyproject.toml
+    - uv.lock
+    - "gateway/**/*"
+    - "services/**/*"
+    - "workers/**/*"
+    - "packages/**/*"
+    - "apps/**/*"
+    - "deploy/jobs/**/*"
+    - "deploy/docker/**/*"
+    - ci/images.tsv
+    - ci/image-inputs.tsv
+    - ci/build.sh
+    - ci/lib/plan_images.py
+    - ".gitlab-ci.yml"
+  deploy: &paths_deploy
+    - ".dockerignore"
+    - ".npmrc"
+    - ".nvmrc"
+    - ".python-version"
+    - package.json
+    - pnpm-lock.yaml
+    - pnpm-workspace.yaml
+    - tsconfig.base.json
+    - build.gradle.kts
+    - settings.gradle.kts
+    - gradle.properties
+    - "gradle/**/*"
+    - gradlew
+    - pyproject.toml
+    - uv.lock
+    - "gateway/**/*"
+    - "services/**/*"
+    - "workers/**/*"
+    - "packages/**/*"
+    - "apps/**/*"
+    - "deploy/jobs/**/*"
+    - "deploy/docker/**/*"
+    - ci/images.tsv
+    - ci/image-inputs.tsv
+    - ci/build.sh
+    - ci/lib/plan_images.py
+    - ".gitlab-ci.yml"
+    - "deploy/**/*"
+    - ci/deploy.sh
+    - ci/rollback.sh
+    - "ci/lib/**/*"
+    - ci/install-k8s-tools.sh
+
 gitleaks:
   stage: .pre
   image: { name: zricethezav/gitleaks:v8.30.1, entrypoint: [""] }
@@ -53,21 +184,33 @@ gitleaks:
 lint:shell:
   stage: lint
   image: koalaman/shellcheck-alpine:v0.11.0
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_shell
   script: [apk add --no-cache bash git >/dev/null, ./ci/lint-shell.sh]
 
 lint:node:
   <<: *node
   stage: lint
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_node
   script: [./ci/lint-node.sh]
 
 lint:python:
   <<: *python
   stage: lint
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_python
   script: [./ci/lint-python.sh]
 
 lint:java:
   <<: *java
   stage: lint
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_java
   script: [./ci/lint-java.sh]
 
 check:guardrails:
@@ -85,16 +228,25 @@ lint:manifests:
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
     - ./ci/install-k8s-tools.sh
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_manifests
   script: [./ci/lint-k8s.sh] # kustomize build | kubeconform, isolation, trivy config, resource budget, secret refs
 
 test:node:
   <<: *node
   stage: test
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_node
   script: [./ci/test-node.sh]
 
 test:python:
   <<: *python
   stage: test
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_python
   script: [./ci/test-python.sh]
 
 test:java:
@@ -106,6 +258,9 @@ test:java:
     key: { files: [gradle/wrapper/gradle-wrapper.properties, gradle/libs.versions.toml] }
     paths: [.gradle-home]
     policy: pull
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_java
   script: [./ci/test-java.sh]
 
 contract:
@@ -115,6 +270,9 @@ contract:
     - apk add --no-cache bash git curl
     - corepack enable pnpm
     - curl -LsSf https://astral.sh/uv/0.13.9/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_contract
   script: [./ci/contract.sh]
 
 # §9.2 build:images, ADR-0022: kaniko (maintained fork osscontainertools/kaniko) in the unprivileged runner pod; one image
@@ -129,13 +287,15 @@ plan:images:
   image: ghcr.io/astral-sh/uv:0.13.9-python3.13-trixie-slim
   needs: []
   rules:
-    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_deploy
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
   script: [python3 ci/lib/plan_images.py]
   artifacts:
-    paths: [ci-out/plan/]
+    paths: [ci-out/plan/, ci-out/digests/] # reused digests come from here, so a deploy works without the build matrix
     expire_in: 7 days
 
 build:images:
@@ -170,8 +330,10 @@ build:images:
   # at most 3 concurrent builds. The shared runner filled optiplex's scratch disk in pipeline 83.
   tags: [aegis-build]
   rules:
-    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_images
   script: [./ci/build.sh "$IMAGE"]
   artifacts:
     paths: [ci-out/digests/]
@@ -187,10 +349,12 @@ build:images:
 check:deploy-render:
   <<: *deploy_tools
   stage: deploy-dev
-  needs: [build:images]
+  needs: [plan:images, { job: build:images, optional: true }]
   rules:
-    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_deploy
   script:
     - DEPLOY_RENDER_ONLY=1 ./ci/deploy.sh dev
     - DEPLOY_RENDER_ONLY=1 ./ci/deploy.sh prod
@@ -201,7 +365,7 @@ check:deploy-render:
 deploy:dev:
   <<: *deploy_tools
   stage: deploy-dev
-  needs: [build:images, check:deploy-render]
+  needs: [plan:images, { job: build:images, optional: true }, check:deploy-render]
   environment:
     name: dev
     url: https://aegispulse.rmwhs-dev.space
@@ -209,7 +373,9 @@ deploy:dev:
   interruptible: false # never cancel a deploy halfway because a newer commit arrived
   timeout: 2h # first deploys pull every image through Cloudflare; Job/rollout waits are 30/15 min each
   rules:
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_deploy
   script: [./ci/deploy.sh dev]
   artifacts:
     when: always

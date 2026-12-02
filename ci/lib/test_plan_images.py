@@ -4,6 +4,7 @@ import importlib.util
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -82,3 +83,36 @@ def test_registry_path_reports_lan_or_public() -> None:
         raise OSError("nxdomain")
 
     assert "does not resolve" in pi.registry_path("r", fail)
+
+
+def _ci_yaml() -> dict[str, Any]:
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.add_constructor("!reference", lambda loader, node: loader.construct_sequence(node))  # type: ignore[arg-type]
+    data: dict[str, Any] = yaml.load((ROOT / ".gitlab-ci.yml").read_text(), Loader=Loader)  # noqa: S506 (safe subclass)
+    return data
+
+
+def _covered(path: str, globs: list[str]) -> bool:
+    import fnmatch
+
+    probe = path if (ROOT / path).is_file() else f"{path}/x/y.ts"
+    # GitLab's `**` also matches zero directories: `deploy/docker/**/*` covers `deploy/docker/x.Dockerfile`
+    return any(fnmatch.fnmatch(probe, g) or fnmatch.fnmatch(probe, g.replace("/**/", "/")) for g in globs)
+
+
+def test_ci_path_rules_cover_every_image_input_and_deploy_input() -> None:
+    ci = _ci_yaml()
+    images = ci[".paths"]["images"]
+    deploy = ci[".paths"]["deploy"]
+    inputs = pi.read_inputs(ROOT / "ci" / "image-inputs.tsv")
+    for dockerfile, paths in inputs.items():
+        for path in [dockerfile, *paths]:
+            assert _covered(path, images), f"{path} missing from .paths.images in .gitlab-ci.yml"
+    assert set(images) <= set(deploy), "every image input must also trigger the deploy"
+    for job in ("plan:images", "build:images", "check:deploy-render", "deploy:dev"):
+        rules = ci[job]["rules"]
+        assert any("FULL_PIPELINE" in r.get("if", "") for r in rules), f"{job} has no full-run rule"
