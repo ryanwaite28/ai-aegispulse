@@ -50,7 +50,7 @@ This is an interim record for the slices finished so far. The Phase 10 exit evid
 
 ## 10c — path rules (2026-12-02)
 - **Full run:** pipeline 105 (`3538d4e`, `.gitlab-ci.yml` changed) ran all 29 jobs green and deployed `3538d4e1`, with a rollback target found.
-- **Docs-only fast path:** the commit adding this section touches only `docs/`. Its pipeline should run `gitleaks` and `check:guardrails` only; the result is recorded below.
+- **Docs-only fast path:** pipeline 108 (`48386f5`, `docs/` only) ran exactly `gitleaks` and `check:guardrails`, green in **145 s**. The full run (pipeline 105) has 29 jobs and takes about 40 min.
 - **Gap found and closed:** cancelling a superseded pipeline would drop verification of its changes once path rules apply. Pipelines are therefore non-interruptible.
 
 ## 10d — LAN registry path (ADR-0023, MB-20)
