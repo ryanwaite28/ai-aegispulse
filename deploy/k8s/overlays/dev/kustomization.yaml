@@ -10,6 +10,7 @@ components:
   - ../../components/dev-sizing
   - ../../components/edge-options # values in edge-options.yaml
   - ../../components/image-pull # registry pull Secret on every ServiceAccount (MB-19)
+  - ../../components/secret-reload # operator restarts Deployments when their synced Secrets change
 configMapGenerator:
   - name: aegispulse-env-config
     options:

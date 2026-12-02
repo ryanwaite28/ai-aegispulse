@@ -25,6 +25,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **Automatic restart on secret changes** (`components/secret-reload`, dev/prod). All 13 Deployments carry `secrets.infisical.com/auto-reload: "true"`, so the Infisical operator rolls a Deployment whenever a Secret it syncs and the Deployment uses changes. Rotations and fixes (for example the OTel header) now reach running pods without manual restarts. StatefulSets are excluded on purpose.
 - **ADR-0023, internal registry path (Phase 10 slice 10d, MB-20).** `registry.rmwhs.com` resolves to ingress-nginx inside the homelab, with a Let's Encrypt certificate obtained by DNS-01, so CI pushes and node pulls stay on the LAN. This addresses the Cloudflare 524 uploads and the minute-long first pulls.
   - **Reviewed manifests** in `deploy/bootstrap/registry-lan/`: ClusterIssuer, Certificate, CoreDNS override and Ingress TLS patch. All pass server-side dry runs.
   - **`node-hosts.sh`** (apply/check/remove) is tested on a temporary hosts file.

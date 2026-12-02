@@ -1,0 +1,15 @@
+# dev/prod: the Infisical operator restarts a Deployment when a Secret it syncs and the Deployment uses changes
+# (secrets.infisical.com/auto-reload, operator 0.11.18). Without it, rotated values (OTel header, passwords, tokens)
+# only reach running pods at their next restart. Deployments only: data-store StatefulSets read their passwords at
+# first start, and CronJobs start fresh pods on every run.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: { kind: Deployment }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: any
+        annotations:
+          secrets.infisical.com/auto-reload: "true"

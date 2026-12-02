@@ -79,4 +79,4 @@ Old entries keep verifying with their key. Removing a key breaks verification of
   - the script mints a new client secret, replaces the Secret, and revokes the old secrets;
   - the operator uses the new credential at its next login, and workloads need no restart.
 
-After any Infisical change, the operator resyncs the Secret within `resyncInterval` (60 s). Pods read env only at start, hence the restarts.
+After any Infisical change, the operator resyncs the Secret within `resyncInterval` (60 s). Pods read env only at start. In dev and prod, the operator then restarts every Deployment that uses the changed Secret automatically (`secrets.infisical.com/auto-reload`, `components/secret-reload`), so no manual restarts are needed. Data-store StatefulSets are excluded on purpose: their passwords change in the store itself (section D).
