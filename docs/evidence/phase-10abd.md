@@ -48,6 +48,11 @@ This is an interim record for the slices finished so far. The Phase 10 exit evid
 - `plan:images` reported `15 reused, 0 to build` (pipelines 96 and 98): no build and no upload.
 - Pipeline 101 reported `8 reused, 7 to build`. Only the images whose inputs changed (the shared TS kit) were rebuilt.
 
+## 10c — path rules (2026-12-02)
+- **Full run:** pipeline 105 (`3538d4e`, `.gitlab-ci.yml` changed) ran all 29 jobs green and deployed `3538d4e1`, with a rollback target found.
+- **Docs-only fast path:** the commit adding this section touches only `docs/`. Its pipeline should run `gitleaks` and `check:guardrails` only; the result is recorded below.
+- **Gap found and closed:** cancelling a superseded pipeline would drop verification of its changes once path rules apply. Pipelines are therefore non-interruptible.
+
 ## 10d — LAN registry path (ADR-0023, MB-20)
 - **Certificate:** Let's Encrypt (DNS-01) for `registry.rmwhs.com`, valid until 2027-03-01, served by ingress-nginx. The certificate, Ingress TLS and CoreDNS override were verified read-only.
 - **Hosts lines:** written on all three nodes. `elitedesk-800` and `optiplex` passed `check`; the owner's output for `optiplex-tower` ended at the SSH prompt, but its apply succeeded.
