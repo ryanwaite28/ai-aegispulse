@@ -42,3 +42,6 @@ docs/sessions/.errors.log
 bin/
 .vscode/
 ci-out/
+
+# vitest JUnit output (ci/test-node.sh moves it to ci-out/junit/)
+junit.xml

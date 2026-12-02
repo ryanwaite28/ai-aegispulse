@@ -25,6 +25,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **CI reporting to the shared homelab services (ADR-0024).**
+  - **DefectDojo (`report:defectdojo`):** every security report (Gitleaks, Semgrep, KICS, Secret Detection, Trivy dependencies and images) is re-imported into product AegisPulse, engagement `CI <branch>`. Secret Detection reports are uploaded without source extracts.
+  - **Allure (`report:allure`):** unit-suite results in JUnit XML (vitest, pytest, Gradle), one execution per pipeline. The same XML feeds GitLab's own test report.
+  - **Not gates:** both jobs are allowed to fail. Their credentials are GitLab variables (MB-22).
+- **Gitleaks report:** Gitleaks now writes a redacted JSON report.
 - **GitLab analyzers with a blocking gate** (ADR-0007 addendum). SAST (Semgrep), IaC SAST (KICS) and Secret Detection run with images pinned by digest. `check:sast` fails on Critical/High findings, on any secret, on a missing report and on a failed scan; time-boxed exceptions go in `.sast-exceptions`. Dependency scanning is `scan:deps` (Trivy on the lockfiles), because GitLab Dependency Scanning is Ultimate-only.
 - **NetworkPolicy and isolation test** (`verify:dev:netpol`, `ci/netpol-test.sh`, `tests/security/netpol.sh`). After each dev deploy a probe Job must be refused by every dev Service, by prod's Services and by the internet. kube-dns is the positive control, and undeployed prod targets are reported as skipped, never as passes.
 - **Image scanning and SBOMs** (`scan:images`, `ci/scan-trivy.sh`). Trivy scans every deployed digest and blocks the deploy on fixable CRITICAL/HIGH, listing package, installed version and fixed version. Each image gets a Syft CycloneDX SBOM.
@@ -132,6 +137,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Phases 7 and 8 are **COMPLETE** on `feature/project` (pipeline #51 green at `6f6c1da`): [phase-08](docs/evidence/phase-08.md), [phase-07](docs/evidence/phase-07.md). The four exit demos pass on a clean-state stack, E2E is 367/367, and all review findings are addressed.
 
 ### Docs
+- **ADR-0024.** Decides Appendix A12: the shared in-cluster SonarQube. Pipeline secrets are renamed to the Infisical key names (`SONARQUBE_TOKEN`, `DEFECTDOJO_API_KEY`, `ALLURE_SECURITY_*`); Infisical `/ci` is the record and is never synced to a workload. Adds MB-22.
 - **PROJECT.md §5.9:** the Cloudflare custom WAF rules are optional. Owner decision: the zones are on the free tier with the managed WAF already applied. The remaining controls are app login throttling, ingress `limit-rps` and webhook HMAC. The AegisPulse hostnames are already routed by the tunnel. MB-11 is done.
 - **ADR-0021 addendum** records the review outcomes.
 - **`PROJECT.md`:**

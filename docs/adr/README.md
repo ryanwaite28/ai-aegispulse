@@ -25,5 +25,6 @@
 | [0021](0021-libredb-studio-data-store-viewer.md) | LibreDB Studio as the read-only data-store viewer for dev and prod | Accepted |
 | [0022](0022-ci-image-builds-kaniko.md) | CI image builds with kaniko from the maintained fork (buildah tried, rejected: AppArmor denies mounts) | Accepted |
 | [0023](0023-internal-registry-path.md) | Internal registry path: `registry.rmwhs.com` over the LAN (split-horizon DNS + DNS-01 certificate) | Accepted |
+| [0024](0024-ci-quality-reporting-shared-services.md) | CI quality reporting to the shared homelab SonarQube, DefectDojo and Allure (GitLab variables; in-cluster endpoints; reporting is not a gate) | Accepted |
 
 New ADRs: copy `0000-template.md`, take the next number, and amend `PROJECT.md` in the same MR (`/new-adr`).

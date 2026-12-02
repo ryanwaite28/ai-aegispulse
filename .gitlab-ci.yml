@@ -223,6 +223,7 @@ gitleaks:
   stage: .pre
   image: { name: zricethezav/gitleaks:v8.30.1, entrypoint: [""] }
   script: [apk add --no-cache bash >/dev/null, ./ci/scan-gitleaks.sh]
+  artifacts: { when: always, paths: [ci-out/scan/gitleaks.json], expire_in: 90 days }
 
 lint:shell:
   stage: lint
@@ -285,6 +286,11 @@ test:node:
     - !reference [.full-run, rules]
     - changes: *paths_node
   script: [./ci/test-node.sh]
+  artifacts: # JUnit XML: GitLab test report + Allure (report:allure)
+    when: always
+    paths: [ci-out/junit/]
+    reports: { junit: "ci-out/junit/node/*.xml" }
+    expire_in: 30 days
 
 test:python:
   <<: *python
@@ -293,6 +299,11 @@ test:python:
     - !reference [.full-run, rules]
     - changes: *paths_python
   script: [./ci/test-python.sh]
+  artifacts: # JUnit XML: GitLab test report + Allure (report:allure)
+    when: always
+    paths: [ci-out/junit/]
+    reports: { junit: "ci-out/junit/python/*.xml" }
+    expire_in: 30 days
 
 test:java:
   <<: *java
@@ -307,6 +318,11 @@ test:java:
     - !reference [.full-run, rules]
     - changes: *paths_java
   script: [./ci/test-java.sh]
+  artifacts: # JUnit XML: GitLab test report + Allure (report:allure)
+    when: always
+    paths: [ci-out/junit/]
+    reports: { junit: "ci-out/junit/java/*.xml" }
+    expire_in: 30 days
 
 contract:
   <<: *node
@@ -375,6 +391,28 @@ scan:deps:
     when: always
     paths: [ci-out/scan/deps.trivy.json]
     expire_in: 90 days
+
+# ADR-0024 reporting to the shared homelab services (never a gate; allow_failure). Credentials are GitLab masked
+# variables (MB-22); exit 2 = not configured yet, shown as a warning. Both run even when a test or scan failed.
+report:allure:
+  <<: *python
+  stage: contract
+  needs:
+    - { job: test:node, optional: true }
+    - { job: test:python, optional: true }
+    - { job: test:java, optional: true }
+  resource_group: allure-aegispulse # one execution at a time: results are cleaned, sent and generated per pipeline
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG || $FULL_PIPELINE == "1"
+      when: always
+    - changes: *paths_node
+      when: always
+    - changes: *paths_java
+      when: always
+    - changes: *paths_python
+      when: always
+  script: [python3 ci/lib/report_upload.py allure ci-out/junit]
 
 # §9.2 build:images, ADR-0022: kaniko (maintained fork osscontainertools/kaniko) in the unprivileged runner pod; one image
 # per job (kaniko replaces the pod's own filesystem with the built image, so never two builds in one pod).
@@ -460,6 +498,26 @@ scan:images:
     when: always
     paths: [ci-out/scan/, ci-out/sbom/]
     expire_in: 90 days
+
+report:defectdojo:
+  <<: *python
+  stage: scan
+  needs:
+    - { job: gitleaks, optional: true }
+    - { job: semgrep-sast, optional: true }
+    - { job: kics-iac-sast, optional: true }
+    - { job: secret_detection, optional: true }
+    - { job: scan:deps, optional: true }
+    - { job: scan:images, optional: true }
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG || $FULL_PIPELINE == "1"
+      when: always
+    - changes: *paths_sast
+      when: always
+    - changes: *paths_images
+      when: always
+  script: [python3 ci/lib/report_upload.py defectdojo]
 
 # Every pipeline that built images: both environments render with all 15 digests pinned (no cluster access).
 check:deploy-render:
