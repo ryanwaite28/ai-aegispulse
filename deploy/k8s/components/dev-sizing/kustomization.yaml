@@ -32,7 +32,7 @@ patches:
     patch: |-
       - op: replace
         path: /spec/template/spec/containers/0/resources/requests
-        value: {cpu: 100m, memory: 256Mi}
+        value: {cpu: 175m, memory: 256Mi} # issues every token and serves the JWKS: needs a real CPU share under contention (2026-12-02; the most the dev quota allows)
   - target: { kind: Deployment, name: aegispulse-cases }
     patch: |-
       - op: replace

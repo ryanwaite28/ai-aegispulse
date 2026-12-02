@@ -4,6 +4,7 @@ import { DomainError } from "../errors/index.js";
 import {
   bearerToken,
   hasRole,
+  JWKS_FETCH_OPTIONS,
   JwtVerifier,
   PLATFORM_TENANT_ID,
   ServiceTokenProvider,
@@ -237,5 +238,11 @@ describe("tenantAccess (FR-AUTH-06, §6.2 X-Aegis-Tenant)", () => {
     expect(code(() => tenantAccess({ kind: "service", clientId: "svc-x", actions: [] }, undefined, allowed))).toBe(
       "FORBIDDEN",
     );
+  });
+});
+
+describe("JWKS fetch options (FR-AUTH-05)", () => {
+  it("allows 5 s for a key fetch, keeps the 10 min cache and the 5 s rotation pickup", () => {
+    expect(JWKS_FETCH_OPTIONS).toEqual({ cacheMaxAge: 600_000, cooldownDuration: 5_000, timeoutDuration: 5_000 });
   });
 });

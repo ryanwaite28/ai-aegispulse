@@ -74,6 +74,19 @@ export function bearerToken(authorization: string | undefined): string {
   return match[1];
 }
 
+/**
+ * Remote JWKS fetch settings (FR-AUTH-05).
+ * - cacheMaxAge: keys are refetched at most every 10 min.
+ * - cooldownDuration: a rotated-in kid is picked up within 5 s (rotation drill 2026-11-23).
+ * - timeoutDuration: 5 s. At 1 s, a CPU-starved registry on the dev cluster made refetches time out, and valid tokens
+ *   were rejected with ERR_JWKS_TIMEOUT (scheduler CronJobs, 2026-12-02).
+ */
+export const JWKS_FETCH_OPTIONS = {
+  cacheMaxAge: 10 * 60_000,
+  cooldownDuration: 5_000,
+  timeoutDuration: 5_000,
+} as const;
+
 export class JwtVerifier {
   private readonly keys: JWTVerifyGetKey;
   private readonly issuer: string;
@@ -82,14 +95,7 @@ export class JwtVerifier {
   private readonly clockTolerance: number;
 
   constructor(options: JwtVerifierOptions) {
-    this.keys =
-      options.jwks instanceof URL
-        ? createRemoteJWKSet(options.jwks, {
-            cacheMaxAge: 10 * 60_000,
-            cooldownDuration: 5_000, // FR-AUTH-05: a rotated-in kid is picked up within 5 s (rotation drill 2026-11-23)
-            timeoutDuration: 1_000,
-          })
-        : options.jwks;
+    this.keys = options.jwks instanceof URL ? createRemoteJWKSet(options.jwks, JWKS_FETCH_OPTIONS) : options.jwks;
     this.issuer = options.issuer;
     this.audience = options.audience;
     this.internalAudience = options.internalAudience ?? INTERNAL_AUDIENCE;
