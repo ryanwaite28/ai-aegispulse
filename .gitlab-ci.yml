@@ -181,6 +181,8 @@ variables:
     - ci/rollback.sh
     - "ci/lib/**/*"
     - ci/install-k8s-tools.sh
+    - ci/netpol-test.sh
+    - tests/security/netpol.sh
 
 gitleaks:
   stage: .pre
@@ -430,6 +432,23 @@ verify:dev:smoke:
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_deploy
   script: [./ci/smoke.sh dev]
+
+# §9.2 verify:dev:netpol / §14: NetworkPolicy + cross-environment isolation (tests/security/netpol.sh). A probe Job in
+# aegispulse-dev must be refused by every dev Service, by prod's Services and by the internet; kube-dns is the positive
+# control. Runs as the namespace-scoped deployer (same dev-scoped variables as deploy:dev).
+verify:dev:netpol:
+  <<: *deploy_tools
+  stage: verify-dev
+  needs: [deploy:dev]
+  environment:
+    name: dev
+    action: verify
+  resource_group: dev
+  rules:
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_deploy
+  script: [./ci/netpol-test.sh dev]
 
 # §9.6 release: a vMAJOR.MINOR.PATCH tag (owner-created on main, ADR-0020) becomes a GitLab Release whose notes are that
 # version's CHANGELOG section (ci/release.sh fails if it is missing). Uses the job token; no extra credentials.

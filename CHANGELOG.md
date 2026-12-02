@@ -25,6 +25,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **NetworkPolicy and isolation test** (`verify:dev:netpol`, `ci/netpol-test.sh`, `tests/security/netpol.sh`). After each dev deploy a probe Job must be refused by every dev Service, by prod's Services and by the internet. kube-dns is the positive control, and undeployed prod targets are reported as skipped, never as passes.
 - **Image scanning and SBOMs** (`scan:images`, `ci/scan-trivy.sh`). Trivy scans every deployed digest and blocks the deploy on fixable CRITICAL/HIGH, listing package, installed version and fixed version. Each image gets a Syft CycloneDX SBOM.
   - **Exceptions:** `.trivyignore` entries need `exp:` and a ticket, and expired ones fail `check:guardrails` (`ci/check-exceptions.sh`).
   - **Tools:** Syft 1.57.2 is added to the sha256-pinned installer.

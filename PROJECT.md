@@ -3424,6 +3424,13 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **Fix:** pull Secret via InfisicalSecret template plus `components/image-pull` (MB-19). The Job-order bug was fixed at the same time.
   - **`ci/smoke.sh dev` + `verify:dev:smoke` (2026-12-02):** the E2E and security suites run against `https://aegispulse-api.rmwhs-dev.space` after every dev deploy, with an isolated world per run. Credentials come from MB-21; until then the job exits 2, an allowed and visible failure. The prod read-mostly subset follows with prod promotion.
   - **`ci/release.sh` + `release` job (2026-12-02):** a `vX.Y.Z` tag creates a GitLab Release with that version's CHANGELOG section as notes (pinned release-cli v0.24.0, job token). It fails if the section is missing or empty. Tested: a real section, a missing section, an empty section, and a bad tag.
+  - **`ci/netpol-test.sh dev` + `verify:dev:netpol` (2026-12-02; runs `tests/security/netpol.sh`, §14):**
+    - **Probe:** a Job in `aegispulse-dev`, running the deployed gateway image by digest under PSA `restricted`, connects to every port of every dev Service, to the prod data stores and edge, and to the internet. All of them must refuse it.
+    - **Why the probe gets in-cluster egress:** it has its own in-cluster-only egress allowance (`aegispulse-netpol-probe-egress`) and no `part-of: aegispulse` label. A refusal therefore proves the target's ingress rule, not just the probe's own default deny.
+    - **Positive control:** kube-dns TCP 53 must connect, or the run is inconclusive (exit 1).
+    - **Prod targets:** while prod is undeployed they do not resolve, and they are reported as skipped, not as isolation evidence.
+    - **Platform RabbitMQ:** reachable from any pod and credential-gated, so it is reported as information only.
+    - **Tested:** seven self-test cases (pass, data-store leak, internet egress, control down, missing result, unpinned image, usage) and a server-side dry run of the manifests against dev. The runtime result is pending its first pipeline.
 
 #### Workstream: Security gates
 - [ ] Gitleaks (pre-commit + CI full history on main), GitLab Secret Detection

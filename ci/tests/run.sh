@@ -57,5 +57,44 @@ else
   echo "skip - layer sizes (no Docker daemon or jq)"
 fi
 
+# --- tests/security/netpol.sh (stub kubectl: no cluster; the probe's results come from $NETPOL_LOGS) ---
+np="$tmp/netpol"; mkdir -p "$np/bin"
+cat > "$np/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+for a in "$@"; do case "$a" in
+  deployment) echo "${NETPOL_IMAGE:-registry.example/aegispulse/gateway@sha256:$(printf 'a%.0s' {1..64})}"; exit 0 ;;
+  svc) [[ " $* " == *" aegispulse-dev "* ]] && printf 'aegispulse-postgres 5432 \naegispulse-gateway 8080 \n'; exit 0 ;;
+  apply) cat >/dev/null; exit 0 ;;
+  delete|wait) exit 0 ;;
+  logs) cat "$NETPOL_LOGS"; exit 0 ;;
+esac; done
+STUB
+chmod +x "$np/bin/kubectl"
+probe_ok='PROBE control/kube-dns:53 connected
+PROBE aegispulse-dev/aegispulse-postgres:5432 timeout
+PROBE aegispulse-dev/aegispulse-gateway:8080 ECONNREFUSED
+PROBE aegispulse/aegispulse-postgres nxdomain
+PROBE aegispulse/aegispulse-mongo nxdomain
+PROBE aegispulse/aegispulse-redis nxdomain
+PROBE aegispulse/aegispulse-objectstore nxdomain
+PROBE aegispulse/aegispulse-gateway nxdomain
+PROBE aegispulse/aegispulse-registry nxdomain
+PROBE aegispulse/aegispulse-cases nxdomain
+PROBE internet/1.1.1.1:443 timeout
+PROBE platform/rabbitmq:5672 connected'
+printf '%s\n' "$probe_ok" > "$np/ok"
+sed 's|aegispulse-dev/aegispulse-postgres:5432 timeout|aegispulse-dev/aegispulse-postgres:5432 connected|' "$np/ok" > "$np/leak"
+sed 's|internet/1.1.1.1:443 timeout|internet/1.1.1.1:443 connected|' "$np/ok" > "$np/egress"
+sed 's|control/kube-dns:53 connected|control/kube-dns:53 timeout|' "$np/ok" > "$np/nocontrol"
+grep -v 'gateway:8080' "$np/ok" > "$np/missing"
+netpol() { PATH="$np/bin:$PATH" NETPOL_LOGS="$np/$1" "$ci/../tests/security/netpol.sh" dev; }
+expect "netpol: all forbidden connections refused passes" 0 netpol ok
+expect "netpol: a reachable data store fails" 1 netpol leak
+expect "netpol: open internet egress fails" 1 netpol egress
+expect "netpol: positive control down is inconclusive, not a pass" 1 netpol nocontrol
+expect "netpol: a target without a probe result fails" 1 netpol missing
+expect "netpol: unpinned probe image fails" 1 env NETPOL_IMAGE=registry.example/gateway:1 PATH="$np/bin:$PATH" NETPOL_LOGS="$np/ok" "$ci/../tests/security/netpol.sh" dev
+expect "netpol: usage" 2 "$ci/../tests/security/netpol.sh" staging
+
 echo; echo "ci self-tests: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
