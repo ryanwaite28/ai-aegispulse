@@ -12,8 +12,10 @@ Env: CI_REGISTRY_IMAGE, CI_REGISTRY, CI_SERVER_URL, CI_JOB_TOKEN (GitLab predefi
 
 import base64
 import hashlib
+import ipaddress
 import json
 import os
+import socket
 import subprocess
 import sys
 import urllib.error
@@ -145,9 +147,21 @@ def plan(
     return decisions
 
 
+def registry_path(host: str, resolve: Callable[[str], str] = socket.gethostbyname) -> str:
+    """ADR-0023 evidence: the path this job reaches the registry by (LAN = private address, CoreDNS override)."""
+    try:
+        addr = resolve(host)
+    except OSError as err:
+        return f"{host} does not resolve ({type(err).__name__})"
+    lan = ipaddress.ip_address(addr).is_private
+    return f"{host} -> {addr} ({'LAN path, ADR-0023' if lan else 'public path via Cloudflare'})"
+
+
 def main(environ: Mapping[str, str] = os.environ) -> int:
     images = read_images(ROOT / "ci" / "images.tsv")
     inputs = read_inputs(ROOT / "ci" / "image-inputs.tsv")
+    if environ.get("CI_REGISTRY"):
+        print("plan: registry " + registry_path(environ["CI_REGISTRY"]))
     rebuild_all = environ.get("REBUILD_ALL") == "1"
     if rebuild_all:
         print("plan: REBUILD_ALL=1, every image is built")

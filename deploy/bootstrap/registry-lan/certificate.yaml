@@ -1,0 +1,19 @@
+# ADR-0023 / MB-20: publicly trusted certificate for registry.rmwhs.com, served by ingress-nginx to in-cluster clients
+# (CI pods via the CoreDNS override, nodes via /etc/hosts). cert-manager renews it 30 days before expiry.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: registry-rmwhs-com
+  namespace: gitlab
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+spec:
+  secretName: registry-rmwhs-com-tls
+  dnsNames: ["registry.rmwhs.com"]
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-dns
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always

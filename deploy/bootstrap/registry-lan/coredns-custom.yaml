@@ -1,0 +1,16 @@
+# ADR-0023 / MB-20: pods resolve registry.rmwhs.com to ingress-nginx inside the cluster (k3s imports
+# /etc/coredns/custom/*.override into the main server block). Everything else still resolves as before. Removing this
+# ConfigMap (or the key) returns pods to the Cloudflare path.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+data:
+  registry.override: |
+    rewrite stop {
+      name exact registry.rmwhs.com external-nginx-ingress-nginx-controller.ingress-nginx.svc.cluster.local
+      answer auto
+    }

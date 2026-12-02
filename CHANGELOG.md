@@ -25,6 +25,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **ADR-0023, internal registry path (Phase 10 slice 10d, MB-20).** `registry.rmwhs.com` resolves to ingress-nginx inside the homelab, with a Let's Encrypt certificate obtained by DNS-01, so CI pushes and node pulls stay on the LAN. This addresses the Cloudflare 524 uploads and the minute-long first pulls.
+  - **Reviewed manifests** in `deploy/bootstrap/registry-lan/`: ClusterIssuer, Certificate, CoreDNS override and Ingress TLS patch. All pass server-side dry runs.
+  - **`node-hosts.sh`** (apply/check/remove) is tested on a temporary hosts file.
+  - **`plan:images`** now prints which path the registry resolves to.
 - **Phase 10c, content-keyed image reuse** (ADR-0022 addendum). `plan:images` computes each image's content key from the git objects of its inputs (`ci/image-inputs.tsv`) and reuses any image already tagged `src-<key>`: no build and no upload. Builds push `<sha>` + `src-<key>`. `REBUILD_ALL=1` forces full rebuilds. Unit-tested: key stability and sensitivity, reuse/build/forced decisions, lookup-failure fallback, and the manifest against the real repo.
 - **Phase 10b, deploy** ([spec](docs/specs/phase-10b-deploy.md)).
   - **`ci/deploy.sh`:** pins this pipeline's 15 digests, waits for InfisicalSecret `ReadyToSyncSecrets`, runs the §5.3 Jobs in order, applies the runtimes and waits for their rollouts. On failure it rolls back automatically to the previous release, fetched from the last deploy job's artifacts. It writes a release record.

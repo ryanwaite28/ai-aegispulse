@@ -35,6 +35,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-17 | LibreDB Studio: enable seed connections once (shared release, owner confirms), then run `deploy/libredb/register.sh register dev` / `prod` after each environment's first apply (ADR-0021) | Phase 9 first apply (per env) | cluster operator | OPEN (Phase 9) |
 | MB-18 | Build runner on `optiplex-tower` (ADR-0015 addendum): PriorityClass `ci-build-low`, a project runner tagged `aegis-build`, Helm release `gitlab-runner-build` | Phase 10 image builds at usable speed | cluster admin + GitLab owner | **DONE** 2026-12-01: PriorityClass `ci-build-low` (-100, Never); release `gitlab-runner-build` (chart 0.91.2) with the reviewed config. After a token exposure the owner registered a replacement: instance runner **#3** `aegis-build (optiplex-tower)` is online (tags `aegis-build`, untagged off) and runs the builds on `optiplex-tower`. The old runner **#2** is paused and should be deleted |
 | MB-19 | Registry pull credentials: a GitLab deploy token (`read_registry`) per environment, entered in Infisical folder `/image-pull` (`IMAGE_PULL_USERNAME`, `IMAGE_PULL_TOKEN`) | every pod pulling `registry.rmwhs.com` images (first deploy) | GitLab owner + Infisical admin | **DONE (dev)** 2026-12-01: deploy token (rotated after an exposure) in `/image-pull`; `aegispulse-image-pull` synced as `kubernetes.io/dockerconfigjson` and used for pulls in pipeline 95. Prod at the first prod deploy |
+| MB-20 | LAN registry path (ADR-0023): Cloudflare DNS token Secret, ClusterIssuer + Certificate, registry Ingress TLS patch, CoreDNS override, node `/etc/hosts` on every node | Phase 10 slice 10d (fast, reliable pushes and pulls) | cluster admin + Cloudflare owner | OPEN |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -131,6 +132,24 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-20 — LAN registry path (Phase 10d, ADR-0023)
+Why: pushes and pulls currently cross Cloudflare and the home uplink. That caused 524 upload timeouts (pipeline 94) and a 7-minute pull of one image (pipeline 95). This makes `registry.rmwhs.com` resolve to ingress-nginx inside the homelab, with a valid certificate. Nothing changes for outside traffic.
+1. **Cloudflare API token:** dash.cloudflare.com → My Profile → API Tokens → Create token → template **Edit zone DNS**, Zone Resources: include **rmwhs.com** only. Put it straight into the cluster from your own shell:
+   `kubectl -n cert-manager create secret generic cloudflare-dns-token --from-literal=api-token='<token>'`
+2. **Issuer and certificate:**
+   `kubectl apply -f deploy/bootstrap/registry-lan/cluster-issuer.yaml -f deploy/bootstrap/registry-lan/certificate.yaml`
+   Wait for `kubectl -n gitlab get certificate registry-rmwhs-com` to show **READY True**, usually 1–3 minutes (DNS-01 propagation).
+3. **TLS on the registry Ingress**, keeping plain HTTP for the tunnel (no redirect):
+   `kubectl -n gitlab patch ingress gitlab-registry-ingress --type json --patch-file deploy/bootstrap/registry-lan/registry-ingress-patch.json`
+4. **Pods:** `kubectl apply -f deploy/bootstrap/registry-lan/coredns-custom.yaml`, then `kubectl -n kube-system rollout restart deploy/coredns`.
+5. **Nodes:** on **each** of elitedesk-800, optiplex and optiplex-tower, from a checkout of this repo, with the ClusterIP from `kubectl -n ingress-nginx get svc external-nginx-ingress-nginx-controller -o jsonpath='{.spec.clusterIP}'` (`10.43.27.133` on 2026-12-01):
+   `sudo deploy/bootstrap/registry-lan/node-hosts.sh apply 10.43.27.133 && deploy/bootstrap/registry-lan/node-hosts.sh check 10.43.27.133`
+   The check must print `ok`.
+- **Report back:** "MB-20 done" plus the three check lines. Never the token.
+- **Then (agent):** the next pipeline's `plan:images` should print `LAN path`. The agent records push and pull timings as 10d evidence.
+- **Undo:** `sudo node-hosts.sh remove` on each node; `kubectl -n kube-system delete configmap coredns-custom` and restart CoreDNS. The TLS on the Ingress can stay, because it is harmless with the tunnel.
+- **Renewal:** cert-manager renews automatically 30 days before expiry. If the DNS token is revoked, renewal fails, so rotate it in the Secret (key-rotation.md G).
 
 ## MB-19 — Registry pull credentials (Phase 10b, first deploy)
 Why: the project is `internal`, so `registry.rmwhs.com/apps/aegispulse/*` refuses anonymous pulls. The first `deploy:dev` stopped at the topology Job with `403 Forbidden`. The operator renders a `kubernetes.io/dockerconfigjson` Secret `aegispulse-image-pull` from Infisical folder `/image-pull`, and every AegisPulse ServiceAccount references it (`components/image-pull`).

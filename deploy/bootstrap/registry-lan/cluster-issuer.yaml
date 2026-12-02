@@ -1,0 +1,22 @@
+# ADR-0023 / MB-20: ACME DNS-01 issuer (Let's Encrypt) using a Cloudflare API token scoped to Zone › DNS › Edit on
+# rmwhs.com. The token lives in Secret cloudflare-dns-token (key api-token) in namespace cert-manager, created by the
+# owner from their own shell; it is never in this repository.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-dns
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-dns-account
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-dns-token
+              key: api-token
+        selector:
+          dnsZones: ["rmwhs.com"]

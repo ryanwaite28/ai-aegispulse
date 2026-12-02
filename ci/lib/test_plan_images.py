@@ -72,3 +72,13 @@ def test_repo_manifest_covers_every_image_and_every_path_exists_at_head() -> Non
     for image in images:
         key = pi.content_key(image, inputs)  # raises if any listed path is missing at HEAD
         assert len(key) == 64
+
+
+def test_registry_path_reports_lan_or_public() -> None:
+    assert "LAN path" in pi.registry_path("r", lambda _h: "10.43.27.133")
+    assert "Cloudflare" in pi.registry_path("r", lambda _h: "104.21.71.82")
+
+    def fail(_h: str) -> str:
+        raise OSError("nxdomain")
+
+    assert "does not resolve" in pi.registry_path("r", fail)

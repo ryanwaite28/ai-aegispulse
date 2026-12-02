@@ -1,0 +1,8 @@
+[
+  {
+    "op": "add",
+    "path": "/spec/tls",
+    "value": [{ "hosts": ["registry.rmwhs.com"], "secretName": "registry-rmwhs-com-tls" }]
+  },
+  { "op": "add", "path": "/metadata/annotations/nginx.ingress.kubernetes.io~1ssl-redirect", "value": "false" }
+]

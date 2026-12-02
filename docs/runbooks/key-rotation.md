@@ -72,6 +72,7 @@ Old entries keep verifying with their key. Removing a key breaks verification of
 - **LibreDB Studio viewer** (`PG_STUDIO_PASSWORD`, `MONGO_STUDIO_PASSWORD`): follow MB-17 "Rotate" in `manual-bootstrap.md`.
 - **OpenObserve ingestion token** (`observability/OTEL_EXPORTER_OTLP_HEADERS`): the owner replaces it in the UI. Every runtime references it, so restart them all.
 - **ntfy token, Anthropic key:** the owner replaces them; restart orchestrator or the scanner.
+- **Cloudflare DNS token** (`cert-manager/cloudflare-dns-token`, MB-20). Create a new token with the same scope, replace the Secret's `api-token`, then revoke the old token. The certificate itself needs no action.
 - **CI deployer tokens** (`AEGIS_DEPLOY_SA_TOKEN_{DEV,PROD}`, bound tokens valid one year, MB-12). Mint a new one with `kubectl -n <ns> create token aegispulse-ci-deployer --duration=8760h` and replace the GitLab variable. The old token keeps working until it expires. To cut it off early, rotate the ServiceAccount: delete and re-create it from the bootstrap, then re-mint.
 - **Infisical operator credential** (`aegispulse-infisical-universal-auth` in each namespace, ADR-0012 addendum 2026-12-01). Rotate yearly or on exposure:
   - run `uv run python -I scripts/infisical/operator_identities.py --env E --rotate` from the MB-03 shell;
