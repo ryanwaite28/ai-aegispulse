@@ -28,6 +28,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **ADR-0023, internal registry path (Phase 10 slice 10d, MB-20).** `registry.rmwhs.com` resolves to ingress-nginx inside the homelab, with a Let's Encrypt certificate obtained by DNS-01, so CI pushes and node pulls stay on the LAN. This addresses the Cloudflare 524 uploads and the minute-long first pulls.
   - **Reviewed manifests** in `deploy/bootstrap/registry-lan/`: ClusterIssuer, Certificate, CoreDNS override and Ingress TLS patch. All pass server-side dry runs.
   - **`node-hosts.sh`** (apply/check/remove) is tested on a temporary hosts file.
+  - **`registry-lan.sh apply|check|undo [--ssh-user U] node…`** runs MB-20 end to end. The token is prompted for (or read from the environment), never an operand. Node steps stream `node-hosts.sh` over SSH. It runs on macOS bash 3.2; tested: argument errors, plus a read-only `check` against the cluster with SSH stubbed.
   - **`plan:images`** now prints which path the registry resolves to.
 - **Phase 10c, content-keyed image reuse** (ADR-0022 addendum). `plan:images` computes each image's content key from the git objects of its inputs (`ci/image-inputs.tsv`) and reuses any image already tagged `src-<key>`: no build and no upload. Builds push `<sha>` + `src-<key>`. `REBUILD_ALL=1` forces full rebuilds. Unit-tested: key stability and sensitivity, reuse/build/forced decisions, lookup-failure fallback, and the manifest against the real repo.
 - **Phase 10b, deploy** ([spec](docs/specs/phase-10b-deploy.md)).

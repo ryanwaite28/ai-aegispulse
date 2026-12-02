@@ -135,6 +135,10 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 
 ## MB-20 — LAN registry path (Phase 10d, ADR-0023)
 Why: pushes and pulls currently cross Cloudflare and the home uplink. That caused 524 upload timeouts (pipeline 94) and a 7-minute pull of one image (pipeline 95). This makes `registry.rmwhs.com` resolve to ingress-nginx inside the homelab, with a valid certificate. Nothing changes for outside traffic.
+**One command:** `KUBECONFIG=~/.kube/config deploy/bootstrap/registry-lan/registry-lan.sh apply [--ssh-user USER] elitedesk-800 optiplex optiplex-tower`.
+- It prompts for the Cloudflare token without echo, or reads it from `CF_DNS_TOKEN`, and never takes it as an argument.
+- It runs steps 1–5 below idempotently, then `check`.
+- `check` and `undo` take the same operands. The manual steps follow for reference.
 1. **Cloudflare API token:** dash.cloudflare.com → My Profile → API Tokens → Create token → template **Edit zone DNS**, Zone Resources: include **rmwhs.com** only. Put it straight into the cluster from your own shell:
    `kubectl -n cert-manager create secret generic cloudflare-dns-token --from-literal=api-token='<token>'`
 2. **Issuer and certificate:**
