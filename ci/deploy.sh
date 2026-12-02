@@ -79,7 +79,7 @@ echo "deploy: $(k get infisicalsecrets -o name | wc -l | tr -d ' ') InfisicalSec
 apply -l app.kubernetes.io/component=datastore
 apply -l app.kubernetes.io/component=networkpolicy
 for s in postgres mongo redis objectstore; do
-  k rollout status "statefulset/aegispulse-$s" --timeout=300s >/dev/null
+  k rollout status "statefulset/aegispulse-$s" --timeout="${ROLLOUT_TIMEOUT:-900s}" >/dev/null
 done
 echo "deploy: data stores ready"
 
@@ -87,8 +87,12 @@ echo "deploy: data stores ready"
 run_job() {
   k delete job "$1" --ignore-not-found --wait=true >/dev/null
   apply -l "app.kubernetes.io/name=$1"
-  if ! k wait --for=condition=complete "job/$1" --timeout="${JOB_TIMEOUT:-600s}" >/dev/null; then
-    echo "deploy: job $1 failed:" >&2; k logs "job/$1" --tail=40 >&2 || true; exit 1
+  # Timeouts allow first pulls through Cloudflare (pipeline 95: 7 min to pull the migrate image, ~2 Mbps).
+  if ! k wait --for=condition=complete "job/$1" --timeout="${JOB_TIMEOUT:-1800s}" >/dev/null; then
+    echo "deploy: job $1 did not complete:" >&2
+    k get events --field-selector "involvedObject.kind=Pod" --sort-by=.lastTimestamp 2>/dev/null |
+      grep -E "$1|Pulling|Pulled|Failed|BackOff" | tail -n 8 >&2 || true
+    k logs "job/$1" --tail=40 >&2 || true; exit 1
   fi
   echo "deploy: job $1 complete"
 }
@@ -110,7 +114,7 @@ apply -l 'app.kubernetes.io/component notin (migration,datastore)'
 run_job aegispulse-registry-bootstrap
 failed=()
 for d in $(k get deploy -o name); do
-  k rollout status "$d" --timeout=300s >/dev/null || failed+=("$d")
+  k rollout status "$d" --timeout="${ROLLOUT_TIMEOUT:-900s}" >/dev/null || failed+=("$d")
 done
 if [[ ${#failed[@]} -gt 0 ]]; then
   echo "deploy: not ready: ${failed[*]}" >&2

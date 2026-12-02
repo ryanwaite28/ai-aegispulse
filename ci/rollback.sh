@@ -32,7 +32,7 @@ kustomize build "$overlay" > "$work/render.yaml"
 kubectl apply -f "$work/render.yaml" -l 'app.kubernetes.io/component notin (migration,datastore,secrets)' >/dev/null
 fail=0
 for d in $(kubectl -n "$ns" get deploy -o name); do
-  kubectl -n "$ns" rollout status "$d" --timeout=300s >/dev/null || { echo "rollback: $d not ready" >&2; fail=1; }
+  kubectl -n "$ns" rollout status "$d" --timeout="${ROLLOUT_TIMEOUT:-900s}" >/dev/null || { echo "rollback: $d not ready" >&2; fail=1; }
 done
 sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha"])' "$release")"
 if [[ $fail -ne 0 ]]; then echo "rollback [$env]: incomplete" >&2; exit 1; fi

@@ -207,6 +207,7 @@ deploy:dev:
     url: https://aegispulse.rmwhs-dev.space
   resource_group: dev
   interruptible: false # never cancel a deploy halfway because a newer commit arrived
+  timeout: 2h # first deploys pull every image through Cloudflare; Job/rollout waits are 30/15 min each
   rules:
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
   script: [./ci/deploy.sh dev]
