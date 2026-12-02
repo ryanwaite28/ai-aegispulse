@@ -3421,7 +3421,8 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **Offline tests pass.**
   - **First run (pipeline 92):** InfisicalSecret sync (17/17), data stores, and `mongo-rs-init` all succeeded. It stopped on registry pulls (403).
   - **Fix:** pull Secret via InfisicalSecret template plus `components/image-pull` (MB-19). The Job-order bug was fixed at the same time.
-  - **Still to write:** `ci/smoke.sh` and `ci/release.sh`.
+  - **`ci/smoke.sh dev` + `verify:dev:smoke` (2026-12-02):** the E2E and security suites run against `https://aegispulse-api.rmwhs-dev.space` after every dev deploy, with an isolated world per run. Credentials come from MB-21; until then the job exits 2, an allowed and visible failure. The prod read-mostly subset follows with prod promotion.
+  - **Still to write:** `ci/release.sh`.
 
 #### Workstream: Security gates
 - [ ] Gitleaks (pre-commit + CI full history on main), GitLab Secret Detection

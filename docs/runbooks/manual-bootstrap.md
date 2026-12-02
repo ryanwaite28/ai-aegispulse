@@ -36,6 +36,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-18 | Build runner on `optiplex-tower` (ADR-0015 addendum): PriorityClass `ci-build-low`, a project runner tagged `aegis-build`, Helm release `gitlab-runner-build` | Phase 10 image builds at usable speed | cluster admin + GitLab owner | **DONE** 2026-12-01: PriorityClass `ci-build-low` (-100, Never); release `gitlab-runner-build` (chart 0.91.2) with the reviewed config. After a token exposure the owner registered a replacement: instance runner **#3** `aegis-build (optiplex-tower)` is online (tags `aegis-build`, untagged off) and runs the builds on `optiplex-tower`. The old runner **#2** is paused and should be deleted |
 | MB-19 | Registry pull credentials: a GitLab deploy token (`read_registry`) per environment, entered in Infisical folder `/image-pull` (`IMAGE_PULL_USERNAME`, `IMAGE_PULL_TOKEN`) | every pod pulling `registry.rmwhs.com` images (first deploy) | GitLab owner + Infisical admin | **DONE (dev)** 2026-12-01: deploy token (rotated after an exposure) in `/image-pull`; `aegispulse-image-pull` synced as `kubernetes.io/dockerconfigjson` and used for pulls in pipeline 95. Prod at the first prod deploy |
 | MB-20 | LAN registry path (ADR-0023): Cloudflare DNS token Secret, ClusterIssuer + Certificate, registry Ingress TLS patch, CoreDNS override, node `/etc/hosts` on every node | Phase 10 slice 10d (fast, reliable pushes and pulls) | cluster admin + Cloudflare owner | **DONE** 2026-12-01/02: Let's Encrypt cert (valid to 2027-03-01), Ingress TLS, CoreDNS override, and hosts lines on all 3 nodes. CI reports the LAN path; first pulls 20–58 s, previously 7 min or failing ([evidence](../evidence/phase-10abd.md)) |
+| MB-21 | Dev smoke credentials: GitLab variables `E2E_PA_EMAIL` and `E2E_PA_PASSWORD` (the dev platform admin, after the MB-15 password change), scoped to environment `dev`, protected, password masked | `verify:dev:smoke` (Phase 10) | GitLab owner | OPEN |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -132,6 +133,15 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-21 — Dev smoke credentials (Phase 10)
+Why: `verify:dev:smoke` runs the E2E and security suites against the dev gateway after every deploy (`ci/smoke.sh dev`). The harness logs in as the platform admin to build an isolated test world (fresh tenants and users each run).
+1. **MB-15 first:** sign in to dev as the bootstrap platform admin (`POST https://aegispulse-api.rmwhs-dev.space/v1/auth/login`, email and initial password from Infisical **AegisPulse Dev → `/registry`**). Change the password (`/v1/auth/password`).
+2. **GitLab** apps/aegispulse → Settings → CI/CD → Variables, each with environment scope `dev` and **Protected** on:
+   - `E2E_PA_EMAIL`: the platform admin's email;
+   - `E2E_PA_PASSWORD`: the **new** password, also **Masked**. If GitLab refuses to mask it because of its characters, pick a password it can mask.
+- **Report back:** "MB-21 done". Never the password.
+- **Until then:** `verify:dev:smoke` exits 2, which shows as an allowed failure (orange) rather than a pass.
 
 ## MB-20 — LAN registry path (Phase 10d, ADR-0023)
 Why: pushes and pulls currently cross Cloudflare and the home uplink. That caused 524 upload timeouts (pipeline 94) and a 7-minute pull of one image (pipeline 95). This makes `registry.rmwhs.com` resolve to ingress-nginx inside the homelab, with a valid certificate. Nothing changes for outside traffic.
