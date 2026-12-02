@@ -62,9 +62,9 @@ class FakeO2:
         self.alerts: dict[str, dict[str, Any]] = {}
 
     def __call__(self, method: str, path: str, body: dict[str, Any] | None) -> Any:
-        if path == "/api/v2/aegispulse/alerts" and method == "GET":
+        if path == f"/api/v2/{la.ORG}/alerts" and method == "GET":
             return {"list": [{"name": a["name"], "alert_id": i} for i, a in self.alerts.items()]}
-        if path.startswith("/api/v2/aegispulse/alerts"):
+        if path.startswith(f"/api/v2/{la.ORG}/alerts"):
             assert body is not None
             if body["stream_name"] not in self.streams:
                 raise la.ApiError(404, method, path, f"Stream {body['stream_name']} not found")
@@ -97,3 +97,9 @@ def test_fr_msg_04_loader_is_idempotent_and_skips_streams_without_data() -> None
 
 def test_fr_msg_04_main_requires_credentials_from_environment() -> None:
     assert la.main(["--env", "dev", "--ntfy-url", "https://ntfy.example.com"], environ={}) == 2
+
+
+def test_fr_msg_04_default_org_is_the_identifier_not_the_display_name() -> None:
+    # OpenObserve routes on org identifiers; org "aegispulse" has a generated one (2026-12-02: /api/aegispulse was 401)
+    assert la.ORG != "aegispulse"
+    assert la.ORG.isalnum()

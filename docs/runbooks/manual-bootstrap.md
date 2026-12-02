@@ -71,7 +71,7 @@ For each environment `E` (dev, then prod):
 Follow PROJECT.md §9.3 steps 6–9. The agent prepares the scripts, manifests and variable lists, and the owner performs the action in the respective UI or CLI. Each step reports back only names and "done".
 
 ### MB-10 alerts: `scripts/observability/load_alerts.py`
-Loads every alert in `deploy/observability/alerts/*.json` once per environment into the shared org `aegispulse`:
+Loads every alert in `deploy/observability/alerts/*.json` once per environment into the shared org `aegispulse` (API identifier `3Mr4ZiEbyNruC13fsaryZw6QUSm`, which is the script's default `--org`):
 - each copy is named `<alert>-<env>`;
 - its PromQL is scoped to that environment: service metrics by `deployment_environment_name` (from `AEGIS_ENV`), broker metrics by `vhost`;
 - alerts go to destination `aegispulse-ntfy-<env>`, which posts to that environment's ntfy topic.

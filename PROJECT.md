@@ -884,7 +884,7 @@ metadata:
 | InfisicalSecret CRs | one per component | runtime secret sync |
 | RabbitMQ (shared) | vhost, users, policies (quorum queues, max-length on DLQs 100k) | messaging |
 | Infisical (shared) | org HomeLab, project AegisPulse, envs Development/Production; `svc_admin` (org machine identity) for workstation bootstrap/rotation only; operator identities `aegispulse-operator-dev`/`-prod`, each a Viewer of its own environment's project only, Universal Auth with the client secret only in that namespace's Secret (MB-08, ADR-0012 addendum 2026-12-01) | secrets |
-| OpenObserve (shared) | org `aegispulse`, streams, alerts, dashboards | observability |
+| OpenObserve (shared) | org `aegispulse` (API identifier `3Mr4ZiEbyNruC13fsaryZw6QUSm`, used in every URL path), streams, alerts, dashboards | observability |
 | GitLab | project, protected branches/tags, CI variables, container registry | CI/CD |
 | Cloudflare | 6 proxied DNS records (3 per domain) + tunnel public hostnames, WAF rate rule on `/webhooks/*` and `/v1/auth/*` | edge |
 | Uptime Kuma + ntfy | monitors (§9.7), topics `aegispulse-alerts` / `aegispulse-alerts-dev` | synthetic checks + push |

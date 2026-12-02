@@ -150,6 +150,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Telemetry rejected (401) in dev.** OpenObserve routes on an org's generated **identifier**, not its display name, so every OTLP post to `/api/aegispulse/…` failed regardless of credentials (2,700+ requests per OpenObserve's log). The dev/prod `OTEL_EXPORTER_OTLP_ENDPOINT` and `load_alerts.py --org` now use the identifier `3Mr4ZiEbyNruC13fsaryZw6QUSm`. Verified: the existing Infisical header is accepted on that path (400 on an empty test body, where 401 means unauthenticated).
 - **`deploy:dev` timed out on a migration that succeeded (pipeline 95).** The first pull of each image runs through Cloudflare at about 2 Mbps, so the migrate image took 7 min and the Job 12 min, against a 10 min wait. Job waits are now 30 min (`JOB_TIMEOUT`) and rollout waits 15 min (`ROLLOUT_TIMEOUT`), and the deploy job timeout is 2 h. A stuck Job now prints its pull and backoff events.
 - **`deploy:dev` exit 141 (pipeline 93):** `kubectl version --client | head -1` in the tool installer could SIGPIPE under `pipefail`; the outcome depended on timing, so `lint:manifests` passed with the same line. All `| head` uses in CI scripts now use `sed -n`, which reads all input.
 - **First `deploy:dev` (pipeline 92).** The run got through Infisical sync (17/17), data stores and `mongo-rs-init`, then stopped on two issues.
