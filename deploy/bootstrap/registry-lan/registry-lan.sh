@@ -9,7 +9,8 @@
 # The Cloudflare DNS token (Zone › DNS › Edit on rmwhs.com) is never an operand: arguments show up in `ps` and shell
 # history. `apply` prompts for it without echo (or reads CF_DNS_TOKEN from the environment) and only when Secret
 # cert-manager/cloudflare-dns-token does not exist yet; it goes to kubectl on stdin and is never printed.
-# Every step is idempotent. Nodes are reached over SSH; node-hosts.sh is streamed, so nodes need no checkout.
+# Every step is idempotent. Nodes are reached over SSH (key login recommended: ssh-copy-id USER@node); node-hosts.sh
+# is uploaded to a temp file and run with a TTY so sudo can prompt, so nodes need no checkout.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 usage() { echo "usage: $0 apply|check|undo [--ssh-user USER] node..." >&2; exit 2; }
@@ -31,8 +32,18 @@ node_hosts() { # node mode [ip]: stream node-hosts.sh over ssh (sudo only for ap
   local n="$1" mode="$2" ip="${3:-}" sudo=""
   [[ "$mode" == check ]] || sudo="sudo"
   [[ -z "$ip" || "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "registry-lan: bad ClusterIP '$ip'" >&2; exit 1; }
-  # shellcheck disable=SC2029 # expands locally on purpose: mode is fixed, ip is validated just above
-  ssh "$(target "$n")" "$sudo bash -s -- $mode $ip" < "$here/node-hosts.sh"
+  if [[ -z "$sudo" ]]; then # check: no privileges needed, stream the script
+    # shellcheck disable=SC2029 # expands locally on purpose: mode is fixed, ip is validated just above
+    ssh "$(target "$n")" "bash -s -- $mode $ip" < "$here/node-hosts.sh"
+    return
+  fi
+  # apply/remove need sudo, and sudo needs a terminal to ask for the password: upload the script to a private temp
+  # file first, then run it with a TTY (ssh -t). Two SSH logins per node unless key-based login is set up.
+  local remote
+  remote="$(ssh "$(target "$n")" 'f="$(mktemp)" && cat > "$f" && chmod 700 "$f" && echo "$f"' < "$here/node-hosts.sh")"
+  [[ "$remote" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "registry-lan: upload to $n failed" >&2; exit 1; }
+  # shellcheck disable=SC2029 # expands locally on purpose: path from mktemp (validated), mode fixed, ip validated
+  ssh -t "$(target "$n")" "sudo bash $remote $mode $ip; rc=\$?; rm -f $remote; exit \$rc"
 }
 ingress_ip() { kubectl -n ingress-nginx get svc external-nginx-ingress-nginx-controller -o jsonpath='{.spec.clusterIP}'; }
 step() { echo; echo "== $*"; }
