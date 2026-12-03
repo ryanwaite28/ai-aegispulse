@@ -74,7 +74,9 @@ describe("gateway skeleton (ADR-0013, §8.2, §8.3, NFR-11)", () => {
     expect((await inject("/readyz")).statusCode).toBe(200);
   });
 
-  it("serves the bundled public OpenAPI document without auth (§8.3)", async () => {
+  // The first request parses the 190 KB contract YAML (CPU-bound, cached afterwards). On a saturated CI runner that
+  // exceeded vitest's 5 s default (pipeline 112); the assertion is unchanged, only the time budget.
+  it("serves the bundled public OpenAPI document without auth (§8.3)", { timeout: 30_000 }, async () => {
     const res = await inject("/v1/openapi.json");
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ openapi: expect.stringMatching(/^3\.1/), paths: expect.any(Object) });

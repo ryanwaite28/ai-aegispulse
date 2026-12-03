@@ -3453,6 +3453,16 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **Dry-run (CI image, public images):** both scanner paths work, and the SBOMs are CycloneDX 1.7. Even current `alpine:3.22` has 7 fixable HIGH, so the first real run is expected to fail and drive base-image updates.
   - **Config scans:** already in `lint:manifests`.
   - **Pending:** the cosign attestation (MB-13).
+  - **First real run (pipelines 112/113):** 13 of 15 images failed on fixable CRITICAL/HIGH. Only `registry` and `cases` were clean. None of the findings came from AegisPulse's own dependencies: they were all in the base images. Fixed (2026-12-02):
+    - **Node and tools:** `apk upgrade`, and npm/corepack/yarn removed. Their bundled tar, undici and brace-expansion caused the Node.js findings.
+    - **Python:** `apt-get upgrade`, and the system pip/setuptools removed.
+    - **Console:** `apk upgrade`.
+    - **`migrate`:** Flyway 11.20.3 (end of line) → 13.12.2 on the Temurin 25 JRE, with the NoSQL plugins dropped.
+    - **Verification:**
+      - all 5 rebuilt locally and scanned at 0 fixable CRITICAL/HIGH;
+      - runtime checks: no package managers, node runs, and the venv works without pip;
+      - Flyway 13 validates and migrates over Flyway 11 history, and from empty, with identical histories in all 5 schemas (throwaway Postgres 18).
+  - **Artifact upload:** the report artifacts hit the GitLab ingress 1 MB body default (`413`) → MB-23.
 - [ ] Reporting to the shared services (ADR-0024): every security report to DefectDojo (`report:defectdojo`), unit and component JUnit results to Allure (`report:allure`, also GitLab's test report). 2026-12-02: implemented and unit-tested (7 cases, fake transport). The first runs need MB-22
 - [ ] cosign sign on main/tags; verify in deploy
 - [ ] ZAP baseline against console + ZAP API scan with `/v1/openapi.json` using a DAST service account; rules file `ci/zap-rules.tsv`; fail on High

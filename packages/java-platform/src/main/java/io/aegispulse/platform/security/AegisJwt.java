@@ -5,6 +5,7 @@ import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jose.util.DefaultResourceRetriever;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import io.aegispulse.platform.config.AegisPlatformProperties;
 import java.net.MalformedURLException;
@@ -41,6 +42,21 @@ public final class AegisJwt {
   /** Minimum spacing between refetches, so tokens with bogus kids can't hammer the registry. */
   static final long JWKS_REFETCH_COOLDOWN_MS = 5_000L;
 
+  /**
+   * Connect and read timeout of one JWKS fetch. The Nimbus default (500 ms each) failed on a busy
+   * node: a CPU-starved registry (2026-12-02, dev) and a loaded CI runner (pipeline 111) both took
+   * longer, so tokens were rejected. 5 s, the same as the TypeScript kit (JWKS_FETCH_OPTIONS).
+   */
+  static final int JWKS_FETCH_TIMEOUT_MS = 5_000;
+
+  /** Response size cap of a JWKS fetch (the Nimbus default). */
+  static final int JWKS_SIZE_LIMIT_BYTES = JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT;
+
+  static DefaultResourceRetriever jwksRetriever() {
+    return new DefaultResourceRetriever(
+        JWKS_FETCH_TIMEOUT_MS, JWKS_FETCH_TIMEOUT_MS, JWKS_SIZE_LIMIT_BYTES);
+  }
+
   public static JwtDecoder decoder(AegisPlatformProperties.Security config) {
     return decoder(config, remoteJwks(config.jwkSetUri()));
   }
@@ -48,7 +64,7 @@ public final class AegisJwt {
   /** Remote registry JWKS with the FR-AUTH-05 cache rules (refresh on a cache miss). */
   public static JWKSource<SecurityContext> remoteJwks(URI jwkSetUri) {
     try {
-      return JWKSourceBuilder.create(jwkSetUri.toURL())
+      return JWKSourceBuilder.create(jwkSetUri.toURL(), jwksRetriever())
           .cache(JWKS_TTL_MS, 15_000L)
           .rateLimited(JWKS_REFETCH_COOLDOWN_MS)
           .build();

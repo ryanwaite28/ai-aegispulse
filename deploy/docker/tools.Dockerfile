@@ -19,6 +19,11 @@ RUN printf '{"gitSha":"%s"}\n' "${GIT_SHA}" > /out/build-info.json
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production
+# scan:images (pipeline 112): fixable OS findings in the base image, and npm/corepack/yarn bundle vulnerable packages
+# (tar, undici, brace-expansion). None is used at runtime (the entrypoint is node), so they are removed.
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 WORKDIR /app
 COPY --from=build /out /app
 COPY deploy/docker/tools-entrypoint.sh /usr/local/bin/aegispulse-tools

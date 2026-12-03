@@ -38,6 +38,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-20 | LAN registry path (ADR-0023): Cloudflare DNS token Secret, ClusterIssuer + Certificate, registry Ingress TLS patch, CoreDNS override, node `/etc/hosts` on every node | Phase 10 slice 10d (fast, reliable pushes and pulls) | cluster admin + Cloudflare owner | **DONE** 2026-12-01/02: Let's Encrypt cert (valid to 2027-03-01), Ingress TLS, CoreDNS override, and hosts lines on all 3 nodes. CI reports the LAN path; first pulls 20–58 s, previously 7 min or failing ([evidence](../evidence/phase-10abd.md)) |
 | MB-21 | Dev smoke credentials: GitLab variables `E2E_PA_EMAIL` and `E2E_PA_PASSWORD` (the dev platform admin, after the MB-15 password change), scoped to environment `dev`, protected, password masked | `verify:dev:smoke` (Phase 10) | GitLab owner | OPEN |
 | MB-22 | CI reporting credentials (ADR-0024): move `SONARQUBE_TOKEN` and `DEFECTDOJO_API_KEY` out of Infisical `/sensitivity-scanner` into a new folder `/ci` (AegisPulse Dev), and copy them, with `ALLURE_SECURITY_USER`/`ALLURE_SECURITY_PASS` from `/testing`, into GitLab CI/CD variables of the same names (protected, masked, scope All) | `report:defectdojo`, `report:allure`, `sonarqube` (Phase 10) | Infisical admin + GitLab owner | OPEN |
+| MB-23 | GitLab ingress request-body limit: annotate `gitlab-public-ingress` (namespace `gitlab`) with `nginx.ingress.kubernetes.io/proxy-body-size: 100m`, in the GitLab manifest source so it persists | CI artifacts over 1 MB (scan reports, SBOMs) | cluster admin | OPEN |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -134,6 +135,22 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-23 — GitLab ingress request-body limit (Phase 10)
+**Why:**
+- **Current limit:** `gitlab-public-ingress` (class `nginx-external`) sets no `proxy-body-size`, so ingress-nginx applies its **1 MB** default to every request to `gitlab.rmwhs.com`.
+- **Effect:** runner artifact uploads above 1 MB fail with `413 Payload Too Large`. `scan:images` (Trivy reports plus 15 CycloneDX SBOMs) failed this way in pipelines 112 and 113, so its reports were lost and DefectDojo can't receive them.
+- **Value:** Cloudflare caps bodies at 100 MB anyway, so 100m matches the outer limit.
+
+**Steps:**
+1. Add the annotation `nginx.ingress.kubernetes.io/proxy-body-size: "100m"` to the Ingress `gitlab-public-ingress` in namespace `gitlab`. Put it in the source you deploy GitLab from (Helm values or manifest), so a re-apply keeps it.
+2. To apply it immediately (the source change must follow, or the next re-apply removes it):
+   ```bash
+   KUBECONFIG=~/.kube/config kubectl -n gitlab annotate ingress gitlab-public-ingress \
+     nginx.ingress.kubernetes.io/proxy-body-size=100m --overwrite
+   ```
+
+**Report back:** "MB-23 done". The agent verifies the annotation read-only and checks that the next `scan:images` uploads its artifacts.
 
 ## MB-22 — CI reporting credentials (Phase 10, ADR-0024)
 **Why:**

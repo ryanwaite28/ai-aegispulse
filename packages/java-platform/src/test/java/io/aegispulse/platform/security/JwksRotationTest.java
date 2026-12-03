@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
 import com.sun.net.httpserver.HttpServer;
 import io.aegispulse.platform.config.AegisPlatformProperties;
 import java.net.InetSocketAddress;
@@ -82,5 +83,13 @@ class JwksRotationTest {
     } finally {
       server.stop(0);
     }
+  }
+
+  @Test
+  void FR_AUTH_05_jwksFetchAllowsFiveSecondsLikeTheTypeScriptKit() {
+    var retriever = AegisJwt.jwksRetriever();
+    assertThat(retriever.getConnectTimeout()).isEqualTo(5_000);
+    assertThat(retriever.getReadTimeout()).isEqualTo(5_000);
+    assertThat(retriever.getSizeLimit()).isEqualTo(JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT);
   }
 }

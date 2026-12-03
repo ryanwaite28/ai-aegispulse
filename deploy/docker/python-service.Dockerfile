@@ -14,6 +14,10 @@ RUN printf '{"gitSha":"%s"}\n' "${GIT_SHA}" > /app/build-info.json
 
 # Same interpreter as the build stage (3.13.18 at /usr/local/bin/python), so the venv's links stay valid.
 FROM python:3.13.18-slim-trixie
+# scan:images (pipeline 112): fixable Debian findings, and the system pip/setuptools (pip vendors urllib3/msgpack) carry
+# fixable HIGH findings. The service runs from its own venv (/app/.venv, no pip), so they are removed.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall -y pip setuptools wheel
 RUN groupadd --system --gid 10001 aegis && useradd --system --uid 10001 --gid aegis --no-create-home aegis
 COPY --from=build /app /app
 ARG MODULE

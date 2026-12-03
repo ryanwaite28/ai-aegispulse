@@ -171,6 +171,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Base-image vulnerabilities (`scan:images`, first real run: 13 of 15 images blocked).**
+  - **Node service and tools images:** `apk upgrade` in the final stage, and npm, corepack and yarn removed (their bundled tar, undici and brace-expansion were the Node.js findings).
+  - **Python images:** `apt-get upgrade`, and the system pip and setuptools removed.
+  - **Console:** `apk upgrade`.
+  - **`migrate`:** Flyway 11.20.3 → 13.12.2 on the Temurin 25 JRE. The NoSQL plugins, which need drivers this image doesn't ship, are dropped. Verified against Flyway 11 history.
+- **Java JWKS fetch timeout.** It was Nimbus's 500 ms default, now 5 s (the TS kit's value). A loaded runner failed `JwksRotationTest` (pipeline 111), and a CPU-starved registry would do the same to the cases and registry services.
+- **Gateway OpenAPI test budget.** The test that parses the 190 KB contract on first request gets 30 s on saturated runners (pipeline 112). The assertion is unchanged.
 - **`deploy:dev` did not wait for lint and tests.** With `needs`, a job does not wait for earlier stages, so a failing lint, test or contract job did not stop the dev deploy. Every gate is now an (optional) need.
 - **`lint:manifests` could not read `.gitlab-ci.yml`** after the 10c path rules introduced GitLab's `!reference` tag. The images-consistency check now uses a loader that understands it.
 - **Intermittent `UNAUTHORIZED` / `ERR_JWKS_TIMEOUT` in dev CronJobs** (cluster health check, 2026-12-02). TypeScript services refetch registry's JWKS every 10 min with a **1 s** timeout. On a contended `optiplex` (79% CPU, CI jobs plus every runtime), registry, reserving only 100m CPU, missed it, so valid tokens were rejected and `audit-verify` timed out.
