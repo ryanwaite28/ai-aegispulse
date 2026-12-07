@@ -16,5 +16,8 @@ collect() {
   done < <(find . -path '*/build/reports/jacoco/test/jacocoTestReport.xml' -not -path './ci-out/*')
 }
 trap collect EXIT
+# shellcheck source=ci/lib/gradle-warmup.sh
+. ci/lib/gradle-warmup.sh
+gradle_warmup
 ./gradlew --no-daemon check
 echo "test-java: OK"

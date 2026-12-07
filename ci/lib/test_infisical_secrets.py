@@ -81,7 +81,14 @@ def test_cli_exit_codes(capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_shipped_allowlist_holds_only_ci_credentials() -> None:
     allowed = inf.load_allowlist()
-    assert set(allowed) == {"SONARQUBE_TOKEN", "DEFECTDOJO_API_KEY", "ALLURE_SECURITY_USER", "ALLURE_SECURITY_PASS"}
+    assert set(allowed) == {
+        "SONARQUBE_TOKEN",
+        "DEFECTDOJO_API_KEY",
+        "ALLURE_SECURITY_USER",
+        "ALLURE_SECURITY_PASS",
+        "COSIGN_PRIVATE_KEY",
+        "COSIGN_PASSWORD",
+    }
     assert all(folders and all(f.startswith("/") for f in folders) for folders in allowed.values())
 
 

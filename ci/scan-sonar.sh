@@ -9,6 +9,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 host="${SONAR_HOST_URL:-http://sonarqube-sonarqube.sonarqube.svc.cluster.local:9000}"
 read -r scanner node < <(ci/install-sonar-scanner.sh)
+# shellcheck source=ci/lib/gradle-warmup.sh
+. ci/lib/gradle-warmup.sh
+gradle_warmup
 ./gradlew --no-daemon -q classes testClasses
 
 shopt -s nullglob

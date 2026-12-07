@@ -5,5 +5,8 @@
 # Gradle build cache (.gradle-home in CI), so test:java's `check` reuses them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# shellcheck source=ci/lib/gradle-warmup.sh
+. ci/lib/gradle-warmup.sh
+gradle_warmup
 ./gradlew --no-daemon spotlessCheck classes testClasses
 echo "lint-java: OK"

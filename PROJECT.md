@@ -2636,7 +2636,7 @@ Merge-request pipeline: `.pre → lint → test → contract → build → scan`
 
 **Deploy script (`ci/deploy.sh`) sequence:**
 1. Resolve the target (`dev` → namespace `aegispulse-dev`, overlay `dev`, token `AEGIS_DEPLOY_SA_TOKEN_DEV`; `prod` → `aegispulse`, overlay `prod`, `AEGIS_DEPLOY_SA_TOKEN_PROD`) and configure kubectl (namespace-scoped; cluster standard §3.5).
-2. `cosign verify --key $COSIGN_PUBLIC_KEY` every image digest; abort on failure.
+2. `cosign verify --key deploy/cosign.pub` every image digest; abort on failure (public key committed, MB-13).
 3. `kustomize edit set image` with `@sha256:` digests in `deploy/k8s/overlays/{dev|prod}`.
 4. Apply `InfisicalSecret` CRs + ConfigMaps; wait for Secrets to exist.
 5. Run the pre-rollout Jobs in §5.3 order: `aegispulse-mongo-rs-init`, `aegispulse-topology` (RabbitMQ assert), `aegispulse-migrate-postgres`, `aegispulse-migrate-mongo`, `aegispulse-buckets` (+ `aegispulse-registry-bootstrap` at first deploy, MB-15). Names are fixed: each is delete-previous → apply → `kubectl wait --for=condition=complete --timeout=300s`; abort on failure (no app rollout).
@@ -2645,7 +2645,7 @@ Merge-request pipeline: `.pre → lint → test → contract → build → scan`
 
 **Migration workflow:** Migrations are authored with the feature (`services/{svc}/db/migrations/V{n}__*.sql`), reviewed under the MR checklist (expand/contract, no edits to existing files — enforced by `ci/check-migrations.sh` comparing against `main`), executed in CI integration tests via Testcontainers, and applied in dev first, then in prod, only by the pre-rollout Jobs (a migration reaches prod only after passing in dev). Mongo index migrations follow the same flow with `migrate-mongo`.
 
-**Pipeline secrets (GitLab CI/CD variables, Protected + Masked):** `AEGIS_DEPLOY_SA_TOKEN_DEV`, `AEGIS_DEPLOY_SA_TOKEN_PROD` (scoped to environment `prod`), `K8S_API_SERVER`, `COSIGN_PRIVATE_KEY` (file), `COSIGN_PASSWORD`, `COSIGN_PUBLIC_KEY`, `SONARQUBE_TOKEN`, `SONAR_HOST_URL` (default: in-cluster SonarQube), `DEFECTDOJO_API_KEY`, `ALLURE_SECURITY_USER`/`ALLURE_SECURITY_PASS` (ADR-0024; Infisical AegisPulse Dev `/ci` is the record, never synced to a workload; MB-22), no ZAP credential: `verify:dev:zap` builds a throwaway dev tenant admin per run from the MB-21 platform-admin login (`ci/lib/dast_world.py`; clarification 2026-12-06; active scans never target prod), `NTFY_TOKEN` (pipeline failure notifications). Registry auth uses the built-in `$CI_REGISTRY_*` variables.
+**Pipeline secrets (GitLab CI/CD variables, Protected + Masked):** `AEGIS_DEPLOY_SA_TOKEN_DEV`, `AEGIS_DEPLOY_SA_TOKEN_PROD` (scoped to environment `prod`), `K8S_API_SERVER`, cosign private key and password from Infisical `/ci` via `ci/lib/infisical_secrets.py` (public key committed as `deploy/cosign.pub`; owner decision 2026-12-06, MB-13), `SONARQUBE_TOKEN`, `SONAR_HOST_URL` (default: in-cluster SonarQube), `DEFECTDOJO_API_KEY`, `ALLURE_SECURITY_USER`/`ALLURE_SECURITY_PASS` (ADR-0024; Infisical AegisPulse Dev `/ci` is the record, never synced to a workload; MB-22), no ZAP credential: `verify:dev:zap` builds a throwaway dev tenant admin per run from the MB-21 platform-admin login (`ci/lib/dast_world.py`; clarification 2026-12-06; active scans never target prod), `NTFY_TOKEN` (pipeline failure notifications). Registry auth uses the built-in `$CI_REGISTRY_*` variables.
 
 ### 9.3 Cluster Bootstrap (one-time, replaces Terraform remote-state bootstrap)
 
@@ -2658,7 +2658,7 @@ Scripted in `deploy/bootstrap/*.sh`; each script is idempotent and re-read befor
 6. 🛑 MANUAL (MB-11) Cloudflare: add public hostnames `aegispulse`, `aegispulse-api`, `aegispulse-objects` under **both** `rmwhs.com` (prod) and `rmwhs-dev.space` (dev) to the existing tunnel → `ingress-nginx`; WAF rules (§5.9) on both zones.
 7. 🛑 MANUAL (MB-10) OpenObserve: create org/streams, ingestion token (stored in Infisical), import dashboards/alerts from `deploy/observability/`.
 8. 🛑 MANUAL (MB-12) GitLab: protect `main` (merge requests only, **fast-forward merge method**, pipeline must succeed, owner approval, no direct pushes), protect `feature/project` (no force-push or deletion; maintainers push) and `v*` tags (ADR-0020); create environments `dev` and `prod` (`prod` **protected**, deploy requires maintainer approval); set CI variables (§9.2) with environment scopes; add a nightly pipeline schedule for `env:sleep:dev`.
-9. 🛑 MANUAL (MB-13) Generate cosign key pair (`cosign generate-key-pair`), store private key + password in GitLab variables, commit public key to `deploy/cosign.pub`.
+9. 🛑 MANUAL (MB-13) Generate cosign key pair (`cosign generate-key-pair`), store private key + password in Infisical AegisPulse Dev `/ci` (CI reads them, allowlisted; owner decision 2026-12-06), commit public key to `deploy/cosign.pub`.
 10. 🛑 MANUAL (MB-20, ADR-0023) LAN registry path: a Cloudflare API token (Zone › DNS › Edit, `rmwhs.com` only) as Secret `cert-manager/cloudflare-dns-token`; apply `deploy/bootstrap/registry-lan/{cluster-issuer,certificate,coredns-custom}.yaml`; patch `gitlab/gitlab-registry-ingress` with `registry-ingress-patch.json`; run `node-hosts.sh apply <ingress ClusterIP>` on every node.
 
 ### 9.4 Tooling & Module Assessment

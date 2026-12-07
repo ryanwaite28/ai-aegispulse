@@ -13,6 +13,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Changed
+- **cosign keys come from Infisical (owner decision 2026-12-06, MB-13).** The private key (multi-line) and its password live in AegisPulse Dev `/ci`. CI reads them through the allowlist straight into cosign's environment (`--key env://`). The public key is committed as `deploy/cosign.pub`, and deploys verify against it. The Infisical identity variables must be Protected in GitLab, so only protected refs can fetch the signing key.
 - **Per-component image scans (slice 10e).**
   - **Earlier start:** `scan:images` is now a 15-job matrix. Each job starts as soon as its own image's build finishes (matrix expression, 1:1 with `build:images`), instead of waiting for all builds and scanning them in sequence.
   - **Reuse:** an unchanged digest whose scan passed within 24 h reuses its cached report and SBOM. New digests, failures, and `REBUILD_ALL` always rescan.
@@ -186,6 +187,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Gradle distribution download retried.** The Java CI jobs fetch the wrapper's distribution up to 3 times with back-off. A single dropped download failed `test:java` in pipeline 153 before any test ran.
 - **Netpol probe output.** `verify:dev:netpol` now prints the probe's node and each failing target's node. Its first run (pipeline 120) found that node `optiplex` does not enforce ingress NetworkPolicy: every runtime there accepted an unknown pod. Owner step MB-24.
 - **ClamAV OOM restart loop and disk leak.**
   - **Cause:** clamd's concurrent database reload held two signature databases at once and exceeded the 1536 Mi limit, so every daily update killed it (dev: 9 OOMKilled restarts).
