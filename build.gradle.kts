@@ -55,6 +55,8 @@ subprojects {
         // Integration coverage (ADR-0025): modules that define `integrationTest` get a JaCoCo XML report for it too
         // (build/reports/jacoco/jacocoIntegrationTestReport/); ci/test-integration.sh hands it to SonarQube.
         tasks.register<JacocoReport>("jacocoIntegrationTestReport") {
+            group = "verification"
+            description = "JaCoCo XML coverage report of the integrationTest task."
             executionData(layout.buildDirectory.file("jacoco/integrationTest.exec"))
             sourceSets(project.extensions.getByType<SourceSetContainer>()["main"])
             reports {
