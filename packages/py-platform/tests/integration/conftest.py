@@ -43,8 +43,12 @@ def _secret() -> str:
 
 @pytest.fixture(scope="session")
 def network() -> Iterator[Network]:
-    with Network() as net:
-        yield net
+    net = Network().create()
+    yield net
+    # On the CI container runtime (kubedock, ADR-0025) a network has no id and nothing to remove: kubedock deletes
+    # everything it created when the job ends. Docker returns an id, and the network is removed as before.
+    if net.id:
+        net.remove()
 
 
 @pytest.fixture(scope="session")

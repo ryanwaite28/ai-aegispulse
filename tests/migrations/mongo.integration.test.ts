@@ -22,6 +22,15 @@ describe("MongoDB migrations (FR-EVT-02, FR-RPL, FR-MSG-02)", () => {
 
   beforeAll(async () => {
     mongo = await new MongoDBContainer("mongo:8.0.38").start();
+    // The module initiates the replica set through a Docker health check. The CI container runtime (kubedock,
+    // ADR-0025) does not run health checks, so initiate it here as well; on Docker the set already exists.
+    const init = await mongo.exec([
+      "mongosh",
+      "--quiet",
+      "--eval",
+      "try { rs.status(); } catch (e) { rs.initiate(); } while (!db.hello().isWritablePrimary) { sleep(100); }",
+    ]);
+    if (init.exitCode !== 0) throw new Error(`mongo replica set init failed: ${init.output}`);
     uri = `${mongo.getConnectionString()}/aegispulse_events?directConnection=true`;
     client = await MongoClient.connect(uri);
   }, 180_000);

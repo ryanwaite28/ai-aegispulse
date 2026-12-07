@@ -32,6 +32,7 @@ Differences found in the spike, and how the suites absorb them:
 | files are copied into a created container before it starts | the copy starts the container | kubedock runs with `--pre-archive` |
 | image `HEALTHCHECK`s run (the MongoDB module initiates its replica set in one) | health checks do not run | the helper initiates the replica set with an explicit `exec` |
 | mapped ports on the Docker host | port-forward (outside the cluster) or `--reverse-proxy` (inside) | CI uses `--reverse-proxy` |
+| a created network has an id and must be removed | the network has no id (docker-py: `NullResource` on remove) | the Python fixture removes a network only when it has an id (pipeline 169) |
 | a mapped port refuses connections until the service listens | the proxy accepts at once; the client then times out instead of being refused | readiness comes from the service's log line, then the suite's own connection retry (pipeline 168: the Python RabbitMQ module treats a handshake timeout as fatal) |
 
 ## Options considered

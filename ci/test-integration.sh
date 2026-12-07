@@ -49,7 +49,8 @@ case "$rt" in
     pnpm install --frozen-lockfile --prefer-offline
     pnpm run build:kits
     # One package at a time: every suite starts several pods, and the namespace has a quota.
-    pnpm -r --workspace-concurrency=1 --if-present run test:integration --reporter=default --reporter=junit \
+    # --no-bail: every package runs and reports, so one pipeline shows all failures.
+    pnpm -r --workspace-concurrency=1 --no-bail --if-present run test:integration --reporter=default --reporter=junit \
       --outputFile.junit=junit-integration.xml --coverage.enabled --coverage.provider=v8 --coverage.reporter=lcov \
       --coverage.reportsDirectory=coverage-integration || rc=$?
     while IFS= read -r f; do
