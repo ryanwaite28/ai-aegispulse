@@ -3400,7 +3400,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 | 4 | `check:guardrails` assertion of the workflow rules (deploy-dev only from `feature/project`/`hotfix/*`, deploy-prod only from `main`/`v*`, no build on `main`) | agent |
 | 5 | Custom SAST rules (constant-time compare, no string-built SQL, no filename-derived object keys): none exist | agent |
 | 6 | Syft SBOM as a cosign attestation (the SBOMs are pipeline artifacts today) | agent |
-| 7 | Runner cache: `cache:` never persists on either runner, so the Trivy database, the scan-result reuse, Gradle, pnpm and uv are fetched again by every job | owner decision (a shared cache backend), then agent |
+| 7 | Runner cache: `cache:` never persists on either runner. Owner decision 2026-12-07: a cache volume for the `aegis-build` runner, prepared as 🛑 MB-26 (ADR-0015 addendum). After it: verify cache hits and the Trivy scan reuse; decide whether the lint and test jobs move to that runner (the shared runner still has none) | owner applies MB-26, then agent |
 | 8 | LAN registry fallback demonstration (remove the override, show the Cloudflare path) | owner with agent |
 | 9 | Release candidate MR, owner's fast-forward to `main`, the `main` pipeline (Gitleaks full history), prod deploy, prod smoke, prod signature verification, prod rollback drill, first `v*` tag exercising `ci/release.sh` | owner merges and tags; agent verifies read-only |
 

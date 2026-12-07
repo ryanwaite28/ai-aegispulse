@@ -1,0 +1,82 @@
+# MB-26 (ADR-0015 addendum 2026-12-07): a persistent job cache for the `aegis-build` runner.
+#   kubectl apply -f deploy/bootstrap/gitlab-runner-build/cache.yaml
+# The runner had no cache backend, so every `cache:` in .gitlab-ci.yml was saved inside the job pod and lost with it
+# (pipeline 167: "No URL provided ... Cache file does not exist" on every key). All of this runner's job pods run on
+# optiplex-tower, so one local-path volume mounted at /cache in every job pod is enough: no object store, no credential.
+# The runner keeps one archive per cache key and never deletes old keys; the CronJob below removes archives that no
+# job has written for 14 days, so the volume cannot grow without bound on the node that also holds the data stores.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: aegis-build-cache
+  namespace: gitlab-runner
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+    aegispulse.io/purpose: ci-cache
+spec:
+  accessModes: [ReadWriteOnce] # per node: every job pod of this runner is on optiplex-tower
+  storageClassName: local-path # binds on first use, to the node of the first job pod
+  resources:
+    requests:
+      storage: 40Gi # local-path does not enforce it; the prune job is the bound
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aegis-build-cache-prune
+  namespace: gitlab-runner
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+    aegispulse.io/purpose: ci-cache
+spec:
+  schedule: "17 4 * * 0" # Sundays 04:17 UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            aegispulse.io/purpose: ci-cache
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          priorityClassName: ci-build-low
+          # The volume binds to the node of its first user; keep that the storage node even if this job runs first.
+          nodeSelector:
+            dedicated: storage
+          tolerations:
+            - key: dedicated
+              operator: Equal
+              value: storage
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: prune
+              image: alpine:3.22 # the runner's own default image; nothing is installed
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  echo "before: $(du -sh /cache 2>/dev/null | cut -f1)"
+                  find /cache -type f -mtime +14 -print -delete | wc -l | sed 's/^/removed files: /'
+                  find /cache -mindepth 1 -type d -empty -delete
+                  echo "after: $(du -sh /cache 2>/dev/null | cut -f1)"
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests: { cpu: 50m, memory: 32Mi }
+                limits: { cpu: 500m, memory: 128Mi }
+              volumeMounts:
+                - { name: cache, mountPath: /cache }
+          volumes:
+            - name: cache
+              persistentVolumeClaim:
+                claimName: aegis-build-cache

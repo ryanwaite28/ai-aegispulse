@@ -98,3 +98,15 @@ We will:
   - **Data stores:** all four still on the tower, no restart.
   - **Smoke:** 367 of 367, in about 10 minutes (about 15 before).
   - **Still slow:** the registry ran at its 1 CPU limit while hashing and its `/livez` took up to 1.7 s. That is the pod's own limit, not node contention.
+
+## Addendum (2026-12-07): the build runner's job cache lives on `optiplex-tower`
+- **Context:** neither GitLab runner had a cache backend, so no `cache:` in the pipeline ever persisted (pipeline 167). Dependencies, the Trivy database and the SonarQube scanner were downloaded by every job, and the scan-result reuse of slice 10e could not work. Owner decision 2026-12-07: add a cache.
+- **Decision:** the `aegis-build` runner mounts one local-path volume, `aegis-build-cache`, at `/cache` in every job pod and uses it as its cache directory (`deploy/bootstrap/gitlab-runner-build/`, MB-26). A weekly CronJob deletes archives not written for 14 days.
+- **Why a volume and not an object store:** all of this runner's job pods run on this node, so a ReadWriteOnce volume is shared by all of them. An S3 cache would add a service, a bucket and a credential for the same result.
+- **Accepted risks:**
+  - The volume is on the data SSD, next to the data stores' volumes. local-path enforces no size; the prune job and the small number of cache keys (one per lockfile) are the bound. If it grows past its 40 Gi request, lower the prune age.
+  - Every job on this runner can read and write the whole cache, so a job on an unprotected branch could alter an archive that a protected branch later restores. Accepted for a single-owner project whose branches are all pushed by the owner or the agent; revisit before outside contributors get pipelines.
+  - The shared runner still has no cache. Its lint and test jobs (17–29 min in pipeline 169) only benefit if they move to `aegis-build`, which is a separate decision on that runner's concurrency.
+- **Unchanged:** build pods' scratch space stays on the OS disk; data stores and their PVs are untouched.
+- **Verification:** the PV's node is `optiplex-tower`; a second pipeline's jobs log "Successfully extracted cache"; `scan:images` reports reused results for unchanged images; no data-store pod restarts.
+

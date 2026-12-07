@@ -14,6 +14,8 @@ runners:
   config: |
     [[runners]]
       name = "aegis-build (optiplex-tower)"
+      # MB-26: job caches live on the PVC mounted at /cache below (deploy/bootstrap/gitlab-runner-build/cache.yaml).
+      cache_dir = "/cache"
       [runners.kubernetes]
         namespace = "gitlab-runner"
         privileged = false
@@ -37,3 +39,7 @@ runners:
           "kubernetes.io/hostname" = "optiplex-tower"
         [runners.kubernetes.node_tolerations]
           "dedicated=storage" = "NoSchedule"
+        # MB-26: one cache volume shared by this runner's job pods (all on optiplex-tower, so ReadWriteOnce is enough).
+        [[runners.kubernetes.volumes.pvc]]
+          name = "aegis-build-cache"
+          mount_path = "/cache"

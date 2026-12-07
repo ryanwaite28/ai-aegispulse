@@ -41,6 +41,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-23 | GitLab ingress request-body limit: annotate `gitlab-public-ingress` (namespace `gitlab`) with `nginx.ingress.kubernetes.io/proxy-body-size: 100m`, in the GitLab manifest source so it persists | CI artifacts over 1 MB (scan reports, SBOMs) | cluster admin | **DONE** 2026-12-06: annotation `proxy-body-size: 100m` verified read-only on `gitlab-public-ingress`; `scan:images` re-run in pipeline 120. Keep it in the GitLab deploy source so a re-apply does not drop it |
 | MB-24 | NetworkPolicy enforcement on node `optiplex`: `verify:dev:netpol` (pipeline 120) showed ingress policies are not enforced for pods on `optiplex` (every runtime there accepted an unknown pod; the data stores on `optiplex-tower` refused it). Check and restore the k3s network-policy controller on that node | NFR-07 isolation of the dev (and later prod) runtimes; `verify:dev:netpol` | cluster admin (node sudo) | **DONE** 2026-12-06 (owner: `systemctl restart k3s-agent` on optiplex, `KUBE-POD-FW` 0 → 749, nf_tables on both nodes). Confirmed by `verify:dev:netpol`: PASS with 18 forbidden connections refused in pipelines 154–164 while all dev runtimes ran on `optiplex` (the failing case of pipeline 120), and in 165–167 after they moved to `optiplex-tower` (probe on `optiplex`, so enforcement across nodes). Not covered by a test: a probe on the same node as the runtimes since the move, and the policies of namespace `aegispulse-ci-it` |
 | MB-25 | CI integration namespace (ADR-0025): apply `deploy/bootstrap/ci-integration/resources.yaml` and upgrade the `gitlab-runner-build` release with `service_account_overwrite_allowed` | Phase 10 slice 10h (`test:integration:*` jobs, integration coverage in SonarQube) | cluster admin | **DONE** 2026-12-07: applied by the owner; verified read-only (the ServiceAccount can create pods, exec, services and secrets in `aegispulse-ci-it`; cannot list secrets there, create pods or read secrets in `gitlab-runner`, read anything in `aegispulse-dev`, create pods in `aegispulse`, or list nodes); runner release revision 2 carries `service_account_overwrite_allowed` and stayed `privileged = false`; pipeline 167 continued across the runner restart |
+| MB-26 | Job cache for the `aegis-build` runner (ADR-0015 addendum 2026-12-07): apply `deploy/bootstrap/gitlab-runner-build/cache.yaml` (a 40 Gi local-path PVC and a weekly prune CronJob in `gitlab-runner`), then upgrade the `gitlab-runner-build` release (`cache_dir` and the PVC mount) | Phase 10: pipeline duration, the Trivy scan reuse of slice 10e | cluster admin | **OPEN** (prepared 2026-12-07; apply when no pipeline is running) |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -137,6 +138,40 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-26 — Job cache for the `aegis-build` runner (Phase 10, ADR-0015 addendum 2026-12-07)
+**Why:**
+- Neither runner has a cache backend. Every `cache:` in `.gitlab-ci.yml` is saved inside the job pod and lost with it (pipeline 167: "Cache file does not exist" on every key).
+- Effects: the Trivy database is downloaded 15 times per pipeline, unchanged images are rescanned (the reuse of slice 10e keeps its results in a cache), and SonarQube, Gradle and the scanner are fetched again by every job.
+- All job pods of this runner run on `optiplex-tower`, so one volume mounted at `/cache` is enough. There is no object store and no credential in this step.
+
+**What it creates:**
+- PVC `aegis-build-cache` in `gitlab-runner` (local-path, 40 Gi requested; it binds on the storage node, on the data SSD).
+- CronJob `aegis-build-cache-prune` (Sundays 04:17 UTC): deletes cache archives not written for 14 days.
+- Two runner settings: `cache_dir = "/cache"` and the PVC mounted at `/cache` in every job pod of this runner.
+
+**Steps** (run them while no pipeline is running: the upgrade restarts the runner's manager pod):
+1. Apply the volume and the prune job:
+   ```bash
+   KUBECONFIG=~/.kube/config kubectl apply -f deploy/bootstrap/gitlab-runner-build/cache.yaml
+   ```
+2. Upgrade the runner:
+   ```bash
+   KUBECONFIG=~/.kube/config helm upgrade --install gitlab-runner-build gitlab/gitlab-runner --version 0.91.2 \
+     -n gitlab-runner -f deploy/bootstrap/gitlab-runner-build/values.yaml
+   ```
+
+**Verify (read-only, the agent runs these after the next pipeline):**
+```bash
+kubectl get pvc aegis-build-cache -n gitlab-runner          # Bound, and its PV's node is optiplex-tower
+kubectl get cronjob aegis-build-cache-prune -n gitlab-runner
+```
+- In a job log of this runner: "Checking cache for … Successfully extracted cache" on the second pipeline, not "Cache file does not exist".
+- `scan:images` of an unchanged image reports a reused result.
+
+**To undo:** remove the two settings from the values file, upgrade the runner, then delete the CronJob and the PVC.
+
+**Report back:** "MB-26 done".
 
 ## MB-25 — CI integration namespace and ServiceAccount (Phase 10 slice 10h, ADR-0025)
 **Why:**
