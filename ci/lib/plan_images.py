@@ -7,7 +7,8 @@ Otherwise ci/build.sh builds it and pushes both `<short sha>` and `src-<key>`.
 
     python3 ci/lib/plan_images.py            writes ci-out/plan/<name>: "reuse <digest> <key>" or "build <key>"
 Env: CI_REGISTRY_IMAGE, CI_REGISTRY, CI_SERVER_URL, CI_JOB_TOKEN (GitLab predefined); REBUILD_ALL=1 builds everything
-(scheduled pipeline: base-image tags move). Any lookup error falls back to "build" (never a wrong reuse).
+(scheduled pipeline: base-image tags move). PLAN_REUSE_ONLY=1 (main, v* tags) fails when any image would need a build.
+Any lookup error falls back to "build" (never a wrong reuse).
 """
 
 import base64
@@ -147,6 +148,11 @@ def plan(
     return decisions
 
 
+def to_build(decisions: Mapping[str, str]) -> list[str]:
+    """Images the plan would build (on the release line that is an error: nothing is built there)."""
+    return sorted(name for name, decision in decisions.items() if not decision.startswith("reuse "))
+
+
 def registry_path(host: str, resolve: Callable[[str], str] = socket.gethostbyname) -> str:
     """ADR-0023 evidence: the path this job reaches the registry by (LAN = private address, CoreDNS override)."""
     try:
@@ -184,6 +190,11 @@ def main(environ: Mapping[str, str] = os.environ) -> int:
             (digests / name).write_text(decision.split()[1] + "\n")
     reused = sum(d.startswith("reuse") for d in decisions.values())
     print(f"plan: {reused} reused, {len(decisions) - reused} to build")
+    missing = to_build(decisions) if environ.get("PLAN_REUSE_ONLY") == "1" else []
+    if missing:
+        # The release line (main, v* tags) never builds: an image missing here was never built for this commit.
+        print(f"plan: PLAN_REUSE_ONLY=1 and no image in the registry for: {', '.join(missing)}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -8,6 +8,11 @@ expect() { # expect <name> <expected-exit> <cmd...>
   local out; out="$("$@" 2>&1)"; local rc=$?
   if [[ "$rc" == "$want" ]]; then pass=$((pass+1)); echo "ok   - $name"; else fail=$((fail+1)); echo "FAIL - $name (exit $rc, want $want)"; printf '       %s\n' "${out//$'\n'/$'\n'       }"; fi
 }
+expect_says() { # expect_says <name> <expected-exit> <text the output must contain> <cmd...>: the exit code and the reason
+  local name="$1" want="$2" text="$3"; shift 3
+  local out; out="$("$@" 2>&1)"; local rc=$?
+  if [[ "$rc" == "$want" && "$out" == *"$text"* ]]; then pass=$((pass+1)); echo "ok   - $name"; else fail=$((fail+1)); echo "FAIL - $name (exit $rc, want $want saying '$text')"; printf '       %s\n' "${out//$'\n'/$'\n'       }"; fi
+}
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 # --- check-boundaries ---
@@ -183,7 +188,8 @@ expect "zap exceptions: dated, ticketed IGNORE passes" 0 "$ci/check-exceptions.s
 expect "zap exceptions: IGNORE without expiry fails" 1 "$ci/check-exceptions.sh" "$zr/bad-zap-rules.tsv"
 expect "zap exceptions: expired IGNORE fails" 1 "$ci/check-exceptions.sh" "$zr/old-zap-rules.tsv"
 expect "zap exceptions: the shipped rules file validates" 0 "$ci/check-exceptions.sh" "$ci/zap-rules.tsv"
-expect "scan-zap: prod is refused (active scans never target prod)" 1 "$ci/scan-zap.sh" prod
+expect_says "scan-zap: refuses to run outside the ZAP image" 1 "inside the ZAP image" "$ci/scan-zap.sh" prod
+expect "scan-zap: an unknown environment is a usage error" 2 "$ci/scan-zap.sh" staging
 
 # --- sign.sh (stub cosign records its arguments; no registry) ---
 sg="$tmp/sign"; mkdir -p "$sg/repo/ci-out/digests" "$sg/bin"
@@ -202,6 +208,105 @@ expect "sign: every deployed digest is signed" 0 signrun COSIGN_PRIVATE_KEY=k CO
 expect "sign: keyed, no transparency log, one call per image" 0 test "$(grep -c -- '--use-signing-config=false --tlog-upload=false --key env://COSIGN_PRIVATE_KEY' "$sg/log")" = 2
 expect "sign: missing key refuses" 1 signrun
 expect "sign: a failed signature fails the job" 1 signrun COSIGN_PRIVATE_KEY=k COSIGN_PASSWORD=pw SIGN_FAIL=1
+
+# --- release-record.sh (ADR-0026): sign, store, read back; a prod deploy accepts only a verified record ---
+# The store is a directory behind file:// URLs. Needs a real cosign (local runs; the pipeline proves it in
+# record:dev:release, which reads its own upload back). Without cosign the cases are reported as skipped, not passed.
+if command -v cosign >/dev/null 2>&1; then
+  rr="$tmp/rr"; sha="$(printf 'a1%.0s' {1..20})"; other="$(printf 'b2%.0s' {1..20})"
+  store="$rr/api/projects/1/packages/generic/aegispulse-release"
+  mkdir -p "$rr/repo" "$rr/keys" "$rr/keys2" "$store/$sha" "$store/$other"
+  cp -R "$ci" "$rr/repo/ci"
+  (cd "$rr/keys" && COSIGN_PASSWORD="selftest-only" cosign generate-key-pair >/dev/null 2>&1)
+  (cd "$rr/keys2" && COSIGN_PASSWORD="selftest-only" cosign generate-key-pair >/dev/null 2>&1)
+  mkdir -p "$rr/repo/ci-out/releases/dev" "$rr/repo/ci-out/verified/dev"
+  python3 - "$rr/repo" "$sha" <<'RELEASE'
+import json, sys
+from pathlib import Path
+repo, sha = Path(sys.argv[1]), sys.argv[2]
+names = [l.split("\t")[0] for l in (repo / "ci/images.tsv").read_text().splitlines() if l.strip() and not l.startswith("#")]
+images = {n: "sha256:" + f"{i:064x}" for i, n in enumerate(names)}
+(repo / "ci-out/releases/dev/latest.json").write_text(json.dumps({"env": "dev", "sha": sha[:8], "registry": "r/a", "images": images}))
+RELEASE
+  rrrun() { # rrrun <sha> <key dir> <cmd>
+    env CI_API_V4_URL="file://$rr/api" CI_PROJECT_ID=1 CI_JOB_TOKEN=t CI_COMMIT_SHA="$1" CI_PIPELINE_ID=9 CI_REGISTRY_IMAGE=r/a \
+      COSIGN_PASSWORD="selftest-only" COSIGN_PRIVATE_KEY="$(cat "$2/cosign.key")" COSIGN_PUBLIC_KEY="$(cat "$2/cosign.pub")" \
+      "$rr/repo/ci/release-record.sh" "$3" dev
+  }
+  for c in smoke netpol; do echo "$sha 1" > "$rr/repo/ci-out/verified/dev/$c"; done
+  expect_says "release-record: nothing is recorded while a verification is missing (exit 2)" 2 "no pass recorded for zap" rrrun "$sha" "$rr/keys" publish
+  expect "release-record: and nothing was stored" 1 test -e "$store/$sha/dev.json"
+  echo "$sha 3" > "$rr/repo/ci-out/verified/dev/zap"
+  expect_says "release-record: publish signs, stores, reads back and verifies" 0 "read back and verified" rrrun "$sha" "$rr/keys" publish
+  rm -rf "$rr/repo/ci-out/digests"; mkdir -p "$rr/repo/ci-out/digests"; echo stale > "$rr/repo/ci-out/digests/not-an-image"
+  expect "release-record: fetch verifies and writes the digests" 0 rrrun "$sha" "$rr/keys" fetch
+  expect "release-record: fetch replaces whatever digests a job brought" 1 test -e "$rr/repo/ci-out/digests/not-an-image"
+  expect "release-record: one digest per image" 0 test "$(find "$rr/repo/ci-out/digests" -type f | wc -l | tr -d ' ')" = "$(grep -vc '^#' "$ci/images.tsv")"
+  expect_says "release-record: a commit without a record is refused" 1 "has not passed dev verification" rrrun "$other" "$rr/keys" fetch
+  expect_says "release-record: a record signed with another key is refused" 1 "signature check failed" rrrun "$sha" "$rr/keys2" fetch
+  cp "$store/$sha/"dev.* "$store/$other/"
+  expect_says "release-record: another commit's record (valid signature) is refused" 1 "the record is for commit a1a1a1a1, not b2b2b2b2" rrrun "$other" "$rr/keys" fetch
+  rm -rf "$rr/repo/ci-out/digests"
+  sed -i.bak 's/"zap": "3"/"zap": "4"/' "$store/$sha/dev.json"
+  expect_says "release-record: a record changed after signing is refused" 1 "signature check failed" rrrun "$sha" "$rr/keys" fetch
+  expect "release-record: a refused fetch writes no digests" 1 test -e "$rr/repo/ci-out/digests/gateway"
+else
+  echo "skip - release-record: cosign is not installed here (12 cases not run)"
+fi
+
+# --- smoke-prod.sh (read-only prod check): a stub API on localhost and a stub kubectl ---
+sp="$tmp/sp"; mkdir -p "$sp/repo/ci-out/releases/prod" "$sp/bin"
+cp -R "$ci" "$sp/repo/ci"; echo ca > "$sp/ca.crt"
+cat > "$sp/server.py" <<'SERVER'
+import http.server, sys
+mode = sys.argv[2]
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        routes = {"/livez": (200, '{"status":"ok"}'), "/readyz": (200, '{"ready":true,"phase":"running","checks":[]}'),
+                  "/v1/cases": (401, '{"error":{"code":"UNAUTHORIZED"}}'), "/": (200, "<title>AegisPulse</title>")}
+        if mode == "open": routes["/v1/cases"] = (200, '{"data":[]}')
+        code, body = routes.get(self.path, (404, "no"))
+        self.send_response(code); self.end_headers(); self.wfile.write(body.encode())
+server = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1], "w").write(str(server.server_address[1]))
+server.serve_forever()
+SERVER
+cat > "$sp/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *"auth can-i"*) exit 0 ;;
+  *"get deployments,cronjobs -o json"*) cat "$KUBE_FIXTURE" ;;
+  *) echo "unexpected kubectl call: $*" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$sp/bin/kubectl"
+d1="sha256:$(printf '1%.0s' {1..64})"; d2="sha256:$(printf '2%.0s' {1..64})"
+echo "{\"env\":\"prod\",\"sha\":\"abc12345\",\"registry\":\"r/a\",\"images\":{\"gateway\":\"$d1\",\"scheduler-trigger\":\"$d2\"}}" > "$sp/release.json"
+workloads() { # workloads <gateway digest> <available replicas>
+  cat <<JSON
+{"items":[
+ {"kind":"Deployment","metadata":{"name":"aegispulse-gateway"},"spec":{"replicas":2,"template":{"spec":{"containers":[{"name":"app","image":"r/a/gateway@$1"},{"name":"sidecar","image":"other/x:1"}]}}},"status":{"availableReplicas":$2,"updatedReplicas":2}},
+ {"kind":"CronJob","metadata":{"name":"aegispulse-trigger"},"spec":{"jobTemplate":{"spec":{"template":{"spec":{"containers":[{"name":"job","image":"r/a/scheduler-trigger@$d2"}]}}}}}}
+]}
+JSON
+}
+workloads "$d1" 2 > "$sp/ok.json"; workloads "$d2" 2 > "$sp/wrong.json"; workloads "$d1" 1 > "$sp/unavailable.json"; echo '{"items":[]}' > "$sp/empty.json"
+sprun() { # sprun <port file> <fixture>
+  env PATH="$sp/bin:$PATH" AEGIS_DEPLOY_SA_TOKEN_PROD=t K8S_CA_CERT="$sp/ca.crt" KUBE_FIXTURE="$2" \
+    SMOKE_API_URL="http://127.0.0.1:$(cat "$1")" SMOKE_CONSOLE_URL="http://127.0.0.1:$(cat "$1")" "$sp/repo/ci/smoke-prod.sh"
+}
+python3 "$sp/server.py" "$sp/port" closed & sp_pid=$!
+python3 "$sp/server.py" "$sp/port-open" open & sp_open_pid=$!
+for _ in $(seq 1 50); do [[ -s "$sp/port" && -s "$sp/port-open" ]] && break; sleep 0.1; done
+expect "smoke-prod: refuses to run without deploy:prod's release file" 1 sprun "$sp/port" "$sp/ok.json"
+cp "$sp/release.json" "$sp/repo/ci-out/releases/prod/latest.json"
+expect_says "smoke-prod: healthy prod running the promoted digests passes" 0 "2 containers run the promoted digests" sprun "$sp/port" "$sp/ok.json"
+expect_says "smoke-prod: a workload on another digest fails" 1 "not in the promoted release" sprun "$sp/port" "$sp/wrong.json"
+expect_says "smoke-prod: a Deployment that is not fully available fails" 1 "1 of 2 available" sprun "$sp/port" "$sp/unavailable.json"
+expect_says "smoke-prod: an empty namespace fails" 1 "no AegisPulse workload" sprun "$sp/port" "$sp/empty.json"
+expect_says "smoke-prod: an API that answers without a token fails" 1 "api refuses a request without a token" sprun "$sp/port-open" "$sp/ok.json"
+kill "$sp_pid" "$sp_open_pid" 2>/dev/null; wait "$sp_pid" "$sp_open_pid" 2>/dev/null
 
 # --- coverage-carry (SonarQube coverage stays complete in partial pipelines) ---
 cc="$tmp/cc"; mkdir -p "$cc/fresh/node" "$cc/kept/java"

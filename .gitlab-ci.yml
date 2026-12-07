@@ -1,7 +1,8 @@
-# AegisPulse pipeline (PROJECT.md §9.2). Phase 0 skeleton: .pre, lint, test.
-# Later phases add contract, build, scan, sign, deploy-dev, verify-dev, deploy-prod, verify-prod, release.
+# AegisPulse pipeline (PROJECT.md §9.2).
 # Logic lives in ci/*.sh (cluster standard K3S_CONTEXT §3.2); keep this file declarative.
-stages: [.pre, lint, test, contract, build, scan, sign, deploy-dev, verify-dev, release]
+# Which jobs each kind of pipeline may contain (dev jobs on feature/project and hotfix/* only, prod jobs on main and v*
+# tags only, no image build on the release line) is asserted by ci/lib/pipeline_rules.py in check:guardrails.
+stages: [.pre, lint, test, contract, build, scan, sign, deploy-dev, verify-dev, deploy-prod, verify-prod, release]
 
 workflow:
   rules:
@@ -276,6 +277,7 @@ check:guardrails:
     - ./ci/check-exceptions.sh .sast-exceptions # same rule for the SAST gate
     - ./ci/check-exceptions.sh ci/zap-rules.tsv # ZAP IGNORE lines: time-boxed and ticketed
     - ./ci/tests/run.sh # includes the budget checker's self-tests on plain-YAML fixtures
+    - uv run -q --no-project --with pyyaml==6.0.4 python ci/lib/pipeline_rules.py # §9.8: who may deploy where
 
 lint:manifests:
   <<: *python
@@ -374,7 +376,8 @@ test:integration:node:
     - corepack enable pnpm
   rules:
     - !reference [.full-run, rules]
-    - changes: *paths_node
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_node
   variables:
     KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: aegispulse-ci-it
   script: [./ci/test-integration.sh node]
@@ -385,7 +388,8 @@ test:integration:python:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
   rules:
     - !reference [.full-run, rules]
-    - changes: *paths_python
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_python
   variables:
     UV_CACHE_DIR: .cache/uv
     KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: aegispulse-ci-it
@@ -397,7 +401,8 @@ test:integration:java:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
   rules:
     - !reference [.full-run, rules]
-    - changes: *paths_java
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_java
   variables:
     GRADLE_USER_HOME: .gradle-home
     KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: aegispulse-ci-it
@@ -557,6 +562,11 @@ plan:images:
     - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_deploy
+    # The release line never builds: every image of the commit must already be in the registry (the integration jobs
+    # take the migrate image from here; prod itself deploys the signed promotion record, not this plan).
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG
+      variables:
+        PLAN_REUSE_ONLY: "1"
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
   script: [python3 ci/lib/plan_images.py]
@@ -758,6 +768,9 @@ verify:dev:smoke:
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_deploy
   script: [./ci/smoke.sh dev]
+  artifacts:
+    paths: [ci-out/verified/] # the pass marker the promotion record requires (ADR-0026)
+    expire_in: 90 days
 
 # §9.2 verify:dev:netpol / §14: NetworkPolicy + cross-environment isolation (tests/security/netpol.sh). A probe Job in
 # aegispulse-dev must be refused by every dev Service, by prod's Services and by the internet; kube-dns is the positive
@@ -775,6 +788,9 @@ verify:dev:netpol:
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_deploy
   script: [./ci/netpol-test.sh dev]
+  artifacts:
+    paths: [ci-out/verified/]
+    expire_in: 90 days
 
 # §9.2 verify:dev:zap (slice 10f): ZAP baseline (console) + authenticated active API scan (OpenAPI) against dev's
 # public hostnames; fails on High. A throwaway tenant admin is built per run from the MB-21 platform-admin login
@@ -800,7 +816,7 @@ verify:dev:zap:
   script: [./ci/scan-zap.sh dev]
   artifacts:
     when: always
-    paths: [ci-out/zap/]
+    paths: [ci-out/zap/, ci-out/verified/]
     expire_in: 90 days
 
 # §9.6 / Phase 10 rollback drill (manual): roll dev back to the release deploy:dev replaced, verify, roll forward, verify
@@ -813,11 +829,128 @@ drill:dev:rollback:
     name: dev
     action: verify
   resource_group: dev
-  rules:
+  rules: # the pipelines that contain deploy:dev (a job that needs a missing job makes the whole pipeline invalid)
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
+      when: manual
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_deploy
       when: manual
   allow_failure: true
   script: [./ci/rollback-drill.sh dev]
+
+# §9.2 / ADR-0026 promotion record: once smoke, netpol and ZAP have all passed for this commit, the digest set dev runs
+# is signed with the project key and stored per commit (ci/release-record.sh). It is the only thing deploy:prod accepts.
+# Exit 2 = a verification did not run or pass (for example MB-21 missing): nothing is recorded, shown as a warning.
+record:dev:release:
+  <<: *deploy_tools
+  stage: verify-dev
+  needs: [deploy:dev, verify:dev:smoke, verify:dev:netpol, verify:dev:zap]
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
+    - INSTALL_ONLY="cosign" ./ci/install-k8s-tools.sh
+  allow_failure:
+    exit_codes: [2]
+  rules:
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_deploy
+  script:
+    - python3 ci/lib/infisical_secrets.py run COSIGN_PRIVATE_KEY COSIGN_PASSWORD COSIGN_PUBLIC_KEY -- ./ci/release-record.sh publish dev
+  artifacts:
+    paths: [ci-out/releases/dev/verified.json]
+    expire_in: 90 days
+
+# §9.2 deploy:prod (ADR-0014, ADR-0020, ADR-0026): the release line only. Manual on main, automatic for a v* tag (the
+# owner creates both). ci/deploy.sh prod takes its digests from the signed promotion record of this commit and from
+# nowhere else, verifies every image signature, and deploys as the prod deployer (token scoped to environment prod).
+# It waits for every release check of this pipeline; nothing is built here.
+deploy:prod:
+  <<: *deploy_tools
+  stage: deploy-prod
+  needs:
+    - { job: gitleaks, optional: true }
+    - { job: check:guardrails, optional: true }
+    - { job: lint:shell, optional: true }
+    - { job: lint:node, optional: true }
+    - { job: lint:python, optional: true }
+    - { job: lint:java, optional: true }
+    - { job: lint:manifests, optional: true }
+    - { job: test:node, optional: true }
+    - { job: test:python, optional: true }
+    - { job: test:java, optional: true }
+    - { job: contract, optional: true }
+    - { job: check:sast, optional: true }
+    - { job: sonarqube, optional: true }
+    - { job: scan:deps, optional: true }
+  environment:
+    name: prod
+    url: https://aegispulse.rmwhs.com
+  resource_group: prod
+  timeout: 2h
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+  script: [python3 ci/lib/infisical_secrets.py run COSIGN_PUBLIC_KEY -- ./ci/deploy.sh prod]
+  artifacts:
+    when: always
+    paths: [ci-out/releases/]
+    expire_in: 1 year
+
+# §9.2 verify:prod:smoke: read-only, no application credential (ci/smoke-prod.sh): public health, the API still refuses
+# a request without a token, and every workload runs the promoted digests.
+verify:prod:smoke:
+  <<: *deploy_tools
+  stage: verify-prod
+  needs: [deploy:prod]
+  environment:
+    name: prod
+    action: verify
+  resource_group: prod
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+  script: [./ci/smoke-prod.sh]
+
+# §9.2 verify:prod:zap: the passive baseline of the prod console. Never an active scan (ADR-0014).
+verify:prod:zap:
+  stage: verify-prod
+  tags: [aegis-build]
+  image:
+    name: zaproxy/zap-stable:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af
+    entrypoint: [""]
+  needs: [deploy:prod]
+  environment:
+    name: prod
+    action: verify
+  resource_group: prod
+  timeout: 20m
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+  script: [./ci/scan-zap.sh prod]
+  artifacts:
+    when: always
+    paths: [ci-out/zap/]
+    expire_in: 90 days
+
+# §9.6 verify:prod:rollback (manual): re-apply the release deploy:prod replaced (runtimes only; migrations are
+# forward-only). Exit 2 = deploy:prod recorded no previous release.
+verify:prod:rollback:
+  <<: *deploy_tools
+  stage: verify-prod
+  needs: [deploy:prod]
+  environment:
+    name: prod
+    action: verify
+  resource_group: prod
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+      when: manual
+  allow_failure: true
+  script: [./ci/rollback.sh prod ci-out/releases/prod/previous.json]
 
 # §9.6 release: a vMAJOR.MINOR.PATCH tag (owner-created on main, ADR-0020) becomes a GitLab Release whose notes are that
 # version's CHANGELOG section (ci/release.sh fails if it is missing). Uses the job token; no extra credentials.

@@ -6,18 +6,21 @@
 #     ci/lib/dast_world.py from the MB-21 platform-admin login (no standing scanner credential). The active scan is
 #     capped below the 15 min access-token TTL.
 # Fails on any High-risk alert (rules hidden only by time-boxed IGNORE exceptions in ci/zap-rules.tsv). Reports go to
-# ci-out/zap/ (JSON + XML) and, when configured, to DefectDojo (non-blocking). Active scans never target prod
-# (ADR-0014): prod gets the passive baseline only, after promotion.
-#   ci/scan-zap.sh dev          (runs inside the pinned ZAP image)
+# ci-out/zap/ (JSON + XML) and, when configured, to DefectDojo (non-blocking).
+# prod (verify:prod:zap, after a promotion): the passive baseline of the console only. No active scan, no tenant, no
+# credential and no request to the API beyond what the console page loads (ADR-0014): the active branch below is
+# reachable for dev only.
+#   ci/scan-zap.sh dev|prod     (runs inside the pinned ZAP image)
 # Exit: 0 no High · 1 High alert or scan error · 2 not configured (MB-21 variables missing; allowed failure).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 env="${1:-}"
 case "$env" in
   dev) api="https://aegispulse-api.rmwhs-dev.space"; console="https://aegispulse.rmwhs-dev.space" ;;
-  prod) echo "zap: active scans never target prod (ADR-0014); the passive prod baseline comes with promotion" >&2; exit 1 ;;
-  *) echo "usage: $0 dev" >&2; exit 2 ;;
+  prod) api=""; console="https://aegispulse.rmwhs.com" ;;
+  *) echo "usage: $0 dev|prod" >&2; exit 2 ;;
 esac
+[[ -x /zap/zap-baseline.py ]] || { echo "zap: this script runs inside the ZAP image" >&2; exit 1; }
 max_min="${ZAP_MAX_SCAN_MIN:-12}"
 # The API ingress allows 20 requests/s per client IP (burst x3) and answers 503 above that (PROJECT.md §5.9). An
 # unthrottled active scan had ~40% of its requests refused; ZAP's boolean SQL-injection test then compared real
@@ -29,8 +32,10 @@ mkdir -p "$wrk" ci-out/zap
 cp ci/zap-rules.tsv "$wrk/rules.tsv"
 token_file="$(mktemp)"; trap 'rm -f "$token_file"' EXIT
 
-rc=0; python3 ci/lib/dast_world.py "$token_file" || rc=$?
-if [[ $rc -eq 2 ]]; then exit 2; elif [[ $rc -ne 0 ]]; then echo "zap: could not build the DAST tenant" >&2; exit 1; fi
+if [[ "$env" == dev ]]; then
+  rc=0; python3 ci/lib/dast_world.py "$token_file" || rc=$?
+  if [[ $rc -eq 2 ]]; then exit 2; elif [[ $rc -ne 0 ]]; then echo "zap: could not build the DAST tenant" >&2; exit 1; fi
+fi
 
 scan() { # scan <label> <script> <args...>: ZAP exits 0 clean, 1 FAIL rule, 2 WARN, 3+ error
   local label="$1" code=0; shift
@@ -39,18 +44,26 @@ scan() { # scan <label> <script> <args...>: ZAP exits 0 clean, 1 FAIL rule, 2 WA
 }
 echo "zap [$env]: passive baseline of $console"
 scan baseline /zap/zap-baseline.py -t "$console" -c rules.tsv -J baseline.json -x baseline.xml -I -m 3
-rule="network.ratelimit.rules.rule(0)"
-rate_limit="-config $rule.description=ingress-limit -config $rule.enabled=true -config $rule.regex=false"
-rate_limit+=" -config $rule.matchStr=${api#https://} -config $rule.reqsPerSec=$max_rps -config $rule.groupBy=RULE"
-echo "zap [$env]: authenticated API scan of $api (OpenAPI, active, max ${max_min} min, max ${max_rps} requests/s)"
-ZAP_AUTH_HEADER=Authorization ZAP_AUTH_HEADER_VALUE="Bearer $(cat "$token_file")" ZAP_AUTH_HEADER_SITE="${api#https://}" \
-  scan api /zap/zap-api-scan.py -t "$api/v1/openapi.json" -f openapi -c rules.tsv -J api.json -x api.xml -I \
-  -z "-config scanner.maxScanDurationInMins=$max_min $rate_limit"
-cp "$wrk"/baseline.json "$wrk"/baseline.xml "$wrk"/api.json "$wrk"/api.xml ci-out/zap/
+reports=(baseline)
+if [[ "$env" == dev ]]; then
+  reports+=(api)
+  rule="network.ratelimit.rules.rule(0)"
+  rate_limit="-config $rule.description=ingress-limit -config $rule.enabled=true -config $rule.regex=false"
+  rate_limit+=" -config $rule.matchStr=${api#https://} -config $rule.reqsPerSec=$max_rps -config $rule.groupBy=RULE"
+  echo "zap [$env]: authenticated API scan of $api (OpenAPI, active, max ${max_min} min, max ${max_rps} requests/s)"
+  ZAP_AUTH_HEADER=Authorization ZAP_AUTH_HEADER_VALUE="Bearer $(cat "$token_file")" ZAP_AUTH_HEADER_SITE="${api#https://}" \
+    scan api /zap/zap-api-scan.py -t "$api/v1/openapi.json" -f openapi -c rules.tsv -J api.json -x api.xml -I \
+    -z "-config scanner.maxScanDurationInMins=$max_min $rate_limit"
+fi
+json=()
+for r in "${reports[@]}"; do cp "$wrk/$r.json" "$wrk/$r.xml" ci-out/zap/; json+=("ci-out/zap/$r.json"); done
 
-python3 ci/lib/report_upload.py defectdojo || echo "zap: DefectDojo upload unavailable (reporting only, not a gate)"
+if [[ "$env" == dev ]]; then # DefectDojo holds dev findings; the prod baseline stays a pipeline artifact
+  python3 ci/lib/report_upload.py defectdojo || echo "zap: DefectDojo upload unavailable (reporting only, not a gate)"
+fi
 
-python3 - ci-out/zap/baseline.json ci-out/zap/api.json <<'PY'
+status=0
+python3 - "${json[@]}" <<'PY' || status=$?
 import json, sys
 risk = {"0": "Info", "1": "Low", "2": "Medium", "3": "High"}
 high, counts = [], {}
@@ -76,3 +89,5 @@ for h in high:
     print(h)
 sys.exit(1 if high else 0)
 PY
+[[ $status -eq 0 ]] || exit 1
+mkdir -p "ci-out/verified/$env" && echo "${CI_COMMIT_SHA:-local} ${CI_JOB_ID:-0}" > "ci-out/verified/$env/zap" # ADR-0026

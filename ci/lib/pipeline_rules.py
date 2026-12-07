@@ -1,0 +1,369 @@
+"""Guardrail for the pipeline's own rules (PROJECT.md §9.8, ADR-0020): which jobs each kind of pipeline may contain.
+
+It reads .gitlab-ci.yml, evaluates the `workflow` and job `rules` the way GitLab does for a set of pipeline kinds (a
+push to `main`, a `v*` tag, `feature/project`, `hotfix/*`, a merge request, any other branch), and fails when:
+  - a kind of pipeline cannot be created, or a job needs a job that is not in the same pipeline (GitLab then refuses
+    the whole pipeline: this is how a release to `main` would fail at the merge);
+  - a job that touches dev (environment `dev`, image signing) runs outside `feature/project` and `hotfix/*`;
+  - a job that touches prod (environment `prod`) runs outside `main` and `v*` tags, or `deploy:prod` on `main` is not
+    manual, or a job of the prod stages does not declare the prod environment;
+  - an image build runs on `main` or a tag (prod receives the digests dev verified, never a rebuild);
+  - a merge request or another branch gets a job with an environment.
+
+    python ci/lib/pipeline_rules.py [.gitlab-ci.yml]        exit 0 ok, 1 violations
+
+`changes:` rules depend on the push, so every kind is evaluated twice: with every path rule matching and with none.
+Jobs that come only from GitLab's included templates are not seen (their names never match the classes above).
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+RESERVED = {"stages", "workflow", "default", "variables", "include", "image", "services", "cache", "spec"}
+PROD_STAGES = {"deploy-prod", "verify-prod"}
+
+FEATURE = "feature/project"
+SCENARIOS: dict[str, dict[str, str]] = {
+    "main push": {"CI_COMMIT_BRANCH": "main", "CI_PIPELINE_SOURCE": "push"},
+    "main schedule": {"CI_COMMIT_BRANCH": "main", "CI_PIPELINE_SOURCE": "schedule"},
+    "main web": {"CI_COMMIT_BRANCH": "main", "CI_PIPELINE_SOURCE": "web"},
+    "tag": {"CI_COMMIT_TAG": "v1.2.3", "CI_PIPELINE_SOURCE": "push"},
+    "feature push": {"CI_COMMIT_BRANCH": FEATURE, "CI_PIPELINE_SOURCE": "push"},
+    "feature schedule": {"CI_COMMIT_BRANCH": FEATURE, "CI_PIPELINE_SOURCE": "schedule"},
+    "feature web": {"CI_COMMIT_BRANCH": FEATURE, "CI_PIPELINE_SOURCE": "web"},
+    "feature full": {"CI_COMMIT_BRANCH": FEATURE, "CI_PIPELINE_SOURCE": "push", "FULL_PIPELINE": "1"},
+    "hotfix push": {"CI_COMMIT_BRANCH": "hotfix/1", "CI_PIPELINE_SOURCE": "push"},
+    "merge request": {"CI_PIPELINE_SOURCE": "merge_request_event"},
+    "other branch": {"CI_COMMIT_BRANCH": "spike/x", "CI_PIPELINE_SOURCE": "push"},
+}
+DEV_KINDS = {"feature push", "feature schedule", "feature web", "feature full", "hotfix push"}
+PROD_KINDS = {"main push", "main schedule", "main web", "tag"}
+NO_ENVIRONMENT_KINDS = {"merge request", "other branch"}
+
+
+class RulesError(Exception):
+    pass
+
+
+# --- YAML with GitLab's !reference tag -------------------------------------------------------------------------------
+class _Reference:
+    def __init__(self, path: list[str]) -> None:
+        self.path = path
+
+
+class _Loader(yaml.SafeLoader):
+    pass
+
+
+def _construct_reference(loader: yaml.SafeLoader, node: yaml.Node) -> _Reference:
+    if not isinstance(node, yaml.SequenceNode):
+        raise RulesError("!reference takes a list")
+    return _Reference([str(part) for part in loader.construct_sequence(node)])
+
+
+_Loader.add_constructor("!reference", _construct_reference)
+
+
+def _resolve(node: Any, root: Mapping[str, Any]) -> Any:
+    if isinstance(node, _Reference):
+        target: Any = root
+        for part in node.path:
+            if not isinstance(target, Mapping) or part not in target:
+                raise RulesError(f"!reference {node.path} does not exist")
+            target = target[part]
+        return _resolve(target, root)
+    if isinstance(node, dict):
+        return {key: _resolve(value, root) for key, value in node.items()}
+    if isinstance(node, list):
+        out: list[Any] = []
+        for item in node:
+            resolved = _resolve(item, root)
+            if isinstance(item, _Reference) and isinstance(resolved, list):
+                out.extend(resolved)  # GitLab flattens a referenced list into the list that holds it
+            else:
+                out.append(resolved)
+        return out
+    return node
+
+
+def load(text: str) -> dict[str, Any]:
+    doc = yaml.load(text, Loader=_Loader)  # noqa: S506 - _Loader is a SafeLoader with one extra tag
+    if not isinstance(doc, dict):
+        raise RulesError("the pipeline file is not a mapping")
+    resolved: dict[str, Any] = _resolve(doc, doc)
+    return resolved
+
+
+# --- GitLab rules:if expressions (the subset this pipeline uses) ------------------------------------------------------
+_TOKEN = re.compile(
+    r"""\s*(?:
+        (?P<var>\$\w+)
+      | "(?P<dq>[^"]*)"
+      | '(?P<sq>[^']*)'
+      | /(?P<re>(?:\\.|[^/\\])+)/
+      | (?P<op>==|!=|=~|!~|&&|\|\||\(|\))
+      | (?P<null>null)
+    )""",
+    re.VERBOSE,
+)
+
+
+class _Pattern:
+    def __init__(self, source: str) -> None:
+        self.regex = re.compile(source)
+
+
+Value = str | None | _Pattern
+
+
+def _tokens(expression: str) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    position = 0
+    while position < len(expression):
+        if expression[position:].strip() == "":
+            break
+        match = _TOKEN.match(expression, position)
+        if match is None:
+            raise RulesError(f"cannot read the rule {expression!r} at column {position}")
+        position = match.end()
+        kind = match.lastgroup or ""
+        out.append((kind, match.group(kind)))
+    return out
+
+
+class _Parser:
+    def __init__(self, expression: str, variables: Mapping[str, str]) -> None:
+        self.expression = expression
+        self.tokens = _tokens(expression)
+        self.index = 0
+        self.variables = variables
+
+    def _peek(self) -> tuple[str, str] | None:
+        return self.tokens[self.index] if self.index < len(self.tokens) else None
+
+    def _take(self) -> tuple[str, str]:
+        token = self._peek()
+        if token is None:
+            raise RulesError(f"the rule {self.expression!r} ends early")
+        self.index += 1
+        return token
+
+    def _is_op(self, *ops: str) -> bool:
+        token = self._peek()
+        return token is not None and token[0] == "op" and token[1] in ops
+
+    def parse(self) -> bool:
+        value = self._or()
+        if self._peek() is not None:
+            raise RulesError(f"the rule {self.expression!r} has text left over")
+        return _truthy(value)
+
+    def _or(self) -> Value | bool:
+        value = self._and()
+        while self._is_op("||"):
+            self._take()
+            right = self._and()
+            value = _truthy(value) or _truthy(right)
+        return value
+
+    def _and(self) -> Value | bool:
+        value = self._comparison()
+        while self._is_op("&&"):
+            self._take()
+            right = self._comparison()
+            value = _truthy(value) and _truthy(right)
+        return value
+
+    def _comparison(self) -> Value | bool:
+        left = self._atom()
+        if not self._is_op("==", "!=", "=~", "!~"):
+            return left
+        op = self._take()[1]
+        right = self._atom()
+        if op in ("==", "!="):
+            if isinstance(left, (bool, _Pattern)) or isinstance(right, (bool, _Pattern)):
+                raise RulesError(f"the rule {self.expression!r} compares something that is not a value")
+            return (left == right) == (op == "==")
+        if not isinstance(right, _Pattern) or isinstance(left, (bool, _Pattern)):
+            raise RulesError(f"the rule {self.expression!r} needs a /pattern/ on the right of {op}")
+        found = left is not None and right.regex.search(left) is not None
+        return found == (op == "=~")
+
+    def _atom(self) -> Value | bool:
+        kind, text = self._take()
+        if kind == "var":
+            return self.variables.get(text[1:])
+        if kind in ("dq", "sq"):
+            return text
+        if kind == "re":
+            return _Pattern(text)
+        if kind == "null":
+            return None
+        if kind == "op" and text == "(":
+            value = self._or()
+            if not self._is_op(")"):
+                raise RulesError(f"the rule {self.expression!r} has an unclosed bracket")
+            self._take()
+            return value
+        raise RulesError(f"the rule {self.expression!r} has an unexpected {text!r}")
+
+
+def _truthy(value: Value | bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, _Pattern):
+        raise RulesError("a /pattern/ stands alone in a rule")
+    return value is not None and value != ""
+
+
+def evaluate(expression: str, variables: Mapping[str, str]) -> bool:
+    return _Parser(expression, variables).parse()
+
+
+# --- rules, jobs, pipelines ------------------------------------------------------------------------------------------
+def rules_when(holder: Mapping[str, Any], variables: Mapping[str, str], changes_match: bool) -> str | None:
+    """`when` of the first matching rule ("never" and no match give None). No `rules`: the holder's own `when`."""
+    default = str(holder.get("when", "on_success"))
+    rules = holder.get("rules")
+    if rules is None:
+        return None if default == "never" else default
+    for rule in rules:
+        if "if" in rule and not evaluate(str(rule["if"]), variables):
+            continue
+        if "changes" in rule and not changes_match:
+            continue
+        when = str(rule.get("when", default))
+        return None if when == "never" else when
+    return None
+
+
+def jobs_of(doc: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    return {
+        name: body
+        for name, body in doc.items()
+        if not name.startswith(".") and name not in RESERVED and isinstance(body, dict)
+    }
+
+
+def environment_name(job: Mapping[str, Any]) -> str | None:
+    environment = job.get("environment")
+    if isinstance(environment, dict):
+        return str(environment.get("name")) if environment.get("name") else None
+    return str(environment) if environment else None
+
+
+def required_needs(job: Mapping[str, Any]) -> list[str]:
+    out = []
+    for need in job.get("needs") or []:
+        if isinstance(need, str):
+            out.append(need)
+        elif isinstance(need, dict) and "job" in need and not need.get("optional", False) and "project" not in need:
+            out.append(str(need["job"]))
+    return out
+
+
+def pipeline(doc: Mapping[str, Any], variables: Mapping[str, str], changes_match: bool) -> dict[str, str] | None:
+    """Job name -> `when` for one pipeline; None when the workflow rules create no pipeline."""
+    workflow = doc.get("workflow") or {}
+    if "rules" in workflow and rules_when(workflow, variables, changes_match) is None:
+        return None
+    out = {}
+    for name, job in jobs_of(doc).items():
+        when = rules_when(job, variables, changes_match)
+        if when is not None:
+            out[name] = when
+    return out
+
+
+def touches_dev(name: str, job: Mapping[str, Any]) -> bool:
+    # signing and the promotion record read the project signing key: the same lines as a dev deploy
+    return environment_name(job) == "dev" or name.startswith(("sign:", "record:dev"))
+
+
+def check(doc: Mapping[str, Any]) -> list[str]:
+    jobs = jobs_of(doc)
+    problems: list[str] = []
+    defined = set(jobs)
+    for name, job in jobs.items():
+        if job.get("stage") in PROD_STAGES and environment_name(job) != "prod":
+            problems.append(f"{name}: a job of stage {job['stage']} must declare the prod environment")
+        if environment_name(job) == "prod" and job.get("stage") not in PROD_STAGES:
+            problems.append(f"{name}: the prod environment belongs to the prod stages only")
+    if "deploy:prod" not in jobs or "deploy:dev" not in jobs:
+        problems.append("deploy:dev and deploy:prod must both be defined")
+
+    seen_dev: set[str] = set()
+    seen_prod: set[str] = set()
+    for kind, variables in SCENARIOS.items():
+        for changes_match in (True, False):
+            label = f"{kind} ({'every' if changes_match else 'no'} path rule matching)"
+            included = pipeline(doc, variables, changes_match)
+            if included is None:
+                problems.append(f"{label}: the workflow rules create no pipeline")
+                continue
+            for name in included:
+                job = jobs[name]
+                for need in required_needs(job):
+                    if need in defined and need not in included:
+                        problems.append(f"{label}: {name} needs {need}, which is not in the pipeline")
+                if touches_dev(name, job):
+                    seen_dev.add(kind)
+                    if kind not in DEV_KINDS:
+                        problems.append(f"{label}: {name} touches dev outside feature/project and hotfix/*")
+                if environment_name(job) == "prod":
+                    seen_prod.add(kind)
+                    if kind not in PROD_KINDS:
+                        problems.append(f"{label}: {name} touches prod outside main and v* tags")
+                if name.startswith("build:") and kind in PROD_KINDS:
+                    problems.append(f"{label}: {name} builds an image on the release line")
+                if environment_name(job) is not None and kind in NO_ENVIRONMENT_KINDS:
+                    problems.append(f"{label}: {name} has an environment")
+            if kind in PROD_KINDS and "deploy:prod" in jobs:
+                when = included.get("deploy:prod")
+                if when is None:
+                    problems.append(f"{label}: deploy:prod is missing")
+                elif kind != "tag" and when != "manual":
+                    problems.append(f"{label}: deploy:prod must be manual on main (it is {when})")
+    # the classes must not be empty, or the checks above prove nothing
+    for kind in ("feature push", "hotfix push"):
+        if kind not in seen_dev:
+            problems.append(f"{kind}: no job touches dev (deploy:dev lost its rule?)")
+    return sorted(set(problems))
+
+
+def summary(doc: Mapping[str, Any]) -> list[str]:
+    lines = []
+    for kind, variables in SCENARIOS.items():
+        included = pipeline(doc, variables, changes_match=True) or {}
+        marked = [f"{n}{' (manual)' if w == 'manual' else ''}" for n, w in included.items()]
+        deploys = [m for m in marked if environment_name(jobs_of(doc)[m.split(" ")[0]]) is not None]
+        lines.append(f"{kind:<17} {len(included):>2} jobs; environment jobs: {', '.join(deploys) or 'none'}")
+    return lines
+
+
+def main(argv: list[str]) -> int:
+    path = Path(argv[0]) if argv else ROOT / ".gitlab-ci.yml"
+    try:
+        doc = load(path.read_text())
+        problems = check(doc)
+    except (RulesError, yaml.YAMLError) as error:
+        print(f"pipeline-rules: {error}", file=sys.stderr)
+        return 1
+    print("\n".join(summary(doc)))
+    for problem in problems:
+        print(f"PIPELINE RULE VIOLATION: {problem}", file=sys.stderr)
+    if not problems:
+        print(f"pipeline-rules: {len(SCENARIOS)} kinds of pipeline checked, no violation")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

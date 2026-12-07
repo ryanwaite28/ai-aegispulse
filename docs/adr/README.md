@@ -27,5 +27,6 @@
 | [0023](0023-internal-registry-path.md) | Internal registry path: `registry.rmwhs.com` over the LAN (split-horizon DNS + DNS-01 certificate) | Accepted |
 | [0024](0024-ci-quality-reporting-shared-services.md) | CI quality reporting to the shared homelab SonarQube, DefectDojo and Allure (GitLab variables; in-cluster endpoints; reporting is not a gate) | Accepted |
 | [0025](0025-ci-integration-tests-kubedock.md) | Integration suites in CI through kubedock (Testcontainers without a Docker daemon; dedicated namespace and ServiceAccount) | Accepted |
+| [0026](0026-signed-promotion-record.md) | Signed promotion record: prod deploys only the digest set dev verified for the commit (cosign-signed, stored per commit; pipeline-rule guardrail) | Accepted |
 
 New ADRs: copy `0000-template.md`, take the next number, and amend `PROJECT.md` in the same MR (`/new-adr`).

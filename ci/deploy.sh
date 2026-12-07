@@ -16,7 +16,12 @@ env="${1:-}"
 sha="${CI_COMMIT_SHORT_SHA:-$(git rev-parse --short HEAD)}"
 registry="${CI_REGISTRY_IMAGE:-registry.rmwhs.com/apps/aegispulse}"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; chmod 700 "$work"
-# --- 1. image digests from this pipeline's build:images artifacts, pinned into a copy of the overlay
+# --- 1. image digests, pinned into a copy of the overlay. dev: this pipeline's plan/build artifacts. prod: only the
+# digest set dev verified for this commit, from its signed promotion record (ADR-0026); whatever a job passed in
+# ci-out/digests is replaced, and without a valid record nothing is deployed.
+if [[ "$env" == prod && "${DEPLOY_RENDER_ONLY:-0}" != 1 ]]; then
+  ci/release-record.sh fetch dev
+fi
 cp -R deploy/k8s "$work/k8s"
 overlay="$work/k8s/overlays/$env"
 declare -A digest=()
@@ -59,10 +64,12 @@ kube_login "$env"
 k() { kubectl -n "$ns" "$@"; }
 
 # --- previous release, for automatic rollback: the deploy job of the last fully successful pipeline of this ref
-# (GitLab serves artifacts from successful pipelines only, so a release whose verification failed is skipped)
+# (GitLab serves artifacts from successful pipelines only, so a release whose verification failed is skipped).
+# prod: always the release line, also when a v* tag deploys.
+previous_ref="${CI_COMMIT_REF_NAME:-}"; [[ "$env" == prod ]] && previous_ref=main
 if [[ -n "${CI_JOB_TOKEN:-}" && -n "${CI_API_V4_URL:-}" ]]; then
   curl -fsS -A aegispulse-ci/1.0 -H "JOB-TOKEN: $CI_JOB_TOKEN" -o "$work/previous.json" \
-    "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/artifacts/$CI_COMMIT_REF_NAME/raw/ci-out/releases/$env/latest.json?job=deploy:$env" \
+    "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/artifacts/$previous_ref/raw/ci-out/releases/$env/latest.json?job=deploy:$env" \
     2>/dev/null || rm -f "$work/previous.json"
 fi
 [[ -f "$work/previous.json" ]] && echo "deploy: previous release found (rollback target)" || echo "deploy: no previous release (first deploy)"

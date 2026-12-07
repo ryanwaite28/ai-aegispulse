@@ -55,6 +55,8 @@ Starting any other job (a manual job, a new pipeline) needs the owner's go-ahead
 | `Cache file does not exist` | the runners have no shared cache | use artifacts, or accept the download |
 | "waiting for resource: dev" | `resource_group: dev` serializes deploy, smoke, ZAP, netpol and the drill | by design |
 | Registry `/livez` slow, logins about 2.5 s on dev | Argon2id at the pod's 1 CPU limit | sizing decision for the owner |
+| No pipeline is created for a push ("job needs X, but X does not exist in the pipeline") | a job's `needs` names a job whose rules exclude it for that kind of pipeline; GitLab refuses the whole pipeline | `ci/lib/pipeline_rules.py` (in `check:guardrails`) catches it before the push; confirm for `main` with the lint dry run |
+| `deploy:prod` says the commit has not passed dev verification | no promotion record for that commit (ADR-0026): its dev pipeline skipped the deploy (path rules) or a verification did not pass | run the commit's pipeline with `FULL_PIPELINE=1` on `feature/project`, never bypass the record |
 | Integration job: connection accepted, then handshake timeout | kubedock's proxy accepts before the service listens | wait for the service's log line, then retry the connection |
 
 ## Integration jobs on kubedock (ADR-0025)

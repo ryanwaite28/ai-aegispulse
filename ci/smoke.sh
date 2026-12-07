@@ -24,3 +24,4 @@ code="$(curl -s -o /dev/null -w '%{http_code}' -m 20 -A aegispulse-ci/1.0 "$E2E_
 echo "smoke [$env]: E2E + security suites against $E2E_BASE_URL"
 pnpm install --frozen-lockfile --filter @aegispulse/system-tests... >/dev/null
 pnpm --filter @aegispulse/system-tests run test:e2e
+mkdir -p "ci-out/verified/$env" && echo "${CI_COMMIT_SHA:-local} ${CI_JOB_ID:-0}" > "ci-out/verified/$env/smoke" # ADR-0026

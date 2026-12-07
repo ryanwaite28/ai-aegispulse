@@ -116,3 +116,9 @@ def test_ci_path_rules_cover_every_image_input_and_deploy_input() -> None:
     for job in ("plan:images", "build:images", "check:deploy-render", "deploy:dev"):
         rules = ci[job]["rules"]
         assert any("FULL_PIPELINE" in r.get("if", "") for r in rules), f"{job} has no full-run rule"
+
+
+def test_reuse_only_names_every_image_that_would_need_a_build() -> None:
+    decisions = {"gateway": "reuse sha256:aa k1", "files": "build k2", "cases": "build k3"}
+    assert pi.to_build(decisions) == ["cases", "files"]
+    assert pi.to_build({"gateway": "reuse sha256:aa k1"}) == []

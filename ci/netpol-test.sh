@@ -10,3 +10,4 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; chmod 700 "$work"
 . ci/lib/kube-login.sh
 kube_login "$env"
 tests/security/netpol.sh "$env" # not exec: the EXIT trap must remove the kubeconfig
+mkdir -p "ci-out/verified/$env" && echo "${CI_COMMIT_SHA:-local} ${CI_JOB_ID:-0}" > "ci-out/verified/$env/netpol" # ADR-0026
