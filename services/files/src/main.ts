@@ -49,6 +49,7 @@ import {
   quarantineBucketName,
 } from "./storage/objectstore.js";
 import { ClamdScanner } from "./storage/clamav.js";
+import { createPacer } from "./domain/pacing.js";
 import { RegistryTenantSlug, S3ValidationStore } from "./storage/validation-infra.js";
 import { FileValidationService } from "./service/file-validation.service.js";
 import { consumeFileValidation } from "./adapters/amqp/files-validation.consumer.js";
@@ -133,6 +134,13 @@ async function main(): Promise<void> {
     av: config.FILES_AV_ENABLED ? new ClamdScanner(config.CLAMAV_HOST) : undefined,
     tenants: new RegistryTenantSlug(tenantSettings),
     statusCache: new RedisFileStatusCache(redis),
+    pace: createPacer({
+      cpuMs: () => {
+        const used = process.cpuUsage();
+        return (used.user + used.system) / 1_000;
+      },
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    }),
     version,
     logger,
   });

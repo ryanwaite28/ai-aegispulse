@@ -50,6 +50,8 @@ export interface ValidationDeps {
   readonly av: AvScanner | undefined;
   readonly tenants: TenantSlugPort;
   readonly statusCache: FileStatusCache;
+  /** Awaited after every chunk of the streaming pass (domain/pacing); keeps the request API responsive. */
+  readonly pace?: () => Promise<void>;
   readonly version: string;
   readonly logger: Logger;
 }
@@ -162,6 +164,7 @@ export class FileValidationService {
           headBytes += Math.min(chunk.length, SNIFF_BYTES - headBytes);
         }
         if (av !== undefined) await av.write(chunk);
+        if (this.deps.pace !== undefined) await this.deps.pace();
       }
       const verdict = av === undefined ? null : await av.finish();
       const headBuf = Buffer.concat(head);

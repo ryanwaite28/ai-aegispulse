@@ -146,6 +146,7 @@ Steps, in order:
   - Then the usual size check, transition and events.
 - **Abort and the orphan sweep:** both call `AbortMultipartUpload`.
 - **Validation:** unchanged (streamed). clamd limits in compose are `StreamMaxLength`/`MaxFileSize`/`MaxScanSize` 520M (512 MiB uploads).
+- **Pacing:** the streaming pass awaits `pace()` after every chunk (`src/domain/pacing.ts`): once the process has used 20 ms of CPU since the last rest it sleeps for the same time (at most 100 ms). The request API and the probes keep about half of the pod's CPU while a large file is validated; waiting on clamd or the object store is not CPU time and causes no rest. One pacer is shared by all concurrent validations.
 
 ### Gateway (5a)
 - `FilesClient` forwards the caller's token, `X-Aegis-Tenant` and `Idempotency-Key`.
