@@ -19,6 +19,11 @@ default:
 
 variables:
   GIT_DEPTH: "0" # full history for gitleaks + migration immutability checks
+  # CI secrets from Infisical (ci/lib/infisical_secrets.py, allowlist ci/secrets.tsv; ADR-0024 addendum). The machine
+  # identity (INFISICAL_UNIVERSAL_AUTH_CLIENT_ID/_SECRET) is a GitLab instance variable; CI reads the dev project.
+  INFISICAL_API_URL: http://infisical-infisical-standalone-infisical.infisical.svc.cluster.local:8080/api
+  INFISICAL_PROJECT_ID: cd65a162-22ba-45c8-85d0-1443f87769e7 # AegisPulse Dev (not a secret)
+  INFISICAL_ENV: dev
 
 # §9.2 GitLab analyzers available on this CE (Free) instance: SAST (Semgrep), Secret Detection, IaC SAST (KICS). Their
 # jobs are allow_failure templates; check:sast (ci/check-sast-reports.sh) is the blocking gate over their reports.
@@ -286,9 +291,9 @@ test:node:
     - !reference [.full-run, rules]
     - changes: *paths_node
   script: [./ci/test-node.sh]
-  artifacts: # JUnit XML: GitLab test report + Allure (report:allure)
+  artifacts: # JUnit XML: GitLab test report + Allure (report:allure); coverage: sonarqube (all text, well under 1 MB)
     when: always
-    paths: [ci-out/junit/]
+    paths: [ci-out/junit/, ci-out/coverage/]
     reports: { junit: "ci-out/junit/node/*.xml" }
     expire_in: 30 days
 
@@ -299,9 +304,9 @@ test:python:
     - !reference [.full-run, rules]
     - changes: *paths_python
   script: [./ci/test-python.sh]
-  artifacts: # JUnit XML: GitLab test report + Allure (report:allure)
+  artifacts: # JUnit XML: GitLab test report + Allure (report:allure); coverage: sonarqube (all text, well under 1 MB)
     when: always
-    paths: [ci-out/junit/]
+    paths: [ci-out/junit/, ci-out/coverage/]
     reports: { junit: "ci-out/junit/python/*.xml" }
     expire_in: 30 days
 
@@ -318,9 +323,9 @@ test:java:
     - !reference [.full-run, rules]
     - changes: *paths_java
   script: [./ci/test-java.sh]
-  artifacts: # JUnit XML: GitLab test report + Allure (report:allure)
+  artifacts: # JUnit XML: GitLab test report + Allure (report:allure); coverage: sonarqube (all text, well under 1 MB)
     when: always
-    paths: [ci-out/junit/]
+    paths: [ci-out/junit/, ci-out/coverage/]
     reports: { junit: "ci-out/junit/java/*.xml" }
     expire_in: 30 days
 
@@ -336,9 +341,40 @@ contract:
     - changes: *paths_contract
   script: [./ci/contract.sh]
 
+# §9.2 sonarqube / NFR-14 (ADR-0024): shared in-cluster SonarQube, quality gate wait=true (blocking; deploy:dev needs it).
+# Coverage from the test jobs' artifacts; Java bytecode compiled here (MB-23 artifact limit). Exit 2 = not configured.
+sonarqube:
+  <<: *java
+  stage: contract
+  tags: [aegis-build] # scanner JVM + JS analysis need memory
+  needs:
+    - { job: test:node, optional: true }
+    - { job: test:python, optional: true }
+    - { job: test:java, optional: true }
+  variables:
+    GRADLE_USER_HOME: .gradle-home
+    SONAR_USER_HOME: .cache/sonar
+  cache:
+    - key: { files: [gradle/wrapper/gradle-wrapper.properties, gradle/libs.versions.toml] }
+      paths: [.gradle-home]
+      policy: pull
+    - key: sonar-scanner
+      paths: [.cache/sonar, .cache/sonar-scanner]
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 git curl ca-certificates >/dev/null
+  allow_failure:
+    exit_codes: [2]
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_sast
+  script: [./ci/scan-sonar.sh]
+
 # GitLab analyzers (template jobs, overridden: pinned images, path rules, uniquely named report copies for the gate).
 semgrep-sast:
-  image: { name: "registry.gitlab.com/security-products/semgrep:6.34.0@sha256:c0734c197eab12746fc0328d4eb355b387095b7cf1083b1b6d7abde2c0c4e087" }
+  image:
+    {
+      name: "registry.gitlab.com/security-products/semgrep:6.34.0@sha256:c0734c197eab12746fc0328d4eb355b387095b7cf1083b1b6d7abde2c0c4e087",
+    }
   tags: [aegis-build] # memory-heavy on a repo this size; the tower runner has headroom
   needs: []
   rules:
@@ -348,7 +384,10 @@ semgrep-sast:
   artifacts: { paths: [gl-sast-report.json, ci-out/sast/], expire_in: 90 days }
 
 kics-iac-sast:
-  image: { name: "registry.gitlab.com/security-products/kics:6.12.0@sha256:e52c78c801d513ae84a213b385b3ccc42c93b26bc43207bc767e9442a5e3c6ac" }
+  image:
+    {
+      name: "registry.gitlab.com/security-products/kics:6.12.0@sha256:e52c78c801d513ae84a213b385b3ccc42c93b26bc43207bc767e9442a5e3c6ac",
+    }
   needs: []
   rules:
     - !reference [.full-run, rules]
@@ -559,6 +598,7 @@ deploy:dev:
     - { job: test:java, optional: true }
     - { job: contract, optional: true }
     - { job: check:sast, optional: true }
+    - { job: sonarqube, optional: true }
     - { job: scan:deps, optional: true }
   environment:
     name: dev

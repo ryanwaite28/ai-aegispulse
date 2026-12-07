@@ -6,7 +6,8 @@
 # scan status is not "success", or on any Critical/High finding not listed in .sast-exceptions. Secret Detection
 # findings fail at every severity. .sast-exceptions entries use the .trivyignore format, `<id> exp:YYYY-MM-DD # ticket:
 # <ref> <why>`, where <id> is the finding's identifier value (e.g. a Semgrep rule id or KICS query id), validated by
-# ci/check-exceptions.sh. Prints one line per blocking finding (rule, file:line, severity), never matched secret values.
+# ci/check-exceptions.sh. `<id>@<path>` scopes an exception to one file (preferred: a rule-wide exception would also
+# hide future real findings). Prints one line per blocking finding (rule, file:line, severity), never secret values.
 set -euo pipefail
 [[ $# -ge 1 ]] || { echo "usage: $0 <gl-report.json>..." >&2; exit 2; }
 exceptions="${SAST_EXCEPTIONS_FILE:-.sast-exceptions}"
@@ -14,12 +15,13 @@ python3 - "$exceptions" "$@" <<'PY'
 import datetime, json, os, re, sys
 exc_file, reports = sys.argv[1], sys.argv[2:]
 today = datetime.date.today().isoformat()
-excepted = set()
+excepted: set[tuple[str, str | None]] = set()  # (identifier, file or None for rule-wide)
 if os.path.exists(exc_file):
     for line in open(exc_file):
         m = re.match(r"^(\S+)\s+exp:(\d{4}-\d{2}-\d{2})\b", line)
         if m and m.group(2) > today:  # same rule as ci/check-exceptions.sh: expired on its exp: day
-            excepted.add(m.group(1))
+            ident, _, path = m.group(1).partition("@")
+            excepted.add((ident, path or None))
 blocking, problems, total = [], [], 0
 for path in reports:
     try:
@@ -37,7 +39,9 @@ for path in reports:
         total += 1
         sev = (v.get("severity") or "Unknown").capitalize()
         ids = {i.get("value") for i in v.get("identifiers") or []} | {v.get("cve"), v.get("id")}
-        if ids & excepted and kind != "secret_detection":  # a leaked secret is rotated, never excepted
+        file = (v.get("location") or {}).get("file")
+        hit = any(i in ids and (p is None or p == file) for i, p in excepted)
+        if hit and kind != "secret_detection":  # a leaked secret is rotated, never excepted
             continue
         if kind == "secret_detection" or sev in ("Critical", "High"):
             loc = v.get("location") or {}

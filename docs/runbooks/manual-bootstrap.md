@@ -37,7 +37,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-19 | Registry pull credentials: a GitLab deploy token (`read_registry`) per environment, entered in Infisical folder `/image-pull` (`IMAGE_PULL_USERNAME`, `IMAGE_PULL_TOKEN`) | every pod pulling `registry.rmwhs.com` images (first deploy) | GitLab owner + Infisical admin | **DONE (dev)** 2026-12-01: deploy token (rotated after an exposure) in `/image-pull`; `aegispulse-image-pull` synced as `kubernetes.io/dockerconfigjson` and used for pulls in pipeline 95. Prod at the first prod deploy |
 | MB-20 | LAN registry path (ADR-0023): Cloudflare DNS token Secret, ClusterIssuer + Certificate, registry Ingress TLS patch, CoreDNS override, node `/etc/hosts` on every node | Phase 10 slice 10d (fast, reliable pushes and pulls) | cluster admin + Cloudflare owner | **DONE** 2026-12-01/02: Let's Encrypt cert (valid to 2027-03-01), Ingress TLS, CoreDNS override, and hosts lines on all 3 nodes. CI reports the LAN path; first pulls 20–58 s, previously 7 min or failing ([evidence](../evidence/phase-10abd.md)) |
 | MB-21 | Dev smoke credentials: GitLab variables `E2E_PA_EMAIL` and `E2E_PA_PASSWORD` (the dev platform admin, after the MB-15 password change), scoped to environment `dev`, protected, password masked | `verify:dev:smoke` (Phase 10) | GitLab owner | OPEN |
-| MB-22 | CI reporting credentials (ADR-0024): move `SONARQUBE_TOKEN` and `DEFECTDOJO_API_KEY` out of Infisical `/sensitivity-scanner` into a new folder `/ci` (AegisPulse Dev), and copy them, with `ALLURE_SECURITY_USER`/`ALLURE_SECURITY_PASS` from `/testing`, into GitLab CI/CD variables of the same names (protected, masked, scope All) | `report:defectdojo`, `report:allure`, `sonarqube` (Phase 10) | Infisical admin + GitLab owner | OPEN |
+| MB-22 | CI reporting credentials (ADR-0024 + addendum): CI reads them from Infisical with the owner-provided machine identity. Remaining: give the identity read access to AegisPulse Dev, and move `SONARQUBE_TOKEN`/`DEFECTDOJO_API_KEY` out of the workload-synced `/sensitivity-scanner` into `/ci` (recommended; CI reads both folders) | `report:defectdojo`, `report:allure`, `sonarqube` (Phase 10) | Infisical admin | **PARTIAL** 2026-12-06: identity variables added to GitLab (owner-reported); first CI read pending |
 | MB-23 | GitLab ingress request-body limit: annotate `gitlab-public-ingress` (namespace `gitlab`) with `nginx.ingress.kubernetes.io/proxy-body-size: 100m`, in the GitLab manifest source so it persists | CI artifacts over 1 MB (scan reports, SBOMs) | cluster admin | OPEN |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
@@ -152,30 +152,17 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 
 **Report back:** "MB-23 done". The agent verifies the annotation read-only and checks that the next `scan:images` uploads its artifacts.
 
-## MB-22 — CI reporting credentials (Phase 10, ADR-0024)
-**Why:**
-- **Folder:** `/sensitivity-scanner` in AegisPulse Dev is synced as a whole into the scanner pod's Secret (`aegispulse-sensitivity-scanner-secrets` in `aegispulse-dev`). CI credentials do not belong in an application namespace.
-- **Store:** CI jobs read GitLab variables, never Infisical. A free-edition CI identity could read every dev secret.
+## MB-22 — CI reporting credentials (Phase 10, ADR-0024 + addendum)
+**Status:** CI fetches its credentials from Infisical with the machine identity the owner added as GitLab instance variables (`INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`/`_SECRET`). No separate GitLab copies are needed.
 
-**Steps:**
-1. **Infisical → AegisPulse Dev → environment `dev`:**
-   - create folder `/ci`;
-   - move `SONARQUBE_TOKEN` and `DEFECTDOJO_API_KEY` there from `/sensitivity-scanner`, by creating them in `/ci` and then deleting them from `/sensitivity-scanner`;
-   - leave the Allure keys in `/testing`. No InfisicalSecret reads `/testing` or `/ci`.
-2. **Optional but advised:** rotate `SONARQUBE_TOKEN` and `DEFECTDOJO_API_KEY`, because they were synced into the dev namespace Secret while they sat in `/sensitivity-scanner`. The operator removes them from that Secret at its next resync (60 s).
-3. **GitLab** apps/aegispulse → Settings → CI/CD → Variables. Add each of these with environment scope **All**, **Protected**, and **Masked** (flag "Expand variable reference" off):
-   - `SONARQUBE_TOKEN`;
-   - `DEFECTDOJO_API_KEY`;
-   - `ALLURE_SECURITY_USER`;
-   - `ALLURE_SECURITY_PASS`.
+**Remaining:**
+1. **Read access:** the identity needs read access to project **AegisPulse Dev** (`cd65a162-…`), environment `dev`. The keys are read from:
+   - `/ci` or `/sensitivity-scanner`: `SONARQUBE_TOKEN`, `DEFECTDOJO_API_KEY`;
+   - `/testing`: `ALLURE_SECURITY_USER`, `ALLURE_SECURITY_PASS`.
+2. **Recommended: move the two keys** (`SONARQUBE_TOKEN`, `DEFECTDOJO_API_KEY`) from `/sensitivity-scanner` to a new folder `/ci`. `/sensitivity-scanner` is synced as a whole into the scanner pod's Secret (`aegispulse-sensitivity-scanner-secrets`), so CI credentials currently sit in an application namespace. CI finds them in either folder and logs a notice while they are still in the old one.
+3. **Optional, after the move:** rotate both keys.
 
-   Use the values from Infisical. If GitLab refuses to mask a value, regenerate it in the source service.
-4. **DefectDojo:** the API key's user must be allowed to create a product type, product and engagement (`auto_create_context`). An admin key satisfies this.
-5. **SonarQube:** the token must be able to analyse and create project `aegispulse` (a global analysis token, or a user token with "Create Projects"). The quality gate follows in slice 10g.
-
-**Report back:** "MB-22 done". Never the values.
-
-**Until then:** `report:defectdojo` and `report:allure` exit 2, which shows as an allowed failure (orange).
+**Report back:** "MB-22 done". The agent confirms it from the next `report:*` and `sonarqube` job logs, which name the folder a key came from, never its value.
 
 ## MB-21 — Dev smoke credentials (Phase 10)
 Why: `verify:dev:smoke` runs the E2E and security suites against the dev gateway after every deploy (`ci/smoke.sh dev`). The harness logs in as the platform admin to build an isolated test world (fresh tenants and users each run).

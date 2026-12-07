@@ -118,6 +118,10 @@ expect "sast-gate: any secret finding fails" 1 "$ci/check-sast-reports.sh" "$sr/
 expect "sast-gate: a live exception admits its High finding" 0 env SAST_EXCEPTIONS_FILE="$sr/exc" "$ci/check-sast-reports.sh" "$sr/high-exc.json"
 expect "sast-gate: an expired exception does not" 1 env SAST_EXCEPTIONS_FILE="$sr/exc-old" "$ci/check-sast-reports.sh" "$sr/high-exc.json"
 expect "sast-gate: secrets cannot be excepted" 1 env SAST_EXCEPTIONS_FILE="$sr/exc" "$ci/check-sast-reports.sh" "$sr/secret-exc.json"
+printf 'gitlab.rule-x@a.ts exp:2999-01-01 # ticket: #1 test\n' > "$sr/exc-file"; printf 'gitlab.rule-x@b.ts exp:2999-01-01 # ticket: #1 test\n' > "$sr/exc-other"
+expect "sast-gate: a file-scoped exception admits the finding in that file" 0 env SAST_EXCEPTIONS_FILE="$sr/exc-file" "$ci/check-sast-reports.sh" "$sr/high-exc.json"
+expect "sast-gate: a file-scoped exception does not cover another file" 1 env SAST_EXCEPTIONS_FILE="$sr/exc-other" "$ci/check-sast-reports.sh" "$sr/high-exc.json"
+expect "exceptions: rule@file entries validate" 0 "$ci/check-exceptions.sh" "$sr/exc-file"
 expect "sast-gate: usage" 2 "$ci/check-sast-reports.sh"
 
 # --- rollback-drill preconditions (no cluster needed for these outcomes) ---

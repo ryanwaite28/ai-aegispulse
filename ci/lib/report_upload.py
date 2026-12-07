@@ -30,6 +30,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import infisical_secrets  # sibling module; ci/lib is not a package
+
 UA = "aegispulse-ci/1.0"
 ALLURE_BATCH_BYTES = 20 * 1024 * 1024
 
@@ -122,7 +125,7 @@ def executor_json(env: Mapping[str, str]) -> dict[str, str]:
 def publish_allure(env: Mapping[str, str], paths: list[str], call: Transport, log: Callable[[str], None]) -> int:
     user, password = env.get("ALLURE_SECURITY_USER"), env.get("ALLURE_SECURITY_PASS")
     if not user or not password:
-        log("allure: ALLURE_SECURITY_USER / ALLURE_SECURITY_PASS not set (MB-22): not published")
+        log("allure: ALLURE_SECURITY_USER/_PASS unavailable (GitLab variable or Infisical): not published")
         return 2
     files = collect_results(paths or ["ci-out/junit"])
     if not files:
@@ -237,7 +240,7 @@ def multipart(fields: Mapping[str, str], file_name: str, content: bytes) -> tupl
 def publish_defectdojo(env: Mapping[str, str], root: Path, call: Transport, log: Callable[[str], None]) -> int:
     key = env.get("DEFECTDOJO_API_KEY")
     if not key:
-        log("defectdojo: DEFECTDOJO_API_KEY not set (MB-22): not published")
+        log("defectdojo: DEFECTDOJO_API_KEY unavailable (GitLab variable or Infisical): not published")
         return 2
     reports = find_reports(root)
     if not reports:
@@ -286,16 +289,37 @@ def publish_defectdojo(env: Mapping[str, str], root: Path, call: Transport, log:
     return 1 if failed else 0
 
 
-def main(argv: list[str], environ: Mapping[str, str] | None = None, call: Transport | None = None) -> int:
+NEEDS = {"allure": ["ALLURE_SECURITY_USER", "ALLURE_SECURITY_PASS"], "defectdojo": ["DEFECTDOJO_API_KEY"]}
+
+
+def infisical_fetch(names: list[str], env: Mapping[str, str]) -> dict[str, str]:
+    return infisical_secrets.resolve(names, env)
+
+
+def main(
+    argv: list[str],
+    environ: Mapping[str, str] | None = None,
+    call: Transport | None = None,
+    fetch: Callable[[list[str], Mapping[str, str]], dict[str, str]] | None = infisical_fetch,
+) -> int:
     ap = argparse.ArgumentParser(description="Publish CI results to Allure or DefectDojo (ADR-0024).")
     ap.add_argument("target", choices=["allure", "defectdojo"])
     ap.add_argument("paths", nargs="*")
     a = ap.parse_args(argv)
-    env = os.environ if environ is None else environ
+    env: Mapping[str, str] = os.environ if environ is None else environ
     transport = call or urllib_transport()
 
     def log(m: str) -> None:
         print(m, flush=True)
+
+    if fetch is not None:  # credentials not in the job environment come from Infisical (allowlisted, never printed)
+        try:
+            env = {**env, **fetch(NEEDS[a.target], env)}
+        except infisical_secrets.NotConfiguredError as e:
+            log(f"{a.target}: credentials unavailable: {e}")  # the publish step reports exit 2
+        except (infisical_secrets.InfisicalError, urllib.error.URLError, TimeoutError, ValueError, KeyError) as e:
+            log(f"{a.target}: Infisical: {e}")
+            return 1
 
     try:
         if a.target == "allure":

@@ -1,5 +1,6 @@
 # Java version catalog (pinned after verifying current releases; docs/steering/tech.md).
 [versions]
+jacoco = "0.8.16" # coverage for the SonarQube gate (ADR-0024); Java 25 class files
 spring-boot = "4.2.0"
 flyway = "11.20.3"
 testcontainers-java = "2.0.5"

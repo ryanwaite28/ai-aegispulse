@@ -3,3 +3,4 @@
 #   <rule or query identifier> exp:YYYY-MM-DD   # ticket: <issue/MR reference> <one-line justification>
 # Secret Detection findings are never excepted here: remove and rotate the secret instead.
 # ci/check-exceptions.sh fails on missing fields and on expired entries. Prefer fixing the code over adding a line.
+find_sec_bugs.HRS_REQUEST_PARAMETER_TO_HTTP_HEADER-1@packages/java-platform/src/main/java/io/aegispulse/platform/web/CorrelationIdFilter.java exp:2027-03-06 # ticket: docs/evidence/sast-triage-2026-12.md#F1 inbound ids are regex-validated or replaced by a UUID before setHeader

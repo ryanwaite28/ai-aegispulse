@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import infisical_secrets
 import report_upload as ru
 
 ENV = {
@@ -72,7 +73,7 @@ def test_allure_not_configured_or_nothing_to_send_is_exit_2(tmp_path: Path) -> N
 
 
 def test_allure_service_error_is_exit_1(tmp_path: Path) -> None:
-    rc = ru.main(["allure", str(junit(tmp_path))], environ=ENV, call=Fake({"/login": 401}))
+    rc = ru.main(["allure", str(junit(tmp_path))], environ=ENV, call=Fake({"/login": 401}), fetch=None)
     assert rc == 1
 
 
@@ -141,3 +142,26 @@ def test_defectdojo_partial_failure_is_exit_1_and_missing_key_is_exit_2(tmp_path
     assert ru.publish_defectdojo(ENV, tmp_path, Fake({"reimport": 400}), lambda _m: None) == 1
     assert ru.publish_defectdojo({}, tmp_path, Fake(), lambda _m: None) == 2
     assert ru.publish_defectdojo(ENV, tmp_path / "empty", Fake(), lambda _m: None) == 2
+
+
+def test_main_fills_missing_credentials_from_infisical(tmp_path: Path) -> None:
+    asked: list[list[str]] = []
+
+    def fetch(names: list[str], env: Mapping[str, str]) -> dict[str, str]:
+        asked.append(names)
+        return {"DEFECTDOJO_API_KEY": "from-infisical"}
+
+    reports(tmp_path)
+    fake = Fake()
+    env = {k: v for k, v in ENV.items() if k != "DEFECTDOJO_API_KEY"}
+    assert ru.main(["defectdojo", str(tmp_path)], environ=env, call=fake, fetch=fetch) == 0
+    assert asked == [["DEFECTDOJO_API_KEY"]]
+    assert fake.calls[0][2]["Authorization"] == "Token from-infisical"
+
+
+def test_main_without_credentials_anywhere_is_exit_2(tmp_path: Path) -> None:
+    def fetch(names: list[str], env: Mapping[str, str]) -> dict[str, str]:
+        raise infisical_secrets.NotConfiguredError("no identity")
+
+    reports(tmp_path)
+    assert ru.main(["defectdojo", str(tmp_path)], environ={}, call=Fake(), fetch=fetch) == 2

@@ -12,7 +12,7 @@ today="$(date -u +%F)"; fail=0; n=0
 while IFS= read -r line || [[ -n "$line" ]]; do
   [[ -z "${line// }" || "$line" == \#* ]] && continue
   n=$((n + 1))
-  if [[ ! "$line" =~ ^([A-Za-z0-9._:/-]+)[[:space:]]+exp:([0-9]{4}-[0-9]{2}-[0-9]{2})[[:space:]]+#[[:space:]]*ticket:[[:space:]]*[^[:space:]]+ ]]; then
+  if [[ ! "$line" =~ ^([A-Za-z0-9._:/@-]+)[[:space:]]+exp:([0-9]{4}-[0-9]{2}-[0-9]{2})[[:space:]]+#[[:space:]]*ticket:[[:space:]]*[^[:space:]]+ ]]; then
     echo "FAIL $file: '$line' needs '<ID> exp:YYYY-MM-DD # ticket: <ref> <why>'"; fail=1; continue
   fi
   id="${BASH_REMATCH[1]}"; exp="${BASH_REMATCH[2]}"

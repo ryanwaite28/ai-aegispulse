@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from psycopg import sql
 
 from aegis_contracts.topology import QueueName, policy
 from aegis_platform.amqp import RouteAction, failure_route, header_int
@@ -71,6 +72,6 @@ def test_outbox_policy() -> None:
     assert [backoff_seconds(n) for n in (1, 2, 8, 9, 20)] == [2, 4, 256, 300, 300]
     with pytest.raises(ValueError, match="routing key"):
         OutboxMessage("aegispulse.intelligence", "intel.drift.detected", envelope())
-    assert qualified("analytics", "outbox_events") == '"analytics".outbox_events'
+    assert qualified("analytics", "outbox_events") == sql.Identifier("analytics", "outbox_events")
     with pytest.raises(ValueError, match="identifier"):
         qualified("analytics; drop", "x")

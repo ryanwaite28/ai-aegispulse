@@ -8,7 +8,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
 from aegis_platform.checks import Check
@@ -16,11 +16,12 @@ from aegis_platform.checks import Check
 _IDENT = re.compile(r"^[a-z][a-z_]*$")
 
 
-def qualified(schema: str, name: str) -> str:
-    """Validated, quoted ``"schema".name`` (schemas are fixed per service, never user input)."""
+def qualified(schema: str, name: str) -> sql.Identifier:
+    """Validated ``"schema"."name"`` identifier for psycopg ``sql.SQL(...).format(...)`` composition. Schemas are fixed
+    per service, never user input; composing (not f-strings) keeps every query text static (SAST B608, 2026-12-02)."""
     if not _IDENT.fullmatch(schema) or not _IDENT.fullmatch(name):
         raise ValueError("invalid identifier")
-    return f'"{schema}".{name}'
+    return sql.Identifier(schema, name)
 
 
 @asynccontextmanager
@@ -58,7 +59,9 @@ def flyway_version_check(pool: AsyncConnectionPool[AsyncConnection], schema: str
 
     async def check() -> None:
         async with pool.connection() as conn:
-            cur = await conn.execute(f"SELECT version FROM {table} WHERE success AND version IS NOT NULL")  # noqa: S608
+            cur = await conn.execute(
+                sql.SQL("SELECT version FROM {} WHERE success AND version IS NOT NULL").format(table)
+            )
             versions = [row[0] for row in await cur.fetchall()]
         if not versions:
             raise RuntimeError(f"no applied migrations in {schema}")

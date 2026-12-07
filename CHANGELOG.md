@@ -25,6 +25,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **SonarQube analysis with a blocking quality gate (`sonarqube`, ADR-0024 addendum).**
+  - **Coverage:** vitest V8 (LCOV), pytest-cov and JaCoCo, collected by the test jobs.
+  - **Java:** compiled in the job itself.
+  - **Tools:** scanner CLI 8.4.0.16527 and Node 24.22.3, pinned and sha256-verified.
+- **CI secrets from Infisical (`ci/lib/infisical_secrets.py`).** CI reads secrets with the owner's machine identity, limited to the names in `ci/secrets.tsv`. Values never reach argv or logs. The report jobs use it.
+- **SAST exceptions can be scoped to one file:** `<rule>@<path>`.
 - **CI reporting to the shared homelab services (ADR-0024).**
   - **DefectDojo (`report:defectdojo`):** every security report (Gitleaks, Semgrep, KICS, Secret Detection, Trivy dependencies and images) is re-imported into product AegisPulse, engagement `CI <branch>`. Secret Detection reports are uploaded without source extracts.
   - **Allure (`report:allure`):** unit-suite results in JUnit XML (vitest, pytest, Gradle), one execution per pipeline. The same XML feeds GitLab's own test report.
@@ -171,6 +177,15 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **ClamAV OOM restart loop and disk leak.**
+  - **Cause:** clamd's concurrent database reload held two signature databases at once and exceeded the 1536 Mi limit, so every daily update killed it (dev: 9 OOMKilled restarts).
+  - **Leak:** each kill left a ~165 MB freshclam temp directory on the PVC. The k3d volume held 205 of them (34 GB).
+  - **Fix:** `ConcurrentDatabaseReload no` (k8s and compose), and stale `tmp.*` directories are removed at start.
+- **SAST findings from the first `check:sast` run** ([triage](docs/evidence/sast-triage-2026-12.md)):
+  - Python SQL is now composed with psycopg `sql.Identifier`.
+  - The events archive key look-ups use `$eq` with runtime type checks.
+  - A fake credential in a test fixture is now assembled at runtime.
+  - A CRLF test was added for the correlation-id filter.
 - **Base-image vulnerabilities (`scan:images`, first real run: 13 of 15 images blocked).**
   - **Node service and tools images:** `apk upgrade` in the final stage, and npm, corepack and yarn removed (their bundled tar, undici and brace-expansion were the Node.js findings).
   - **Python images:** `apt-get upgrade`, and the system pip and setuptools removed.

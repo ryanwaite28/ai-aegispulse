@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from opentelemetry.metrics import Observation
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
 from aegis_contracts.envelope.canonical_envelope_v1_schema import CanonicalEnvelope
@@ -60,16 +60,21 @@ class OutboxRepository:
     async def enqueue(self, conn: AsyncConnection, message: OutboxMessage) -> bool:
         e = message.envelope
         cur = await conn.execute(
-            f"INSERT INTO {self._table} (tenant_id, event_id, exchange, routing_key, envelope) "  # noqa: S608
-            "VALUES (%s, %s, %s, %s, %s::jsonb) ON CONFLICT (event_id) DO NOTHING",
+            sql.SQL(
+                "INSERT INTO {} (tenant_id, event_id, exchange, routing_key, envelope) "
+                "VALUES (%s, %s, %s, %s, %s::jsonb) ON CONFLICT (event_id) DO NOTHING"
+            ).format(self._table),
             (uuid_str(e.tenantId), event_id(e), message.exchange, message.routing_key, encode_envelope(e).decode()),
         )
         return cur.rowcount == 1
 
     async def claim_batch(self, conn: AsyncConnection, limit: int = 100) -> list[OutboxRow]:
         cur = await conn.execute(
-            f"SELECT id, event_id, exchange, routing_key, envelope::text, attempts FROM {self._table} "  # noqa: S608
-            "WHERE status = 'PENDING' AND available_at <= now() ORDER BY available_at LIMIT %s FOR UPDATE SKIP LOCKED",
+            sql.SQL(
+                "SELECT id, event_id, exchange, routing_key, envelope::text, attempts FROM {} "
+                "WHERE status = 'PENDING' AND available_at <= now() "
+                "ORDER BY available_at LIMIT %s FOR UPDATE SKIP LOCKED"
+            ).format(self._table),
             (limit,),
         )
         rows = await cur.fetchall()
@@ -81,7 +86,9 @@ class OutboxRepository:
     async def mark_sent(self, conn: AsyncConnection, ids: list[uuid.UUID]) -> None:
         if ids:
             await conn.execute(
-                f"UPDATE {self._table} SET status = 'SENT', sent_at = now(), last_error = NULL WHERE id = ANY(%s)",  # noqa: S608
+                sql.SQL("UPDATE {} SET status = 'SENT', sent_at = now(), last_error = NULL WHERE id = ANY(%s)").format(
+                    self._table
+                ),
                 (ids,),
             )
 
@@ -89,22 +96,28 @@ class OutboxRepository:
         attempts = row.attempts + 1
         status = "FAILED" if attempts >= MAX_ATTEMPTS else "PENDING"
         await conn.execute(
-            f"UPDATE {self._table} SET attempts = %s, status = %s, last_error = %s, "  # noqa: S608
-            "available_at = now() + make_interval(secs => %s) WHERE id = %s",
+            sql.SQL(
+                "UPDATE {} SET attempts = %s, status = %s, last_error = %s, "
+                "available_at = now() + make_interval(secs => %s) WHERE id = %s"
+            ).format(self._table),
             (attempts, status, error[:1000], backoff_seconds(attempts), row.id),
         )
         return status
 
     async def purge_sent(self, conn: AsyncConnection, days: int = 7) -> int:
         cur = await conn.execute(
-            f"DELETE FROM {self._table} WHERE status = 'SENT' AND sent_at < now() - make_interval(days => %s)",  # noqa: S608
+            sql.SQL("DELETE FROM {} WHERE status = 'SENT' AND sent_at < now() - make_interval(days => %s)").format(
+                self._table
+            ),
             (days,),
         )
         return cur.rowcount
 
     async def lag_seconds(self, conn: AsyncConnection) -> float:
         cur = await conn.execute(
-            f"SELECT EXTRACT(EPOCH FROM (now() - min(created_at)))::float8 FROM {self._table} WHERE status = 'PENDING'"  # noqa: S608
+            sql.SQL(
+                "SELECT EXTRACT(EPOCH FROM (now() - min(created_at)))::float8 FROM {} WHERE status = 'PENDING'"
+            ).format(self._table)
         )
         row = await cur.fetchone()
         return max(0.0, row[0]) if row is not None and row[0] is not None else 0.0

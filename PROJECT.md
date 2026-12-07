@@ -3463,7 +3463,11 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
       - runtime checks: no package managers, node runs, and the venv works without pip;
       - Flyway 13 validates and migrates over Flyway 11 history, and from empty, with identical histories in all 5 schemas (throwaway Postgres 18).
   - **Artifact upload:** the report artifacts hit the GitLab ingress 1 MB body default (`413`) → MB-23.
+  - **First `check:sast` run (pipeline 117):** 13 blocking findings; 12 fixed in code and 1 false positive with a file-scoped, expiring exception. See [triage](docs/evidence/sast-triage-2026-12.md).
 - [ ] Reporting to the shared services (ADR-0024): every security report to DefectDojo (`report:defectdojo`), unit and component JUnit results to Allure (`report:allure`, also GitLab's test report). 2026-12-02: implemented and unit-tested (7 cases, fake transport). The first runs need MB-22
+  - **2026-12-06, ADR-0024 addendum:**
+    - **Credentials:** CI reads them from Infisical (`ci/lib/infisical_secrets.py`, allowlist `ci/secrets.tsv`, 7 tests).
+    - **`sonarqube` job:** coverage from all three runtimes and a blocking quality gate. With the pinned Node runtime, a local end-to-end run (2026-12-06) analysed Java, Python and JS/TS: project `aegispulse` on the shared SonarQube, quality gate PASSED. That run had no coverage reports; CI supplies them.
 - [ ] cosign sign on main/tags; verify in deploy
 - [ ] ZAP baseline against console + ZAP API scan with `/v1/openapi.json` using a DAST service account; rules file `ci/zap-rules.tsv`; fail on High
 - [ ] `.trivyignore`/ZAP exceptions require expiry date + ticket reference (`ci/check-exceptions.sh`) — 2026-12-02: `.trivyignore` entries must read `<ID> exp:YYYY-MM-DD # ticket: <ref> <why>`. Missing fields and expired entries fail `check:guardrails` (tested). Trivy's own parser reads only the ID and `exp:`, so the inline ticket is safe (v0.76.2 source). ZAP exceptions join with the ZAP slice.

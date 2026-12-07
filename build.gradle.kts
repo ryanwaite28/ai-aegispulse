@@ -40,6 +40,19 @@ subprojects {
         }
         tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
+        // Coverage for the SonarQube gate (ADR-0024): JaCoCo XML after every test run (build/reports/jacoco/test/).
+        apply(plugin = "jacoco")
+        extensions.configure<JacocoPluginExtension> {
+            toolVersion = catalog.findVersion("jacoco").get().requiredVersion
+        }
+        tasks.named<Test>("test") { finalizedBy("jacocoTestReport") }
+        tasks.named<JacocoReport>("jacocoTestReport") {
+            reports {
+                xml.required.set(true)
+                html.required.set(false)
+            }
+        }
+
         extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
             java {
                 target("src/**/*.java")

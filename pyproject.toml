@@ -11,6 +11,8 @@ dev = [
   "ruff==0.17.6",
   "mypy==2.4.1",
   "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "coverage[toml]==7.17.3", # pinned: releases must be >= 14 days old (7.18.0 was 3 days)
   "import-linter==2.17",
   "boto3==1.44.9",
   "requests==2.34.2",
@@ -23,6 +25,12 @@ dev = [
   "testcontainers[postgres,rabbitmq]==4.15.0",
   "uvicorn==0.54.0",
 ]
+
+[tool.coverage.run]
+# Product code only (SonarQube coverage, ADR-0024); relative paths so the report resolves on any runner.
+source = ["packages/py-platform/src", "services/risk-scoring/src", "services/sensitivity-scanner/src", "services/doc-extraction/src", "services/data-intel/src"]
+relative_files = true
+branch = true
 
 [tool.uv]
 package = false

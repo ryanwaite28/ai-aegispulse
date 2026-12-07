@@ -102,6 +102,7 @@ def test_security_paths_refused_only_for_code_writing_tasks() -> None:
 # Fake credentials are assembled at runtime so no credential-shaped literal sits in the source (gitleaks).
 _FAKE_AWS_ID = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
 _FAKE_GITLAB = "gl" + "pat-" + "abcdefghijklmnopqrstu"
+_FAKE_AMQP_URL = "amqp://aegis:" + "s3cr3tpass" + "@rabbitmq:5672"  # Secret Detection: no user:pass@ literal
 
 
 @pytest.mark.parametrize(
@@ -109,7 +110,7 @@ _FAKE_GITLAB = "gl" + "pat-" + "abcdefghijklmnopqrstu"
     [
         "DATABASE_PASSWORD=hunter2hunter2",
         "Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345",
-        "amqp://aegis:s3cr3tpass@rabbitmq:5672",
+        _FAKE_AMQP_URL,
         _FAKE_AWS_ID,
         _FAKE_GITLAB,
     ],

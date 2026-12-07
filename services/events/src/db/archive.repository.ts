@@ -22,6 +22,21 @@ export interface StoredClassification {
   revision: number;
 }
 
+/**
+ * Exact-match filter on the archive key {tenantId, eventId} (CWE-943 hardening, SAST 2026-12-02). `$eq` makes any
+ * value a literal, so a non-string that slips past the types can never act as a query operator; the runtime check
+ * refuses anything but the typed key, whatever a caller's static types claim.
+ */
+export function archiveKeyFilter(
+  tenantId: string | null,
+  eventId: string,
+): { tenantId: { $eq: string | null }; eventId: { $eq: string } } {
+  if (typeof eventId !== "string" || (tenantId !== null && typeof tenantId !== "string")) {
+    throw new TypeError("archive key: tenantId must be a string or null and eventId a string");
+  }
+  return { tenantId: { $eq: tenantId }, eventId: { $eq: eventId } };
+}
+
 export interface ArchivedEvent {
   tenantId: string | null;
   eventId: string;
@@ -88,10 +103,10 @@ export class ArchiveRepository {
    */
   async insert(session: ClientSession, tier: Tier, doc: ArchivedEvent): Promise<boolean> {
     for (const t of ["standard", "restricted"] as const) {
-      const existing = await this.col(t).findOne(
-        { tenantId: doc.tenantId, eventId: doc.eventId },
-        { session, projection: { _id: 1 } },
-      );
+      const existing = await this.col(t).findOne(archiveKeyFilter(doc.tenantId, doc.eventId), {
+        session,
+        projection: { _id: 1 },
+      });
       if (existing !== null) return false;
     }
     await this.col(tier).insertOne(doc, { session });
@@ -132,6 +147,6 @@ export class ArchiveRepository {
   }
 
   async find(tier: Tier, tenantId: string | null, eventId: string): Promise<ArchivedEvent | null> {
-    return this.col(tier).findOne({ tenantId, eventId }, { projection: { _id: 0 } });
+    return this.col(tier).findOne(archiveKeyFilter(tenantId, eventId), { projection: { _id: 0 } });
   }
 }
