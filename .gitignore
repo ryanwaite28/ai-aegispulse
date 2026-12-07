@@ -45,3 +45,5 @@ ci-out/
 
 # vitest JUnit output (ci/test-node.sh moves it to ci-out/junit/)
 junit.xml
+# coverage.py data file (pytest-cov)
+.coverage

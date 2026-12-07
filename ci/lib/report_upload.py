@@ -141,7 +141,9 @@ def publish_allure(env: Mapping[str, str], paths: list[str], call: Transport, lo
     )
     csrf = {"X-CSRF-TOKEN": ""}  # filled from the csrf_access_token cookie by the transport
     # one execution per pipeline: start from an empty results directory
-    _check(call("GET", f"{base}/clean-results?project_id={q(project)}", csrf, None), "allure clean-results")
+    cleaned = call("GET", f"{base}/clean-results?project_id={q(project)}", csrf, None)
+    if cleaned.status != 404:  # 404: the project does not exist yet; send-results creates it (force_project_creation)
+        _check(cleaned, "allure clean-results")
     batches = result_batches(files)
     batches[-1].append(
         {

@@ -165,3 +165,9 @@ def test_main_without_credentials_anywhere_is_exit_2(tmp_path: Path) -> None:
 
     reports(tmp_path)
     assert ru.main(["defectdojo", str(tmp_path)], environ={}, call=Fake(), fetch=fetch) == 2
+
+
+def test_allure_first_run_creates_the_project_when_clean_finds_none(tmp_path: Path) -> None:
+    fake = Fake({"clean-results": 404})
+    assert ru.publish_allure(ENV, [str(junit(tmp_path))], fake, lambda _m: None) == 0
+    assert any("send-results" in c[1] for c in fake.calls)

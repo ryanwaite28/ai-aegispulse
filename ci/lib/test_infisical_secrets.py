@@ -83,3 +83,14 @@ def test_shipped_allowlist_holds_only_ci_credentials() -> None:
     allowed = inf.load_allowlist()
     assert set(allowed) == {"SONARQUBE_TOKEN", "DEFECTDOJO_API_KEY", "ALLURE_SECURITY_USER", "ALLURE_SECURITY_PASS"}
     assert all(folders and all(f.startswith("/") for f in folders) for folders in allowed.values())
+
+
+def test_run_passes_secrets_in_the_child_environment_and_returns_its_exit_code() -> None:
+    fake = FakeInfisical({("ALLURE_SECURITY_USER", "/testing"): "ci-user"})
+    probe = [
+        sys.executable,
+        "-c",
+        "import os, sys; sys.exit(0 if os.environ.get('ALLURE_SECURITY_USER') == 'ci-user' else 7)",
+    ]
+    assert inf.main(["run", "ALLURE_SECURITY_USER", "--", *probe], ENV, fake) == 0
+    assert inf.main(["run", "ALLURE_SECURITY_USER", "--", sys.executable, "-c", "raise SystemExit(3)"], ENV, fake) == 3

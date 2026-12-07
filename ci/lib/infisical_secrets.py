@@ -12,13 +12,14 @@ Machine identity (GitLab CI/CD variables): INFISICAL_UNIVERSAL_AUTH_CLIENT_ID / 
 Target: INFISICAL_PROJECT_ID, INFISICAL_ENV (default dev), INFISICAL_API_URL (default: the in-cluster service, so CI
 never goes through Cloudflare). Values never reach argv, stdout or logs.
 Exit codes (run/check): 2 = identity not configured or a secret not found (callers treat 2 as "not configured");
-1 = Infisical call failed; otherwise the command's own exit code.
+1 = Infisical call failed; otherwise the command's own exit code (run waits for it).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -176,7 +177,8 @@ def main(argv: list[str], env: Mapping[str, str] | None = None, http: Http = url
     if cmd == "check":
         return 0
     child_env = {**(os.environ if env is None else env), **values}
-    os.execvpe(command[0], command, child_env)  # noqa: S606 (CI tool invocation; the values travel in env, not argv)
+    # Argument list, no shell: the command is the CI script's own; the secret values travel in env, never argv.
+    return subprocess.run(command, env=child_env, check=False).returncode  # noqa: S603
 
 
 if __name__ == "__main__":
