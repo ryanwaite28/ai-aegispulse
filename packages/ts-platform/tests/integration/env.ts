@@ -16,6 +16,21 @@ import { assertTopology } from "../../../contracts/scripts/topology-assert.js";
 const repoRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..", "..");
 const SCHEMAS = ["ingestion", "files", "registry", "cases", "analytics"] as const;
 
+/**
+ * The migrate image. Built from deploy/docker/migrate.Dockerfile by default; MIGRATE_IMAGE names a prebuilt one
+ * instead (CI: the image the pipeline built, because the CI container runtime cannot build images).
+ */
+export async function migrateImage(): Promise<GenericContainer> {
+  const prebuilt = process.env["MIGRATE_IMAGE"];
+  if (prebuilt !== undefined && prebuilt !== "") return new GenericContainer(prebuilt);
+  return GenericContainer.fromDockerfile(repoRoot, "deploy/docker/migrate.Dockerfile").build(
+    "aegispulse-migrate:test",
+    {
+      deleteOnExit: false,
+    },
+  );
+}
+
 export interface PostgresEnv {
   readonly pool: pg.Pool;
   stop(): Promise<void>;
@@ -30,9 +45,12 @@ export async function startPostgres(role: (typeof SCHEMAS)[number] = "files"): P
     env[`PG_SVC_PASSWORD_${s.toUpperCase()}`] = secret();
   }
   const network: StartedNetwork = await new Network().start();
+  // Unique per start: on the CI container runtime an alias is a namespace-wide Service name, so two suites that
+  // both used "postgres" would collide.
+  const dbHost = `postgres-${randomBytes(4).toString("hex")}`;
   const db: StartedPostgreSqlContainer = await new PostgreSqlContainer("postgres:18.7-alpine")
     .withNetwork(network)
-    .withNetworkAliases("postgres")
+    .withNetworkAliases(dbHost)
     .withDatabase("aegispulse")
     .withUsername("aegis_admin")
     .withPassword(secret())
@@ -45,15 +63,11 @@ export async function startPostgres(role: (typeof SCHEMAS)[number] = "files"): P
       },
     ])
     .start();
-  const image = await GenericContainer.fromDockerfile(repoRoot, "deploy/docker/migrate.Dockerfile").build(
-    "aegispulse-migrate:test",
-    {
-      deleteOnExit: false,
-    },
-  );
-  const run = await image
+  const run = await (
+    await migrateImage()
+  )
     .withNetwork(network)
-    .withEnvironment({ ...env, PG_HOST: "postgres", PG_PORT: "5432", PG_DATABASE: "aegispulse" })
+    .withEnvironment({ ...env, PG_HOST: dbHost, PG_PORT: "5432", PG_DATABASE: "aegispulse" })
     .withWaitStrategy(Wait.forOneShotStartup())
     .withStartupTimeout(180_000)
     .start();
@@ -247,6 +261,15 @@ export interface MongoEnv {
 /** MongoDB 8 (same image as compose) as a one-member replica set; callers run their own migrations. */
 export async function startMongo(): Promise<MongoEnv> {
   const container = await new MongoDBContainer("mongo:8.0.38").withStartupTimeout(120_000).start();
+  // The module initiates the replica set through a Docker health check. The CI container runtime does not run
+  // health checks, so initiate it here as well; on Docker this finds the set already initiated.
+  const init = await container.exec([
+    "mongosh",
+    "--quiet",
+    "--eval",
+    "try { rs.status(); } catch (e) { rs.initiate(); } while (!db.hello().isWritablePrimary) { sleep(100); }",
+  ]);
+  if (init.exitCode !== 0) throw new Error(`mongo replica set init failed: ${init.output}`);
   const base = container.getConnectionString();
   return {
     uri: `${base}${base.includes("?") ? "&" : "?"}directConnection=true`,
