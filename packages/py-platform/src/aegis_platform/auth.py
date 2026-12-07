@@ -8,6 +8,7 @@ required. ``typ`` is exactly one of:
 Anything else (unknown/missing typ, typ on the other audience) is rejected with UNAUTHORIZED.
 """
 
+import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -158,13 +159,22 @@ class AccessToken:
 
 
 class ServiceTokenProvider:
-    """Caches the runtime's SERVICE token and renews it ``refresh_skew`` seconds before expiry (FR-TEN-07)."""
+    """Caches the runtime's SERVICE token (FR-TEN-07); concurrent callers share one request.
+
+    Renewal starts ``refresh_skew`` seconds before expiry (capped at half the lifetime) and runs in the
+    background: callers keep getting the current token while it is valid, so a slow or busy registry does not
+    fail their requests. Only a caller with no usable token waits for the registry and sees its error. Same
+    behaviour as the TypeScript kit.
+    """
+
+    MIN_VALIDITY = 10.0
+    RENEW_BACKOFF = 15.0
 
     def __init__(
         self,
         issue: Callable[[], Awaitable[AccessToken]],
         *,
-        refresh_skew: float = 60,
+        refresh_skew: float = 180,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._issue = issue
@@ -172,11 +182,37 @@ class ServiceTokenProvider:
         self._clock = clock
         self._token: str | None = None
         self._expires_at = 0.0
+        self._renew_at = 0.0
+        self._retry_at = 0.0
+        self._inflight: asyncio.Task[str] | None = None
 
     async def token(self) -> str:
-        if self._token is not None and self._clock() < self._expires_at - self._skew:
+        now = self._clock()
+        if self._token is not None and now < self._renew_at:
             return self._token
+        if self._token is not None and now < self._expires_at - self.MIN_VALIDITY:
+            if self._inflight is None and now >= self._retry_at:
+                self._renew().add_done_callback(self._background_done)
+            return self._token
+        return await asyncio.shield(self._renew())
+
+    def _renew(self) -> asyncio.Task[str]:
+        if self._inflight is None:
+            self._inflight = asyncio.ensure_future(self._fetch())
+            self._inflight.add_done_callback(self._clear)
+        return self._inflight
+
+    def _clear(self, _task: asyncio.Task[str]) -> None:
+        self._inflight = None
+
+    def _background_done(self, task: asyncio.Task[str]) -> None:
+        if not task.cancelled() and task.exception() is not None:
+            self._retry_at = self._clock() + self.RENEW_BACKOFF
+
+    async def _fetch(self) -> str:
         issued = await self._issue()
+        now = self._clock()
         self._token = issued.access_token
-        self._expires_at = self._clock() + issued.expires_in
+        self._expires_at = now + issued.expires_in
+        self._renew_at = self._expires_at - min(self._skew, issued.expires_in / 2)
         return issued.access_token

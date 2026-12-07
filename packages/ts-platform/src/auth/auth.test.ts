@@ -182,10 +182,64 @@ describe("ServiceTokenProvider (FR-TEN-07)", () => {
     });
     const [a, b] = await Promise.all([provider.token(), provider.token()]);
     expect([a, b, calls]).toEqual(["t1", "t1", 1]);
-    now = 839_000;
+    now = 719_000;
     expect(await provider.token()).toBe("t1");
-    now = 841_000; // within 60 s of expiry
+    expect(calls).toBe(1);
+    now = 721_000; // within 180 s of expiry: the current token is still served while a renewal runs
+    expect(await provider.token()).toBe("t1");
+    await Promise.resolve();
     expect(await provider.token()).toBe("t2");
+    expect(calls).toBe(2);
+  });
+
+  it("FR-TEN-07 a failed renewal does not fail callers while the token is valid, and is retried after a backoff", async () => {
+    let now = 0;
+    let calls = 0;
+    let down = false;
+    const provider = new ServiceTokenProvider({
+      clientId: "svc-files",
+      clientSecret: "secret-secret-secret",
+      now: () => now,
+      issue: async () => {
+        calls++;
+        if (down) throw new Error("registry timed out after 3000ms");
+        return { accessToken: `t${calls}`, expiresIn: 900 };
+      },
+    });
+    expect(await provider.token()).toBe("t1");
+    down = true;
+    now = 730_000;
+    expect(await provider.token()).toBe("t1");
+    await new Promise((r) => setImmediate(r));
+    expect(calls).toBe(2);
+    now = 740_000; // inside the 15 s backoff: no new attempt
+    expect(await provider.token()).toBe("t1");
+    await new Promise((r) => setImmediate(r));
+    expect(calls).toBe(2);
+    now = 746_000;
+    expect(await provider.token()).toBe("t1");
+    await new Promise((r) => setImmediate(r));
+    expect(calls).toBe(3);
+    now = 895_000; // under 10 s of validity left: callers wait for the registry and see its error
+    await expect(provider.token()).rejects.toThrow("registry timed out");
+    down = false;
+    expect(await provider.token()).toBe("t5");
+  });
+
+  it("FR-TEN-07 the renewal window never exceeds half the token lifetime", async () => {
+    let now = 0;
+    let calls = 0;
+    const provider = new ServiceTokenProvider({
+      clientId: "svc-files",
+      clientSecret: "secret-secret-secret",
+      now: () => now,
+      issue: async () => ({ accessToken: `t${++calls}`, expiresIn: 60 }),
+    });
+    await provider.token();
+    now = 29_000;
+    await provider.token();
+    await new Promise((r) => setImmediate(r));
+    expect(calls).toBe(1);
   });
 });
 

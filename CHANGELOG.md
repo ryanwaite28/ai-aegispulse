@@ -188,6 +188,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Dev 503s during verification: a service's own token renewal failed user requests (FR-TEN-07; pipelines 154–157).**
+  - **Symptom:** `verify:dev:smoke` failed with `503 DEPENDENCY_UNAVAILABLE` and 60 s timeouts (7 of 367 tests in pipeline 157), and `verify:dev:zap` reported "SQL Injection" (rule 40018) on a different set of endpoints in every run.
+  - **Cause:** `ServiceTokenProvider` made every caller wait for a new SERVICE token once the current one was within 60 s of expiry. Issuing one costs the registry an Argon2id check, which queues behind login bursts (two at a time). The 3 s issuance timeout then failed the request, although the current token was still valid. ZAP's boolean test read the scattered 503s (27 endpoints in one scan) as injectable parameters.
+  - **Fix:** renewal now starts 180 s before expiry and runs in the background; callers keep the current token until 10 s before expiry, and a failed renewal is retried after 15 s. Only a caller with no usable token waits for the registry. Same change in the TypeScript and Python kits, with unit tests.
 - **Netpol probe gates on settled state.** The probe runs twice, at pod start and after a 30 s settle delay. The delayed pass is the gate; anything reachable only at start is reported as a start-up window (k3s applies a new pod's policies asynchronously; pipeline 155).
 - **Registry restart loop on a CPU-saturated node (dev, pipeline 154).**
   - **Symptom:** with `optiplex` at 96% CPU, the registry JVM missed its 1 s liveness probes and was killed repeatedly. Every restart re-ran JIT warm-up past its 2 min start window, so logins returned 503 and smoke/ZAP failed.

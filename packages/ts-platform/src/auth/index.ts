@@ -196,15 +196,28 @@ export interface ServiceTokenProviderOptions {
     clientSecret: string;
     audience: "aegispulse-internal";
   }) => Promise<AccessToken>;
-  /** Renew this long before expiry. Default 60 s. */
+  /** Start renewing this long before expiry (capped at half the token lifetime). Default 180 s. */
   readonly refreshSkewSec?: number;
   readonly now?: () => number;
 }
 
-/** Caches the runtime's SERVICE token and renews it before expiry; concurrent callers share one request. */
+/** A token this close to expiry is no longer handed out: the callee could see it expire in flight. */
+const MIN_VALIDITY_MS = 10_000;
+/** After a failed background renewal, wait this long before the next attempt (each one costs the registry a hash). */
+const RENEW_BACKOFF_MS = 15_000;
+
+/**
+ * Caches the runtime's SERVICE token; concurrent callers share one request.
+ *
+ * Renewal starts `refreshSkewSec` before expiry and runs in the background: callers keep getting the current token
+ * while it is still valid, so a slow or busy registry does not fail their requests. Only a caller with no usable
+ * token waits for the registry (and sees its error). Before 2026-12-07 every caller in the renewal window waited,
+ * and a 3 s issuance timeout became 503s across dev while the registry was hashing a login burst.
+ */
 export class ServiceTokenProvider {
-  private cached: { token: string; expiresAt: number } | undefined;
+  private cached: { token: string; expiresAt: number; renewAt: number } | undefined;
   private inflight: Promise<string> | undefined;
+  private retryAt = 0;
   private readonly now: () => number;
 
   constructor(private readonly options: ServiceTokenProviderOptions) {
@@ -212,13 +225,26 @@ export class ServiceTokenProvider {
   }
 
   token = async (): Promise<string> => {
-    const skewMs = (this.options.refreshSkewSec ?? 60) * 1000;
-    if (this.cached !== undefined && this.now() < this.cached.expiresAt - skewMs) return this.cached.token;
+    const now = this.now();
+    const cached = this.cached;
+    if (cached !== undefined && now < cached.renewAt) return cached.token;
+    if (cached !== undefined && now < cached.expiresAt - MIN_VALIDITY_MS) {
+      if (this.inflight === undefined && now >= this.retryAt) {
+        this.renew().catch(() => {
+          this.retryAt = this.now() + RENEW_BACKOFF_MS;
+        });
+      }
+      return cached.token;
+    }
+    return this.renew();
+  };
+
+  private renew(): Promise<string> {
     this.inflight ??= this.fetch().finally(() => {
       this.inflight = undefined;
     });
     return this.inflight;
-  };
+  }
 
   private async fetch(): Promise<string> {
     const issued = await this.options.issue({
@@ -226,7 +252,14 @@ export class ServiceTokenProvider {
       clientSecret: this.options.clientSecret,
       audience: INTERNAL_AUDIENCE,
     });
-    this.cached = { token: issued.accessToken, expiresAt: this.now() + issued.expiresIn * 1000 };
+    const lifetimeMs = issued.expiresIn * 1000;
+    const skewMs = Math.min((this.options.refreshSkewSec ?? 180) * 1000, lifetimeMs / 2);
+    const issuedAt = this.now();
+    this.cached = {
+      token: issued.accessToken,
+      expiresAt: issuedAt + lifetimeMs,
+      renewAt: issuedAt + lifetimeMs - skewMs,
+    };
     return issued.accessToken;
   }
 }
