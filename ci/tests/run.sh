@@ -214,5 +214,22 @@ rm -rf "$cc/fresh"; mkdir -p "$cc/fresh/node"; echo n2 > "$cc/fresh/node/b.lcov"
 expect "coverage-carry: second run" 0 "$ci/coverage-carry.sh" "$cc/fresh" "$cc/kept"
 expect "coverage-carry: fresh reports replace the kept set (no stale file left)" 1 test -e "$cc/kept/node/a.lcov"
 
+# --- extract_kept_coverage (the previous pipeline's kept reports, from an untrusted archive) ---
+kz="$tmp/kz"; mkdir -p "$kz"
+python3 - "$kz/a.zip" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.writestr("ci-out/coverage-kept/java/registry.xml", "<j/>")
+    z.writestr("ci-out/coverage-kept/node/a.lcov", "SF:x")
+    z.writestr("ci-out/coverage-kept/java/../../../escape.txt", "no")
+    z.writestr("ci-out/coverage-kept/ruby/x.xml", "no")
+    z.writestr("ci-out/other/secret.txt", "no")
+PY
+expect "kept-coverage: extracts" 0 python3 "$ci/lib/extract_kept_coverage.py" "$kz/a.zip" "$kz/out"
+expect "kept-coverage: runtime reports are written" 0 test "$(cat "$kz/out/java/registry.xml")" = "<j/>"
+expect "kept-coverage: only the expected files (no traversal, no other paths)" 0 test "$(find "$kz" -type f | grep -vc 'a.zip')" = 2
+echo "not a zip" > "$kz/bad.zip"
+expect "kept-coverage: a bad archive exits 1" 1 python3 "$ci/lib/extract_kept_coverage.py" "$kz/bad.zip" "$kz/out2"
+
 echo; echo "ci self-tests: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

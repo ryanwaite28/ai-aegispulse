@@ -365,9 +365,6 @@ sonarqube:
       policy: pull
     - key: sonar-scanner
       paths: [.cache/sonar, .cache/sonar-scanner]
-    # coverage reports of the last pipeline that ran each runtime's tests (ci/coverage-carry.sh), per branch
-    - key: sonar-coverage-$CI_COMMIT_REF_SLUG
-      paths: [.cache/coverage]
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 git curl ca-certificates >/dev/null
   allow_failure:
@@ -376,6 +373,12 @@ sonarqube:
     - !reference [.full-run, rules]
     - changes: *paths_sast
   script: [./ci/scan-sonar.sh]
+  # The coverage reports of the last run of each runtime's tests (ci/coverage-carry.sh). The next pipeline's job
+  # downloads them; an artifact, because this runner has no shared cache. Text only, well under 1 MB.
+  artifacts:
+    when: always
+    paths: [ci-out/coverage-kept/]
+    expire_in: 90 days
 
 # GitLab analyzers (template jobs, overridden: pinned images, path rules, uniquely named report copies for the gate).
 semgrep-sast:

@@ -3452,7 +3452,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **`deploy:dev`:** now needs every gate.
     - **Pending:** the first pipeline run, then SonarQube.
   - **2026-12-07, SonarQube state measured (server read-only):** the gate is the server default "Sonar way" (new code only: duplication ≤ 3%, no new issues, new coverage ≥ 80%); the 75% / 85% thresholds of NFR-14 are **not enforced**.
-    - **Coverage was incomplete:** the analysis only saw coverage for runtimes whose tests ran in that pipeline, so the project figure read 0–36% across 16 analyses. Fixed: `ci/coverage-carry.sh` carries each runtime's last reports forward through a job cache (6 self-tests). The Java and Python reports are carried only after their tests next run.
+    - **Coverage was incomplete:** the analysis only saw coverage for runtimes whose tests ran in that pipeline, so the project figure read 0–36% across 16 analyses. Fixed: `ci/coverage-carry.sh` carries each runtime's last reports forward as the `sonarqube` job's artifact from the last successful pipeline (10 self-tests; the runners have no shared cache, so a job cache does not persist). The Java and Python reports are carried only after their tests next run.
     - **Coverage in CI is unit tests only** (`pnpm -r test`, Gradle `test`, `pytest`); integration suites do not run in the pipeline. The highest figure seen with all three runtimes was 35.7%.
     - **Baseline:** `sonar.projectVersion` is the commit, so "new code" is one push. Unchanged until the owner decides how the coverage thresholds are met (below).
     - **Owner decision, 2026-12-07:** run the integration suites in CI and count their coverage ([ADR-0025](docs/adr/0025-ci-integration-tests-kubedock.md)).
