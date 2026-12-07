@@ -203,5 +203,16 @@ expect "sign: keyed, no transparency log, one call per image" 0 test "$(grep -c 
 expect "sign: missing key refuses" 1 signrun
 expect "sign: a failed signature fails the job" 1 signrun COSIGN_PRIVATE_KEY=k COSIGN_PASSWORD=pw SIGN_FAIL=1
 
+# --- coverage-carry (SonarQube coverage stays complete in partial pipelines) ---
+cc="$tmp/cc"; mkdir -p "$cc/fresh/node" "$cc/kept/java"
+echo n1 > "$cc/fresh/node/a.lcov"; echo j-old > "$cc/kept/java/registry.xml"
+expect "coverage-carry: runs" 0 "$ci/coverage-carry.sh" "$cc/fresh" "$cc/kept"
+expect "coverage-carry: fresh reports are kept for later pipelines" 0 test "$(cat "$cc/kept/node/a.lcov")" = n1
+expect "coverage-carry: a runtime without fresh reports uses its kept ones" 0 test "$(cat "$cc/fresh/java/registry.xml")" = j-old
+expect "coverage-carry: a runtime with neither gets nothing" 1 test -e "$cc/fresh/python"
+rm -rf "$cc/fresh"; mkdir -p "$cc/fresh/node"; echo n2 > "$cc/fresh/node/b.lcov"
+expect "coverage-carry: second run" 0 "$ci/coverage-carry.sh" "$cc/fresh" "$cc/kept"
+expect "coverage-carry: fresh reports replace the kept set (no stale file left)" 1 test -e "$cc/kept/node/a.lcov"
+
 echo; echo "ci self-tests: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

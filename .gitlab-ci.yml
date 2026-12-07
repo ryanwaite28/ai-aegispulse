@@ -365,6 +365,9 @@ sonarqube:
       policy: pull
     - key: sonar-scanner
       paths: [.cache/sonar, .cache/sonar-scanner]
+    # coverage reports of the last pipeline that ran each runtime's tests (ci/coverage-carry.sh), per branch
+    - key: sonar-coverage-$CI_COMMIT_REF_SLUG
+      paths: [.cache/coverage]
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 git curl ca-certificates >/dev/null
   allow_failure:

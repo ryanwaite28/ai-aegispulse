@@ -3451,6 +3451,11 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Semgrep:** it cannot run under amd64 emulation on the dev Mac, so its first result comes from the pipeline.
     - **`deploy:dev`:** now needs every gate.
     - **Pending:** the first pipeline run, then SonarQube.
+  - **2026-12-07, SonarQube state measured (server read-only):** the gate is the server default "Sonar way" (new code only: duplication ≤ 3%, no new issues, new coverage ≥ 80%); the 75% / 85% thresholds of NFR-14 are **not enforced**.
+    - **Coverage was incomplete:** the analysis only saw coverage for runtimes whose tests ran in that pipeline, so the project figure read 0–36% across 16 analyses. Fixed: `ci/coverage-carry.sh` carries each runtime's last reports forward through a job cache (6 self-tests). The Java and Python reports are carried only after their tests next run.
+    - **Coverage in CI is unit tests only** (`pnpm -r test`, Gradle `test`, `pytest`); integration suites do not run in the pipeline. The highest figure seen with all three runtimes was 35.7%.
+    - **Baseline:** `sonar.projectVersion` is the commit, so "new code" is one push. Unchanged until the owner decides how the coverage thresholds are met (below).
+    - **Open, owner decision:** how to reach the NFR-14 thresholds (integration coverage in CI, a custom gate on the shared server, or revised thresholds).
 - [ ] Trivy image + config scans; Syft CycloneDX SBOM attached to pipeline and as cosign attestation — 2026-12-02:
   - **`scan:images` (`ci/scan-trivy.sh`, `scan` stage, blocks the deploy):** Trivy 0.76.2 checks every deployed digest and fails on fixable CRITICAL/HIGH. A Syft 1.57.2 CycloneDX SBOM per image is kept as a 90-day artifact.
   - **Dry-run (CI image, public images):** both scanner paths work, and the SBOMs are CycloneDX 1.7. Even current `alpine:3.22` has 7 fixable HIGH, so the first real run is expected to fail and drive base-image updates.
