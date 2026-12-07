@@ -3458,7 +3458,8 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Owner decision, 2026-12-07:** run the integration suites in CI and count their coverage ([ADR-0025](docs/adr/0025-ci-integration-tests-kubedock.md)).
 - [ ] 10h — Integration suites in CI through kubedock (ADR-0025)
   - [x] Spike on the local k3d cluster: contracts 5/5, ts-platform 28/28, events 32/32 through kubedock; test helpers adapted (`MIGRATE_IMAGE`, unique network aliases, explicit MongoDB replica-set init) and still green on Docker
-  - [ ] 🛑 MB-25 (owner): namespace `aegispulse-ci-it`, ServiceAccount, Role, quota, NetworkPolicies, pull secret; `service_account_overwrite_allowed` on the `aegis-build` runner
+  - [x] MB-25 (owner, done 2026-12-07, verified read-only): namespace `aegispulse-ci-it`, ServiceAccount, Role, quota, NetworkPolicies; `service_account_overwrite_allowed` on the `aegis-build` runner. The pull secret is created by the job from its job token, not stored.
+  - **Baseline before integration coverage (pipeline 167, all three runtimes reporting, unit tests only): 35.8% of 10,243 lines.** By area: gateway 78.6%, packages 56.5%, services 21.1%. The two Java services hold most of the gap: registry 8.9% of 2,128 lines, cases 10.4% of 1,914. Others: events 46.5%, files 26.1%, ingestion 30.3%, risk-scoring 80.1%, ts-platform 65.7%, py-platform 74.1%, java-platform 44.8%.
   - [ ] `ci/install-kubedock.sh` (pinned, sha256), `ci/test-integration.sh`, jobs `test:integration:{node,java,python}` after the migrate image and before `sonarqube`
   - [ ] `MIGRATE_IMAGE` and unique aliases in the Java and Python suites and in `tests/migrations`
   - [ ] Integration coverage in SonarQube; then a cumulative new-code baseline and a custom gate with the NFR-14 thresholds (owner step on the shared server)
