@@ -125,10 +125,15 @@ if ! k wait --for=condition=complete "job/$job" --timeout=240s >/dev/null; then
   k logs "job/$job" --tail=40 >&2 || true; exit 1
 fi
 results="$(k logs "job/$job" | grep '^PROBE ' || true)"
+# Diagnostics: where the probe ran and where each target's pods run. Enforcement of ingress happens on the target's
+# node, so a node whose policy agent is broken shows up as failures clustered on it (pipeline 120: all on optiplex).
+probe_node="$(k get pods -l app.kubernetes.io/name=aegispulse-netpol-probe -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)"
+pod_nodes="$(k get pods -o jsonpath='{range .items[*]}{.metadata.labels.app\.kubernetes\.io/name}{" "}{.spec.nodeName}{"\n"}{end}' 2>/dev/null || true)"
 
-python3 - "$targets" "$results" "$env" <<'PY'
+python3 - "$targets" "$results" "$env" "$probe_node" "$pod_nodes" <<'PY'
 import sys
-targets, results, env = sys.argv[1], sys.argv[2], sys.argv[3]
+targets, results, env, probe_node, pod_nodes = sys.argv[1:6]
+node_of = dict(line.split(" ", 1) for line in pod_nodes.splitlines() if " " in line)
 got = {}
 for line in results.splitlines():
     _, key, outcome = line.split(" ", 2)
@@ -148,13 +153,15 @@ for t in targets.strip().splitlines():
     elif outcome == "nxdomain":
         absent.append(f"{tid}:{port}")
     elif outcome == "connected":
-        bad.append(f"{tid}:{port} CONNECTED (must be refused)")
+        where = node_of.get(tid.split("/", 1)[-1], "?")
+        bad.append(f"{tid}:{port} CONNECTED (must be refused; target on node {where})")
     else:
         refused += 1
 for line in info:
     print(f"info     {line} (platform service; access is credential-gated, not network-gated)")
 if absent:
     print(f"skip     {len(absent)} target(s) do not resolve (environment not deployed): " + ", ".join(absent[:4]) + (" ..." if len(absent) > 4 else ""))
+print(f"probe    ran on node {probe_node or '?'}")
 if not control_ok:
     print("netpol: INCONCLUSIVE: the positive control (kube-dns TCP 53) did not connect", file=sys.stderr); sys.exit(1)
 if bad:

@@ -3436,6 +3436,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Prod targets:** while prod is undeployed they do not resolve, and they are reported as skipped, not as isolation evidence.
     - **Platform RabbitMQ:** reachable from any pod and credential-gated, so it is reported as information only.
     - **Tested:** seven self-test cases (pass, data-store leak, internet egress, control down, missing result, unpinned image, usage) and a server-side dry run of the manifests against dev. The runtime result is pending its first pipeline.
+    - **First run (pipeline 120, 2026-12-06): FAIL, a real finding.** All 13 runtime Services on node `optiplex` accepted the unknown probe pod, while every data store on `optiplex-tower` and the internet refused it. The policies are correct, so `optiplex` is not enforcing ingress NetworkPolicy. That is an owner fix (MB-24). The test now prints each failing target's node.
 
 #### Workstream: Security gates
 - [ ] Gitleaks (pre-commit + CI full history on main), GitLab Secret Detection
@@ -3468,6 +3469,10 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **2026-12-06, ADR-0024 addendum:**
     - **Credentials:** CI reads them from Infisical (`ci/lib/infisical_secrets.py`, allowlist `ci/secrets.tsv`, 7 tests).
     - **`sonarqube` job:** coverage from all three runtimes and a blocking quality gate. With the pinned Node runtime, a local end-to-end run (2026-12-06) analysed Java, Python and JS/TS: project `aegispulse` on the shared SonarQube, quality gate PASSED. That run had no coverage reports; CI supplies them.
+- [ ] Scan per component (slice 10e, project-manager decision 2026-12-06; scheduled after pipeline 120's dev verification, ahead of the blocked cosign (MB-13) and ZAP items):
+  - **Scan as soon as each image is built:** `scan:images` becomes a matrix whose jobs wait only on their own image's build, instead of waiting for all 15 builds and scanning them one after another.
+  - **Skip rescanning reused images:** a reused image whose scan passed is not rescanned (result cached by digest). New digests and the scheduled `REBUILD_ALL` pipeline always rescan, so new vulnerability data still lands.
+  - **Unchanged:** deploy and verify stay single, system-wide stages (ADR-0020 release set; ordered secrets → stores → Jobs → runtimes).
 - [ ] cosign sign on main/tags; verify in deploy
 - [ ] ZAP baseline against console + ZAP API scan with `/v1/openapi.json` using a DAST service account; rules file `ci/zap-rules.tsv`; fail on High
 - [ ] `.trivyignore`/ZAP exceptions require expiry date + ticket reference (`ci/check-exceptions.sh`) — 2026-12-02: `.trivyignore` entries must read `<ID> exp:YYYY-MM-DD # ticket: <ref> <why>`. Missing fields and expired entries fail `check:guardrails` (tested). Trivy's own parser reads only the ID and `exp:`, so the inline ticket is safe (v0.76.2 source). ZAP exceptions join with the ZAP slice.

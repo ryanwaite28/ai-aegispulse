@@ -137,5 +137,39 @@ rel old b > "$rd/repo/ci-out/releases/dev/previous.json"
 expect "rollback-drill: differing release without deployer token fails at login" 2 env -u AEGIS_DEPLOY_SA_TOKEN_DEV "$rd/repo/ci/rollback-drill.sh" dev
 expect "rollback-drill: usage" 2 "$rd/repo/ci/rollback-drill.sh" staging
 
+# --- scan-trivy reuse (slice 10e; stub trivy/syft count their calls, no registry) ---
+st="$tmp/scan"; mkdir -p "$st/repo/ci-out/digests" "$st/bin"
+cp -R "$ci" "$st/repo/ci"; printf '# none\n' > "$st/repo/.trivyignore"
+cat > "$st/bin/trivy" <<'STUB'
+#!/usr/bin/env bash
+[[ "$*" == *--download-db-only* ]] && exit 0
+echo x >> "$SCAN_CALLS"
+out=""; prev=""; for a in "$@"; do [[ "$prev" == --output ]] && out="$a"; prev="$a"; done
+if [[ "${SCAN_VULN:-0}" == 1 ]]; then
+  printf '{"Results":[{"Target":"t","Vulnerabilities":[{"Severity":"HIGH","VulnerabilityID":"CVE-1","PkgName":"p"}]}]}' > "$out"; exit 1
+fi
+printf '{"Results":[]}' > "$out"
+STUB
+cat > "$st/bin/syft" <<'STUB'
+#!/usr/bin/env bash
+for a in "$@"; do [[ "$a" == cyclonedx-json=* ]] && printf '{"bomFormat":"CycloneDX"}' > "${a#cyclonedx-json=}"; done
+STUB
+chmod +x "$st/bin/trivy" "$st/bin/syft"
+digest() { printf 'sha256:%s' "$(printf "$1%.0s" {1..64})" > "$st/repo/ci-out/digests/gateway"; }
+scan() { env PATH="$st/bin:$PATH" SCAN_CALLS="$st/calls" CI_REGISTRY=r CI_REGISTRY_USER=u CI_REGISTRY_PASSWORD=p \
+  CI_REGISTRY_IMAGE=r/a "$@" "$st/repo/ci/scan-trivy.sh" gateway; }
+calls() { wc -l < "$st/calls" 2>/dev/null | tr -d ' ' || echo 0; }
+digest a
+expect "scan-trivy: first scan of a digest scans" 0 scan
+expect "scan-trivy: an unchanged digest that passed is reused (no rescan)" 0 scan
+expect "scan-trivy: exactly one trivy run for two passes" 0 test "$(calls)" = 1
+expect "scan-trivy: the reused run still yields report and SBOM" 0 test -s "$st/repo/ci-out/sbom/gateway.cdx.json"
+expect "scan-trivy: REBUILD_ALL forces a rescan" 0 scan REBUILD_ALL=1
+digest b
+expect "scan-trivy: a vulnerable new digest fails" 1 scan SCAN_VULN=1
+expect "scan-trivy: a failed digest is not cached (still fails)" 1 scan SCAN_VULN=1
+expect "scan-trivy: failures always rescan" 0 test "$(calls)" = 4
+expect "scan-trivy: bad image name" 2 env PATH="$st/bin:$PATH" CI_REGISTRY=r CI_REGISTRY_USER=u CI_REGISTRY_PASSWORD=p CI_REGISTRY_IMAGE=r/a "$st/repo/ci/scan-trivy.sh" "../x"
+
 echo; echo "ci self-tests: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

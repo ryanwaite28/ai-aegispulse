@@ -13,6 +13,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Changed
+- **Per-component image scans (slice 10e).**
+  - **Earlier start:** `scan:images` is now a 15-job matrix. Each job starts as soon as its own image's build finishes (matrix expression, 1:1 with `build:images`), instead of waiting for all builds and scanning them in sequence.
+  - **Reuse:** an unchanged digest whose scan passed within 24 h reuses its cached report and SBOM. New digests, failures, and `REBUILD_ALL` always rescan.
+  - **Lighter jobs:** the scan jobs install only Trivy and Syft (`INSTALL_ONLY`).
+  - **Unchanged:** deploy and verify stay single, system-wide stages (ADR-0020 release set).
 - **One Infisical project per environment (ADR-0012 addendum, owner decision 2026-12-01).**
   - **Why:** the free edition (v0.167.0) has no environment-scoped grant. Custom roles and folder access controls need a paid plan, identity privileges are disabled for new projects, and Viewer reads a whole project.
   - **Layout:** dev moves to a new project, **AegisPulse Dev** (MB-04b); prod stays in **AegisPulse**. Each operator identity is a Viewer of its own project only.
@@ -177,6 +182,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Netpol probe output.** `verify:dev:netpol` now prints the probe's node and each failing target's node. Its first run (pipeline 120) found that node `optiplex` does not enforce ingress NetworkPolicy: every runtime there accepted an unknown pod. Owner step MB-24.
 - **ClamAV OOM restart loop and disk leak.**
   - **Cause:** clamd's concurrent database reload held two signature databases at once and exceeded the 1536 Mi limit, so every daily update killed it (dev: 9 OOMKilled restarts).
   - **Leak:** each kill left a ~165 MB freshclam temp directory on the PVC. The k3d volume held 205 of them (34 GB).

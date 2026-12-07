@@ -503,7 +503,7 @@ build:images:
     GIT_DEPTH: "1"
   parallel:
     matrix:
-      - IMAGE:
+      - IMAGE: &images # one list for build:images and scan:images (ci/lint-k8s.sh checks it against ci/images.tsv)
           [
             gateway,
             ingestion,
@@ -539,17 +539,33 @@ build:images:
 scan:images:
   <<: *deploy_tools
   stage: scan
-  needs: [plan:images, { job: build:images, optional: true }]
+  # Slice 10e: one job per image, started as soon as that image's build finishes (matrix expression, 1:1 with
+  # build:images); a digest whose scan passed within 24 h is reused from the cache (ci/scan-trivy.sh).
+  parallel:
+    matrix:
+      - IMAGE: *images
+  needs:
+    - plan:images
+    - job: build:images
+      optional: true
+      parallel:
+        matrix:
+          - IMAGE: ["$[[ matrix.IMAGE ]]"]
   tags: [aegis-build]
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
+    - INSTALL_ONLY="trivy syft" ./ci/install-k8s-tools.sh
   cache:
-    key: trivy-db
-    paths: [.cache/trivy]
+    - key: trivy-db
+      paths: [.cache/trivy]
+    - key: scan-results-$IMAGE
+      paths: [.cache/scan]
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_images
-  script: [./ci/scan-trivy.sh]
+  script: [./ci/scan-trivy.sh "$IMAGE"]
   artifacts:
     when: always
     paths: [ci-out/scan/, ci-out/sbom/]

@@ -38,7 +38,8 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-20 | LAN registry path (ADR-0023): Cloudflare DNS token Secret, ClusterIssuer + Certificate, registry Ingress TLS patch, CoreDNS override, node `/etc/hosts` on every node | Phase 10 slice 10d (fast, reliable pushes and pulls) | cluster admin + Cloudflare owner | **DONE** 2026-12-01/02: Let's Encrypt cert (valid to 2027-03-01), Ingress TLS, CoreDNS override, and hosts lines on all 3 nodes. CI reports the LAN path; first pulls 20–58 s, previously 7 min or failing ([evidence](../evidence/phase-10abd.md)) |
 | MB-21 | Dev smoke credentials: GitLab variables `E2E_PA_EMAIL` and `E2E_PA_PASSWORD` (the dev platform admin, after the MB-15 password change), scoped to environment `dev`, protected, password masked | `verify:dev:smoke` (Phase 10) | GitLab owner | OPEN |
 | MB-22 | CI reporting credentials (ADR-0024 + addendum): CI reads them from Infisical with the owner-provided machine identity. Remaining: give the identity read access to AegisPulse Dev, and move `SONARQUBE_TOKEN`/`DEFECTDOJO_API_KEY` out of the workload-synced `/sensitivity-scanner` into `/ci` (recommended; CI reads both folders) | `report:defectdojo`, `report:allure`, `sonarqube` (Phase 10) | Infisical admin | **PARTIAL** 2026-12-06: identity variables added to GitLab (owner-reported); first CI read pending |
-| MB-23 | GitLab ingress request-body limit: annotate `gitlab-public-ingress` (namespace `gitlab`) with `nginx.ingress.kubernetes.io/proxy-body-size: 100m`, in the GitLab manifest source so it persists | CI artifacts over 1 MB (scan reports, SBOMs) | cluster admin | OPEN |
+| MB-23 | GitLab ingress request-body limit: annotate `gitlab-public-ingress` (namespace `gitlab`) with `nginx.ingress.kubernetes.io/proxy-body-size: 100m`, in the GitLab manifest source so it persists | CI artifacts over 1 MB (scan reports, SBOMs) | cluster admin | **DONE** 2026-12-06: annotation `proxy-body-size: 100m` verified read-only on `gitlab-public-ingress`; `scan:images` re-run in pipeline 120. Keep it in the GitLab deploy source so a re-apply does not drop it |
+| MB-24 | NetworkPolicy enforcement on node `optiplex`: `verify:dev:netpol` (pipeline 120) showed ingress policies are not enforced for pods on `optiplex` (every runtime there accepted an unknown pod; the data stores on `optiplex-tower` refused it). Check and restore the k3s network-policy controller on that node | NFR-07 isolation of the dev (and later prod) runtimes; `verify:dev:netpol` | cluster admin (node sudo) | OPEN |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -135,6 +136,28 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-24 — NetworkPolicy enforcement on `optiplex` (Phase 10, NFR-07)
+**Evidence:** `verify:dev:netpol` in pipeline 120 ran its probe on `elitedesk-800`.
+- **Accepted (must have refused):** all 13 runtime Services on `optiplex` (gateway, console, cases, events, files, ingestion, orchestrator, registry, risk-scoring, scanner, doc-extraction, data-intel, clamav).
+- **Refused:** every data store on `optiplex-tower`, and the internet.
+
+Every policy names its allowed sources explicitly; there are no allow-all rules. So the k3s network-policy controller (kube-router) is not enforcing ingress on `optiplex`.
+
+**Checks:** run these on `optiplex`, and for comparison on `optiplex-tower`. They print no secrets; don't paste the whole `config.yaml`, which holds the join token.
+```bash
+sudo grep -n -E 'disable-network-policy|flannel-backend|disable:' /etc/rancher/k3s/config.yaml /etc/systemd/system/k3s*.service 2>/dev/null
+sudo iptables-save | grep -c 'KUBE-NWPLCY'      # compare the count with optiplex-tower
+sudo iptables-save | grep -c 'KUBE-POD-FW'
+sudo journalctl -u k3s-agent --since '2 days ago' | grep -i -E 'network ?polic|netpol|kube-router' | tail -n 20
+```
+**Likely fixes:**
+- **Disabled controller:** remove `disable-network-policy`, then `sudo systemctl restart k3s-agent`.
+- **Rules missing:** restart `k3s-agent` on `optiplex`. That rebuilds the kube-router chains.
+
+Afterwards, re-run the job `verify:dev:netpol`. It now prints each failing target's node.
+
+**Report back:** the two `grep -c` counts for each node, and "MB-24 done" once `verify:dev:netpol` passes.
 
 ## MB-23 — GitLab ingress request-body limit (Phase 10)
 **Why:**
