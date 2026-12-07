@@ -126,18 +126,23 @@ spec:
               port: 8085
             periodSeconds: 10
             failureThreshold: 3
+            timeoutSeconds: 3
           readinessProbe:
             httpGet:
               path: /readyz
               port: 8085
             periodSeconds: 5
             failureThreshold: 2
+            timeoutSeconds: 3
+          # JVM probes (2026-12-06): 3 s timeouts and up to 5 min to start. With 1 s timeouts and a 2 min start budget the
+          # registry restart-looped on a CPU-saturated node (optiplex 96%): every restart re-ran JIT warm-up past the window.
           startupProbe:
             httpGet:
               path: /livez
               port: 8085
             periodSeconds: 2
-            failureThreshold: 60
+            failureThreshold: 150
+            timeoutSeconds: 3
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

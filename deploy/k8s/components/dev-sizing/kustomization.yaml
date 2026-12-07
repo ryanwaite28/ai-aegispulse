@@ -32,7 +32,7 @@ patches:
     patch: |-
       - op: replace
         path: /spec/template/spec/containers/0/resources/requests
-        value: {cpu: 175m, memory: 256Mi} # issues every token and serves the JWKS: needs a real CPU share under contention (2026-12-02; the most the dev quota allows)
+        value: {cpu: 340m, memory: 256Mi} # issues every token and serves the JWKS; CPU shares follow requests, so this is what keeps it alive on a busy node (2026-12-06: 175m restart-looped with optiplex at 96%). 340m keeps dev within its §5.4 budget (975m of 1000m) and the quota worst case (ci/lib/quota_check.py) at 2000m of 2000m
   - target: { kind: Deployment, name: aegispulse-cases }
     patch: |-
       - op: replace

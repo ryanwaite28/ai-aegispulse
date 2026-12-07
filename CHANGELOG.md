@@ -188,6 +188,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Registry restart loop on a CPU-saturated node (dev, pipeline 154).**
+  - **Symptom:** with `optiplex` at 96% CPU, the registry JVM missed its 1 s liveness probes and was killed repeatedly. Every restart re-ran JIT warm-up past its 2 min start window, so logins returned 503 and smoke/ZAP failed.
+  - **Fix:**
+    - JVM probes (registry, cases): 3 s timeouts and up to 5 min to start.
+    - Registry dev CPU request 175m → 340m (CPU shares follow requests).
+    - `ci/lib/quota_check.py` now counts only the largest pre-rollout Job, since `ci/deploy.sh` runs them one at a time. Summing them had falsely capped the registry at 175m.
 - **Gradle distribution download retried.** The Java CI jobs fetch the wrapper's distribution up to 3 times with back-off. A single dropped download failed `test:java` in pipeline 153 before any test ran.
 - **Netpol probe output.** `verify:dev:netpol` now prints the probe's node and each failing target's node. Its first run (pipeline 120) found that node `optiplex` does not enforce ingress NetworkPolicy: every runtime there accepted an unknown pod. Owner step MB-24.
 - **ClamAV OOM restart loop and disk leak.**

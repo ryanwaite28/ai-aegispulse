@@ -1,7 +1,10 @@
 """Worst-case namespace usage vs the bootstrap ResourceQuota (PROJECT.md §5.3, NFR-03; architecture review 9a).
 
 Admission counts every pod that exists at once, so the worst case is: every Deployment/StatefulSet replica, plus every
-pre-rollout Job and every CronJob running together, plus one rollout surge pod (the largest Deployment pod). The
+CronJob running together, plus the largest pre-rollout Job, plus one rollout surge pod (the largest Deployment pod).
+Only one pre-rollout Job exists at a time: ci/deploy.sh (run_job) deletes the previous one, applies the next and waits
+for it to complete, and completed pods do not count against a quota (2026-12-06; summing them overstated the worst
+case by every Job but one). The
 per-tier *request budgets* (ci/lib/resource_budget.py) stay the scheduling rule; this check only proves the quota
 can never reject a planned pod. Usage: quota_check.py OVERLAY_RENDER BOOTSTRAP_RENDER
 """
@@ -38,6 +41,7 @@ def pod_totals(pod: dict[str, Any]) -> tuple[float, float, float]:
 def main(render_path: str, bootstrap_path: str) -> int:
     worst = [0.0, 0.0, 0.0]
     surge = [0.0, 0.0, 0.0]
+    job = [0.0, 0.0, 0.0]
     for doc in yaml.safe_load_all(Path(render_path).read_text()):
         if not doc or doc["kind"] not in ("Deployment", "StatefulSet", "Job", "CronJob"):
             continue
@@ -46,10 +50,13 @@ def main(render_path: str, bootstrap_path: str) -> int:
         totals = pod_totals(tpl["spec"])
         replicas = int(spec.get("replicas", 1))
         for i in range(3):
+            if doc["kind"] == "Job":  # serialised by ci/deploy.sh: only the largest counts
+                job[i] = max(job[i], totals[i])
+                continue
             worst[i] += totals[i] * replicas
             if doc["kind"] == "Deployment":
                 surge[i] = max(surge[i], totals[i])
-    worst = [w + s for w, s in zip(worst, surge, strict=True)]
+    worst = [w + s + j for w, s, j in zip(worst, surge, job, strict=True)]
     hard: dict[str, str] = {}
     for doc in yaml.safe_load_all(Path(bootstrap_path).read_text()):
         if doc and doc["kind"] == "ResourceQuota":
