@@ -205,7 +205,8 @@ def find_reports(root: Path = Path(".")) -> list[Report]:
     for f in sorted((root / "ci-out/scan").glob("*.trivy.json")):
         if f.name != "deps.trivy.json":
             out.append(Report(f, "Trivy Scan", f"Image {f.name.removesuffix('.trivy.json')} (Trivy)"))
-    for f in sorted((root / "ci-out/zap").glob("*.json")) if (root / "ci-out/zap").is_dir() else []:
+    zap = root / "ci-out/zap"
+    for f in sorted(zap.glob("*.xml")) if zap.is_dir() else []:  # DefectDojo's ZAP parser reads the XML report
         out.append(Report(f, "ZAP Scan", f"DAST {f.stem} (ZAP)"))
     return out
 

@@ -30,6 +30,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **DAST (`verify:dev:zap`, slice 10f).** ZAP 2.17.0 runs a baseline scan of the dev console and an authenticated, active API scan driven by `/v1/openapi.json`, and fails on High alerts.
+  - **Credentials:** a throwaway tenant admin is built per run from the dev platform-admin login, so no scanner credential is stored.
+  - **Exceptions:** IGNORE lines in `ci/zap-rules.tsv` must be dated and ticketed.
+  - **Reporting:** reports go to DefectDojo.
 - **SonarQube analysis with a blocking quality gate (`sonarqube`, ADR-0024 addendum).**
   - **Coverage:** vitest V8 (LCOV), pytest-cov and JaCoCo, collected by the test jobs.
   - **Java:** compiled in the job itself.

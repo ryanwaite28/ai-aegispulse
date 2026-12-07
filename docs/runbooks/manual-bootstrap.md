@@ -28,7 +28,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-10 | OpenObserve org/streams + ingestion token into Infisical (§9.3 7) | Phase 9 observability | OpenObserve admin | **PARTIAL** 2026-11-30: org + ingestion token done (owner-reported); alerts load with `scripts/observability/load_alerts.py` once ntfy exists (Phase 18) and the metrics have data |
 | MB-11 | Cloudflare tunnel hostnames + WAF on both zones (§9.3 6) | Phase 9/10 ingress | Cloudflare admin | **DONE** 2026-12-01 (no change needed): the six hostnames already reach ingress-nginx through the existing tunnel (each returns the nginx 404, verified from outside). Custom WAF rules not configured: free tier with the managed WAF, owner decision recorded in PROJECT.md §5.9; `scripts/cloudflare/edge.py` stays available |
 | MB-12 | GitLab: protections, `dev`/`prod` environments, CI variables, schedules (§9.3 8) | Phase 10 pipeline | GitLab owner | **DONE** 2026-12-01, verified read-only. Protection: `feature/project` (Maintainers push, no force push), `main` (push No one, no force push), `v*` tags; ff-merge, and pipelines must succeed. Environments `dev`/`prod`. Variables: `AEGIS_DEPLOY_SA_TOKEN_DEV` (scope `dev`) and `_PROD` (scope `prod`), both protected and masked. GitLab CE has no protected environments: prod relies on the manual job, the protected branch and the scoped variable |
-| MB-13 | cosign key pair → GitLab variables; public key committed (§9.3 9) | Phase 10 sign/deploy | GitLab owner | OPEN (Phase 10) |
+| MB-13 | cosign key pair → GitLab variables; public key committed (§9.3 9) | Phase 10 sign/deploy | GitLab owner | OPEN: step-by-step in the MB-13 section below |
 | MB-14 | k3s: upgrade the server to the agents' minor; add Tailscale IP to `tls-san` (K3S_CONTEXT §8) | cluster hygiene | cluster admin | **DONE** 2026-11-30 (`tls-san` includes the Tailscale IP; `kubectl get nodes` works without `--tls-server-name`; all nodes v1.36.3) |
 | MB-15 | First `PLATFORM_ADMIN` in dev/prod (FR-TEN-09): set `PLATFORM_ADMIN_BOOTSTRAP_EMAIL` in Infisical `/registry`, re-run `seed.py` (adds the password), run the bootstrap Job at first deploy, then log in and change the password | Phase 9/10 first deploy | operator | **PARTIAL** 2026-11-30: bootstrap email set, seeder re-run (owner-reported); bootstrap Job + first login at first deploy |
 | MB-16 | Infisical `/cases`: `AUDIT_HMAC_KEYS` (`dev-1:`/`prod-1:` + 32 random bytes, base64) and `AUDIT_HMAC_KEY_ID` per environment (ADR-0019). Generated once, **never regenerated or deleted**: entries signed with a key need it to verify | Phase 9 first deploy of cases | Infisical admin | **DONE** 2026-11-30 (dev, prod; owner-reported; never regenerate) |
@@ -36,10 +36,10 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-18 | Build runner on `optiplex-tower` (ADR-0015 addendum): PriorityClass `ci-build-low`, a project runner tagged `aegis-build`, Helm release `gitlab-runner-build` | Phase 10 image builds at usable speed | cluster admin + GitLab owner | **DONE** 2026-12-01: PriorityClass `ci-build-low` (-100, Never); release `gitlab-runner-build` (chart 0.91.2) with the reviewed config. After a token exposure the owner registered a replacement: instance runner **#3** `aegis-build (optiplex-tower)` is online (tags `aegis-build`, untagged off) and runs the builds on `optiplex-tower`. The old runner **#2** is paused and should be deleted |
 | MB-19 | Registry pull credentials: a GitLab deploy token (`read_registry`) per environment, entered in Infisical folder `/image-pull` (`IMAGE_PULL_USERNAME`, `IMAGE_PULL_TOKEN`) | every pod pulling `registry.rmwhs.com` images (first deploy) | GitLab owner + Infisical admin | **DONE (dev)** 2026-12-01: deploy token (rotated after an exposure) in `/image-pull`; `aegispulse-image-pull` synced as `kubernetes.io/dockerconfigjson` and used for pulls in pipeline 95. Prod at the first prod deploy |
 | MB-20 | LAN registry path (ADR-0023): Cloudflare DNS token Secret, ClusterIssuer + Certificate, registry Ingress TLS patch, CoreDNS override, node `/etc/hosts` on every node | Phase 10 slice 10d (fast, reliable pushes and pulls) | cluster admin + Cloudflare owner | **DONE** 2026-12-01/02: Let's Encrypt cert (valid to 2027-03-01), Ingress TLS, CoreDNS override, and hosts lines on all 3 nodes. CI reports the LAN path; first pulls 20–58 s, previously 7 min or failing ([evidence](../evidence/phase-10abd.md)) |
-| MB-21 | Dev smoke credentials: GitLab variables `E2E_PA_EMAIL` and `E2E_PA_PASSWORD` (the dev platform admin, after the MB-15 password change), scoped to environment `dev`, protected, password masked | `verify:dev:smoke` (Phase 10) | GitLab owner | OPEN |
-| MB-22 | CI reporting credentials (ADR-0024 + addendum): CI reads them from Infisical with the owner-provided machine identity. Remaining: give the identity read access to AegisPulse Dev, and move `SONARQUBE_TOKEN`/`DEFECTDOJO_API_KEY` out of the workload-synced `/sensitivity-scanner` into `/ci` (recommended; CI reads both folders) | `report:defectdojo`, `report:allure`, `sonarqube` (Phase 10) | Infisical admin | **PARTIAL** 2026-12-06: identity variables added to GitLab (owner-reported); first CI read pending |
+| MB-21 | Dev smoke credentials: GitLab variables `E2E_PA_EMAIL` and `E2E_PA_PASSWORD` (the dev platform admin, after the MB-15 password change), scoped to environment `dev`, protected, password masked | `verify:dev:smoke` (Phase 10) | GitLab owner | **OWNER-REPORTED** 2026-12-06 (the new password after the MB-15 change); confirmed when `verify:dev:smoke` stops exiting 2 |
+| MB-22 | CI reporting credentials (ADR-0024 + addendum): CI reads them from Infisical with the owner-provided machine identity. Remaining: give the identity read access to AegisPulse Dev, and move `SONARQUBE_TOKEN`/`DEFECTDOJO_API_KEY` out of the workload-synced `/sensitivity-scanner` into `/ci` (recommended; CI reads both folders) | `report:defectdojo`, `report:allure`, `sonarqube` (Phase 10) | Infisical admin | **DONE** 2026-12-06 (owner-reported): keys moved to `/ci`; CI confirms it reads from `/ci` the next time it fetches them from Infisical rather than a GitLab variable |
 | MB-23 | GitLab ingress request-body limit: annotate `gitlab-public-ingress` (namespace `gitlab`) with `nginx.ingress.kubernetes.io/proxy-body-size: 100m`, in the GitLab manifest source so it persists | CI artifacts over 1 MB (scan reports, SBOMs) | cluster admin | **DONE** 2026-12-06: annotation `proxy-body-size: 100m` verified read-only on `gitlab-public-ingress`; `scan:images` re-run in pipeline 120. Keep it in the GitLab deploy source so a re-apply does not drop it |
-| MB-24 | NetworkPolicy enforcement on node `optiplex`: `verify:dev:netpol` (pipeline 120) showed ingress policies are not enforced for pods on `optiplex` (every runtime there accepted an unknown pod; the data stores on `optiplex-tower` refused it). Check and restore the k3s network-policy controller on that node | NFR-07 isolation of the dev (and later prod) runtimes; `verify:dev:netpol` | cluster admin (node sudo) | OPEN |
+| MB-24 | NetworkPolicy enforcement on node `optiplex`: `verify:dev:netpol` (pipeline 120) showed ingress policies are not enforced for pods on `optiplex` (every runtime there accepted an unknown pod; the data stores on `optiplex-tower` refused it). Check and restore the k3s network-policy controller on that node | NFR-07 isolation of the dev (and later prod) runtimes; `verify:dev:netpol` | cluster admin (node sudo) | **OWNER-REPORTED DONE** 2026-12-06: after `systemctl restart k3s-agent` on optiplex, `KUBE-POD-FW` 0 → 749 (nf_tables on both nodes); confirmation: `verify:dev:netpol` in pipeline 153 |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -186,6 +186,29 @@ Afterwards, re-run the job `verify:dev:netpol`. It now prints each failing targe
 3. **Optional, after the move:** rotate both keys.
 
 **Report back:** "MB-22 done". The agent confirms it from the next `report:*` and `sonarqube` job logs, which name the folder a key came from, never its value.
+
+## MB-13 — cosign signing keys (Phase 10, §9.3 step 9)
+Why: images are signed in CI and `ci/deploy.sh` verifies every digest before applying (`cosign verify --key`). Prod refuses unsigned digests.
+1. **Key pair** (on your Mac):
+   ```bash
+   brew install cosign
+   mkdir -p ~/aegis-cosign && cd ~/aegis-cosign
+   cosign generate-key-pair        # asks for a password twice -> cosign.key (private), cosign.pub (public)
+   ```
+   Choose a password GitLab can mask: at least 8 characters, letters and digits only.
+2. **GitLab** apps/aegispulse → Settings → CI/CD → Variables, environment scope **All**:
+   - `COSIGN_PRIVATE_KEY`: type **File**, the contents of `cosign.key`, Protected. It is multi-line, so GitLab can't mask it; CI never prints it.
+   - `COSIGN_PASSWORD`: Variable, Protected, **Masked**.
+   - `COSIGN_PUBLIC_KEY`: Variable, the contents of `cosign.pub`, Protected. Not secret.
+3. **Backup (advised):** Infisical AegisPulse Dev → `/ci`: `COSIGN_PRIVATE_KEY`, `COSIGN_PASSWORD`.
+4. **Public key into the repo, then delete the local private key:**
+   ```bash
+   cp ~/aegis-cosign/cosign.pub ~/Developer/ai/AegisPulse/deploy/cosign.pub
+   rm -P ~/aegis-cosign/cosign.key && rm -r ~/aegis-cosign
+   ```
+- **Report back:** "MB-13 done". The agent commits `deploy/cosign.pub` and adds the signing job. Never paste the key or the password.
+
+**ZAP (no manual step).** The DAST job builds its own throwaway dev tenant and account each run with the MB-21 platform-admin login, the same way the smoke harness does. It needs no separate scanner credentials. Prod gets only a passive baseline, without credentials.
 
 ## MB-21 — Dev smoke credentials (Phase 10)
 Why: `verify:dev:smoke` runs the E2E and security suites against the dev gateway after every deploy (`ci/smoke.sh dev`). The harness logs in as the platform admin to build an isolated test world (fresh tenants and users each run).

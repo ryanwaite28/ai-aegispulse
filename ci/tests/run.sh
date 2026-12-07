@@ -171,5 +171,16 @@ expect "scan-trivy: a failed digest is not cached (still fails)" 1 scan SCAN_VUL
 expect "scan-trivy: failures always rescan" 0 test "$(calls)" = 4
 expect "scan-trivy: bad image name" 2 env PATH="$st/bin:$PATH" CI_REGISTRY=r CI_REGISTRY_USER=u CI_REGISTRY_PASSWORD=p CI_REGISTRY_IMAGE=r/a "$st/repo/ci/scan-trivy.sh" "../x"
 
+# --- ZAP exceptions (IGNORE lines of ci/zap-rules.tsv) ---
+zr="$tmp/zap"; mkdir -p "$zr"
+printf '# c\n10020\tIGNORE\t(X-Frame) exp:2999-01-01 # ticket: #1 why\n10021\tWARN\tnot an exception\n' > "$zr/ok-zap-rules.tsv"
+printf '10020\tIGNORE\tno expiry\n' > "$zr/bad-zap-rules.tsv"
+printf '10020\tIGNORE\t(X) exp:2000-01-01 # ticket: #1 old\n' > "$zr/old-zap-rules.tsv"
+expect "zap exceptions: dated, ticketed IGNORE passes" 0 "$ci/check-exceptions.sh" "$zr/ok-zap-rules.tsv"
+expect "zap exceptions: IGNORE without expiry fails" 1 "$ci/check-exceptions.sh" "$zr/bad-zap-rules.tsv"
+expect "zap exceptions: expired IGNORE fails" 1 "$ci/check-exceptions.sh" "$zr/old-zap-rules.tsv"
+expect "zap exceptions: the shipped rules file validates" 0 "$ci/check-exceptions.sh" "$ci/zap-rules.tsv"
+expect "scan-zap: prod is refused (active scans never target prod)" 1 "$ci/scan-zap.sh" prod
+
 echo; echo "ci self-tests: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

@@ -171,3 +171,12 @@ def test_allure_first_run_creates_the_project_when_clean_finds_none(tmp_path: Pa
     fake = Fake({"clean-results": 404})
     assert ru.publish_allure(ENV, [str(junit(tmp_path))], fake, lambda _m: None) == 0
     assert any("send-results" in c[1] for c in fake.calls)
+
+
+def test_zap_xml_reports_are_imported_as_their_own_tests(tmp_path: Path) -> None:
+    (tmp_path / "ci-out/zap").mkdir(parents=True)
+    for name in ("baseline", "api"):
+        (tmp_path / f"ci-out/zap/{name}.xml").write_text("<OWASPZAPReport/>")
+        (tmp_path / f"ci-out/zap/{name}.json").write_text("{}")
+    found = [(r.scan_type, r.title) for r in ru.find_reports(tmp_path)]
+    assert found == [("ZAP Scan", "DAST api (ZAP)"), ("ZAP Scan", "DAST baseline (ZAP)")]

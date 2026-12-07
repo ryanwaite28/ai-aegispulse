@@ -1,0 +1,4 @@
+# ZAP rule configuration for verify:dev:zap (ci/scan-zap.sh, PROJECT.md §9.2). Tab-separated, as the ZAP packaged
+# scans read it:  <rule id>	<IGNORE|INFO|WARN|FAIL>	<comment>
+# The gate fails on any High-risk alert (ci/scan-zap.sh), whatever its level here. An IGNORE line hides a rule and is an
+# exception: its comment must carry `exp:YYYY-MM-DD # ticket: <ref> <why>` (ci/check-exceptions.sh; expired fails).

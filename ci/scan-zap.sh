@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# PROJECT.md §9.2 verify:dev:zap (slice 10f, ADR-0007): OWASP ZAP against dev through its public hostnames, as an
+# attacker sees it (Cloudflare edge included):
+#   - baseline (passive) scan of the console;
+#   - authenticated API scan (active) driven by /v1/openapi.json, as the TENANT_ADMIN of a throwaway tenant built by
+#     ci/lib/dast_world.py from the MB-21 platform-admin login (no standing scanner credential). The active scan is
+#     capped below the 15 min access-token TTL.
+# Fails on any High-risk alert (rules hidden only by time-boxed IGNORE exceptions in ci/zap-rules.tsv). Reports go to
+# ci-out/zap/ (JSON + XML) and, when configured, to DefectDojo (non-blocking). Active scans never target prod
+# (ADR-0014): prod gets the passive baseline only, after promotion.
+#   ci/scan-zap.sh dev          (runs inside the pinned ZAP image)
+# Exit: 0 no High · 1 High alert or scan error · 2 not configured (MB-21 variables missing; allowed failure).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+env="${1:-}"
+case "$env" in
+  dev) api="https://aegispulse-api.rmwhs-dev.space"; console="https://aegispulse.rmwhs-dev.space" ;;
+  prod) echo "zap: active scans never target prod (ADR-0014); the passive prod baseline comes with promotion" >&2; exit 1 ;;
+  *) echo "usage: $0 dev" >&2; exit 2 ;;
+esac
+max_min="${ZAP_MAX_SCAN_MIN:-12}"
+wrk=/zap/wrk # the packaged scans read the rules file from, and write reports to, this directory
+mkdir -p "$wrk" ci-out/zap
+cp ci/zap-rules.tsv "$wrk/rules.tsv"
+token_file="$(mktemp)"; trap 'rm -f "$token_file"' EXIT
+
+rc=0; python3 ci/lib/dast_world.py "$token_file" || rc=$?
+if [[ $rc -eq 2 ]]; then exit 2; elif [[ $rc -ne 0 ]]; then echo "zap: could not build the DAST tenant" >&2; exit 1; fi
+
+scan() { # scan <label> <script> <args...>: ZAP exits 0 clean, 1 FAIL rule, 2 WARN, 3+ error
+  local label="$1" code=0; shift
+  (cd "$wrk" && "$@") || code=$?
+  if [[ $code -gt 2 ]]; then echo "zap: $label scan error (exit $code)" >&2; exit 1; fi
+}
+echo "zap [$env]: passive baseline of $console"
+scan baseline /zap/zap-baseline.py -t "$console" -c rules.tsv -J baseline.json -x baseline.xml -I -m 3
+echo "zap [$env]: authenticated API scan of $api (OpenAPI, active, max ${max_min} min)"
+ZAP_AUTH_HEADER=Authorization ZAP_AUTH_HEADER_VALUE="Bearer $(cat "$token_file")" ZAP_AUTH_HEADER_SITE="${api#https://}" \
+  scan api /zap/zap-api-scan.py -t "$api/v1/openapi.json" -f openapi -c rules.tsv -J api.json -x api.xml -I \
+  -z "-config scanner.maxScanDurationInMins=$max_min"
+cp "$wrk"/baseline.json "$wrk"/baseline.xml "$wrk"/api.json "$wrk"/api.xml ci-out/zap/
+
+python3 ci/lib/report_upload.py defectdojo || echo "zap: DefectDojo upload unavailable (reporting only, not a gate)"
+
+python3 - ci-out/zap/baseline.json ci-out/zap/api.json <<'PY'
+import json, sys
+risk = {"0": "Info", "1": "Low", "2": "Medium", "3": "High"}
+high, counts = [], {}
+for path in sys.argv[1:]:
+    for site in json.load(open(path)).get("site") or []:
+        for a in site.get("alerts") or []:
+            r = risk.get(str(a.get("riskcode")), "?")
+            counts[r] = counts.get(r, 0) + 1
+            if r == "High":
+                high.append(f"  HIGH {a.get('pluginid')} {a.get('alert')} ({a.get('count', '?')} instance(s)) on {site.get('@name')}")
+print("zap: alerts by risk: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) if counts else "zap: no alerts")
+for h in high:
+    print(h)
+sys.exit(1 if high else 0)
+PY

@@ -2645,7 +2645,7 @@ Merge-request pipeline: `.pre → lint → test → contract → build → scan`
 
 **Migration workflow:** Migrations are authored with the feature (`services/{svc}/db/migrations/V{n}__*.sql`), reviewed under the MR checklist (expand/contract, no edits to existing files — enforced by `ci/check-migrations.sh` comparing against `main`), executed in CI integration tests via Testcontainers, and applied in dev first, then in prod, only by the pre-rollout Jobs (a migration reaches prod only after passing in dev). Mongo index migrations follow the same flow with `migrate-mongo`.
 
-**Pipeline secrets (GitLab CI/CD variables, Protected + Masked):** `AEGIS_DEPLOY_SA_TOKEN_DEV`, `AEGIS_DEPLOY_SA_TOKEN_PROD` (scoped to environment `prod`), `K8S_API_SERVER`, `COSIGN_PRIVATE_KEY` (file), `COSIGN_PASSWORD`, `COSIGN_PUBLIC_KEY`, `SONARQUBE_TOKEN`, `SONAR_HOST_URL` (default: in-cluster SonarQube), `DEFECTDOJO_API_KEY`, `ALLURE_SECURITY_USER`/`ALLURE_SECURITY_PASS` (ADR-0024; Infisical AegisPulse Dev `/ci` is the record, never synced to a workload; MB-22), `ZAP_AUTH_CLIENT_ID`/`ZAP_AUTH_CLIENT_SECRET` (dev DAST service account; active scans never target prod), `NTFY_TOKEN` (pipeline failure notifications). Registry auth uses the built-in `$CI_REGISTRY_*` variables.
+**Pipeline secrets (GitLab CI/CD variables, Protected + Masked):** `AEGIS_DEPLOY_SA_TOKEN_DEV`, `AEGIS_DEPLOY_SA_TOKEN_PROD` (scoped to environment `prod`), `K8S_API_SERVER`, `COSIGN_PRIVATE_KEY` (file), `COSIGN_PASSWORD`, `COSIGN_PUBLIC_KEY`, `SONARQUBE_TOKEN`, `SONAR_HOST_URL` (default: in-cluster SonarQube), `DEFECTDOJO_API_KEY`, `ALLURE_SECURITY_USER`/`ALLURE_SECURITY_PASS` (ADR-0024; Infisical AegisPulse Dev `/ci` is the record, never synced to a workload; MB-22), no ZAP credential: `verify:dev:zap` builds a throwaway dev tenant admin per run from the MB-21 platform-admin login (`ci/lib/dast_world.py`; clarification 2026-12-06; active scans never target prod), `NTFY_TOKEN` (pipeline failure notifications). Registry auth uses the built-in `$CI_REGISTRY_*` variables.
 
 ### 9.3 Cluster Bootstrap (one-time, replaces Terraform remote-state bootstrap)
 
@@ -3475,6 +3475,12 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **Unchanged:** deploy and verify stay single, system-wide stages (ADR-0020 release set; ordered secrets → stores → Jobs → runtimes).
 - [ ] cosign sign on main/tags; verify in deploy
 - [ ] ZAP baseline against console + ZAP API scan with `/v1/openapi.json` using a DAST service account; rules file `ci/zap-rules.tsv`; fail on High
+  - **2026-12-06 (slice 10f):**
+    - **`verify:dev:zap` (`ci/scan-zap.sh`):** ZAP 2.17.0, pinned by digest. It runs a passive baseline of the console and an authenticated, active OpenAPI scan of the API, capped at 12 min, and fails on High.
+    - **Credentials:** instead of a DAST service account, a throwaway tenant admin is built per run from the MB-21 login (`ci/lib/dast_world.py`, tests).
+    - **Exceptions and reporting:** IGNORE lines in `ci/zap-rules.tsv` are validated like other exceptions. Reports go to DefectDojo.
+    - **Local passive run against dev:** 0 High, 1 Medium (CSP directive without fallback) and 5 Low (missing COOP/COEP/CORP, Permissions-Policy and HSTS headers). The console header hardening follows with Phase 19.
+    - **Pending:** the first pipeline run.
 - [ ] `.trivyignore`/ZAP exceptions require expiry date + ticket reference (`ci/check-exceptions.sh`) — 2026-12-02: `.trivyignore` entries must read `<ID> exp:YYYY-MM-DD # ticket: <ref> <why>`. Missing fields and expired entries fail `check:guardrails` (tested). Trivy's own parser reads only the ID and `exp:`, so the inline ticket is safe (v0.76.2 source). ZAP exceptions join with the ZAP slice.
 
 #### Workstream: Process

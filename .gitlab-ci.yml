@@ -222,6 +222,9 @@ include:
     - ci/install-k8s-tools.sh
     - ci/netpol-test.sh
     - tests/security/netpol.sh
+    - ci/scan-zap.sh
+    - ci/zap-rules.tsv
+    - ci/lib/dast_world.py
     - ci/rollback-drill.sh
 
 gitleaks:
@@ -270,6 +273,7 @@ check:guardrails:
     - ./ci/check-migrations.sh
     - ./ci/check-exceptions.sh # .trivyignore entries are time-boxed and ticketed
     - ./ci/check-exceptions.sh .sast-exceptions # same rule for the SAST gate
+    - ./ci/check-exceptions.sh ci/zap-rules.tsv # ZAP IGNORE lines: time-boxed and ticketed
     - ./ci/tests/run.sh # includes the budget checker's self-tests on plain-YAML fixtures
 
 lint:manifests:
@@ -686,6 +690,32 @@ verify:dev:netpol:
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_deploy
   script: [./ci/netpol-test.sh dev]
+
+# §9.2 verify:dev:zap (slice 10f): ZAP baseline (console) + authenticated active API scan (OpenAPI) against dev's
+# public hostnames; fails on High. A throwaway tenant admin is built per run from the MB-21 platform-admin login
+# (ci/lib/dast_world.py), so no standing scanner credential exists. Exit 2 = MB-21 variables missing (allowed).
+verify:dev:zap:
+  stage: verify-dev
+  image:
+    name: zaproxy/zap-stable:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af
+    entrypoint: [""]
+  needs: [deploy:dev]
+  environment:
+    name: dev
+    action: verify
+  resource_group: dev
+  timeout: 45m
+  allow_failure:
+    exit_codes: [2]
+  rules:
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_deploy
+  script: [./ci/scan-zap.sh dev]
+  artifacts:
+    when: always
+    paths: [ci-out/zap/]
+    expire_in: 90 days
 
 # §9.6 / Phase 10 rollback drill (manual): roll dev back to the release deploy:dev replaced, verify, roll forward, verify
 # (ci/rollback-drill.sh). Exit 2 = nothing to drill (no previous release or identical digests), shown as a warning.
