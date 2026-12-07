@@ -2960,8 +2960,8 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 | 6 | Events Archive & Stage-1 Classification | COMPLETE (gate met: exit items, OpenObserve, pipelines green, clean-state run, merged to `main` in !1 (`46ccd5e`, 2026-11-24)) | [phase-06](docs/evidence/phase-06.md) ([6a](docs/evidence/phase-06a.md), [6b](docs/evidence/phase-06b.md), [6c+6d](docs/evidence/phase-06c.md)), [clean-state](docs/evidence/clean-state-2026-11-24.md) |
 | 7 | Messaging Resilience & Dead Letters | COMPLETE (gate met: exit items, clean-state run 2026-11-30, pipelines green on `feature/project` (#47–#51)); carried: FR-MSG-04 dev alert test → Phase 18 | [phase-07](docs/evidence/phase-07.md), [clean state in phase-08](docs/evidence/phase-08.md) |
 | 8 | Transactions, Scoring & Risk Cases (MVP slice) | COMPLETE (gate met: all four exit demos and E2E 367/367 on a clean-state stack, reviews + re-review addressed, pipeline #51 green on `feature/project` at `6f6c1da`); carried: Phase 9 MB-09/MB-16 + anchoring, Phase 14 enrichment timer, Phase 17 `FAILED` + L-3 | [phase-08](docs/evidence/phase-08.md) (slices [08a](docs/evidence/phase-08a.md)–[08g](docs/evidence/phase-08g.md)) |
-| 9 | Kubernetes, IaC & Secrets (homelab dev + prod) | PENDING | — |
-| 10 | CI/CD & DevSecOps Gates | PENDING | — |
+| 9 | Kubernetes, IaC & Secrets (homelab dev + prod) | IN PROGRESS (2026-12-07): dev is deployed by the pipeline and passes dev verification (pipelines 163–167); prod is not deployed. The phase checklist has 27 open boxes and has **not been reconciled** against that evidence; open work known to be real includes the prod apply, backups and the restore drill, `env-sleep`, the cross-environment isolation test, 9c egress precision and third-party image mirroring | [phase-09a2](docs/evidence/phase-09a2.md), [phase-09a3](docs/evidence/phase-09a3.md), [phase-09b](docs/evidence/phase-09b.md), [node roles](docs/evidence/platform-node-roles.md) |
+| 10 | CI/CD & DevSecOps Gates | IN PROGRESS (2026-12-07, checklist reconciled): build, scan, sign, deploy-dev, verify-dev and the rollback drill RUNTIME-VERIFIED on dev (pipelines 163, 165, 166, 167 green without a retry). Left: slice 10h, the coverage gate, `deploy:prod`/`verify:prod`, guardrail assertions, custom SAST rules, SBOM attestation, runner cache, and the release to `main` (table in the phase) | [phase-10abd](docs/evidence/phase-10abd.md), [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md) |
 | 11 | Document ETL & Extraction | PENDING | — |
 | 12 | AI Scanner, Stage-2 Classification & ML Scoring | PENDING | — |
 | 13 | Connectors | PENDING | — |
@@ -3389,12 +3389,28 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 
 ### Phase 10 — CI/CD & DevSecOps Gates
 
+**Reconciled 2026-12-07 against pipelines 163–169 and the GitLab settings (read-only).** A box is checked when a green pipeline or a read-only check proves the whole item; an open item names what is left.
+
+**What is left to exit Phase 10**
+| # | Remaining | Who |
+|---|---|---|
+| 1 | Slice 10h: `test:integration:node` and `:python` green on the cluster (Java is), jobs made blocking, integration coverage in SonarQube | agent |
+| 2 | SonarQube: cumulative new-code baseline, then a custom gate with the NFR-14 thresholds on the shared server | agent prepares, owner applies (MB step) |
+| 3 | `deploy:prod` (manual, protected environment, same digests) and `verify:prod:*` (read-mostly smoke subset, passive ZAP): **the jobs do not exist yet** | agent |
+| 4 | `check:guardrails` assertion of the workflow rules (deploy-dev only from `feature/project`/`hotfix/*`, deploy-prod only from `main`/`v*`, no build on `main`) | agent |
+| 5 | Custom SAST rules (constant-time compare, no string-built SQL, no filename-derived object keys): none exist | agent |
+| 6 | Syft SBOM as a cosign attestation (the SBOMs are pipeline artifacts today) | agent |
+| 7 | Runner cache: `cache:` never persists on either runner, so the Trivy database, the scan-result reuse, Gradle, pnpm and uv are fetched again by every job | owner decision (a shared cache backend), then agent |
+| 8 | LAN registry fallback demonstration (remove the override, show the Cloudflare path) | owner with agent |
+| 9 | Release candidate MR, owner's fast-forward to `main`, the `main` pipeline (Gitleaks full history), prod deploy, prod smoke, prod signature verification, prod rollback drill, first `v*` tag exercising `ci/release.sh` | owner merges and tags; agent verifies read-only |
+
 #### Workstream: Pipeline
 - [ ] 10d — LAN registry path ([ADR-0023](docs/adr/0023-internal-registry-path.md), MB-20). CI pushes and node pulls reach `registry.rmwhs.com` over the LAN with valid TLS (split-horizon DNS + DNS-01 certificate), removing the Cloudflare 524 upload timeouts (pipeline 94) and the slow first pulls (pipeline 95: 7 min for one image).
   - **Agent:** ADR, reviewed manifests and `node-hosts.sh` (server-side dry runs pass), and path evidence printed by `plan:images`.
   - **Owner:** MB-20.
   - **Exit evidence:** `plan:images` reports the LAN path; push and first-pull times before and after; `node-hosts.sh check` on all three nodes; fallback (remove the override) shown to restore the Cloudflare path.
   - **2026-12-02 status:** RUNTIME-VERIFIED on dev, except for the fallback demonstration ([evidence](docs/evidence/phase-10abd.md)).
+  - **Left (2026-12-07):** the fallback demonstration.
   - **Order:** scheduled next in Phase 10, ahead of prod promotion, smoke and ZAP, which all depend on reliable, fast deploys.
 - [ ] Full `.gitlab-ci.yml` (§9.2) with per-runtime `rules:changes`, caches (pnpm store, Gradle, uv) — 10c, 2026-12-01:
   - **Done: content-keyed image reuse.** `ci/lib/plan_images.py` + `ci/image-inputs.tsv` compute a key per image from the git objects of its inputs. An image whose `src-<key>` tag already exists is reused, with no build and no upload through Cloudflare (pipeline 94 hit 524 on large uploads). `REBUILD_ALL=1` on the scheduled pipeline rebuilds everything.
@@ -3403,9 +3419,9 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Deploy without builds:** `plan:images` now writes reused digests, so a deploy works even when the build matrix is skipped.
     - **Tested:** a unit test checks that the path lists cover every image input (negative-tested). The lists stay under GitLab's 50-entry limit.
     - **No cancellation:** pipelines are not interruptible, so every push's subset runs to completion.
-  - **Caches:** pnpm store, Gradle home and uv already cache per lockfile; nothing to add.
+  - **Caches (corrected 2026-12-07): they do not work.** The jobs declare `cache:` per lockfile, but neither runner has a shared cache backend, so a new job pod never finds one (pipeline 167: "No URL provided … Cache file does not exist" on every key). Every job downloads its dependencies again; `lint:node` takes about 17 min and `lint:java` about 24 min partly for this reason. **Left:** an owner decision on a cache backend for the runners.
   - **Product decision:** keep the per-image reuse jobs. Path rules already skip the whole build matrix when no image input changed, and removing the remaining cost (about a minute per reused image) would need a dynamic child pipeline whose artifacts the deploy cannot reach. The alternative was rejected as complexity with little value.
-- [ ] `ci/build.sh` (kaniko fork per ADR-0022, tags `$CI_COMMIT_SHORT_SHA`, outputs digest file) — 10a, 2026-12-01:
+- [x] `ci/build.sh` (kaniko fork per ADR-0022, tags `$CI_COMMIT_SHORT_SHA`, outputs digest file) — 10a, 2026-12-01. **Proven:** every pipeline since 87 builds or reuses all 15 images; 167: 15 of 15.
   - **Source:** `ci/build.sh` + `ci/images.tsv` (15 images, same Dockerfiles/args as compose) and the `build:images` matrix job. It runs on `feature/project`, `hotfix/*` and MRs, never on `main`/tags.
   - **Layer cap:** compressed layers are checked < 95 MB from kaniko's build tarball.
   - **Lint:** keeps `images.tsv`, the CI matrix and the overlays' images identical.
@@ -3419,9 +3435,10 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Placement:** all 15 build pods ran on `optiplex-tower` at `ci-build-low`.
     - **Durations:** Node images 1.5–3.7 min (previously ~22 min), Java images 4.8–4.9 min (previously ~35 min), the rest under 2.5 min.
     - **Tower stability:** the build window was 16:38–16:49 UTC, with 0 evictions and no data-store restarts. Two restarts fell outside the build window: `authentik-server` failed its startup probe during an unrelated homelab network outage (17:04–17:14), and `trivy-operator` has a long-standing crash loop (280 restarts before the run).
-  - **Pending:** only-changed-image rebuilds. A registry-backed cache follows.
-- [ ] Deploy runs the pre-rollout Jobs in §5.3 order, each as delete-previous → apply → wait `complete` (fixed Job names; pod templates are immutable; 9a spec), before the Deployments roll — implemented in `ci/deploy.sh` (10b); verified at the first deploy
+  - **Only-changed-image rebuilds:** done by the content-keyed reuse of slice 10c. A registry-backed layer cache was not built.
+- [x] Deploy runs the pre-rollout Jobs in §5.3 order, each as delete-previous → apply → wait `complete` (fixed Job names; pod templates are immutable; 9a spec), before the Deployments roll — implemented in `ci/deploy.sh` (10b). **Proven:** every `deploy:dev` log since pipeline 96 lists the six Jobs completing in order (163–167 in [evidence](docs/evidence/phase-10-dev-verification.md)).
 - [ ] `ci/deploy.sh`, `ci/rollback.sh`, `ci/smoke.sh`, `ci/release.sh` per §9.2/§9.6 — 10b, 2026-12-01 ([spec](docs/specs/phase-10b-deploy.md)):
+  - **Reconciled 2026-12-07.** Proven on dev: deploy (pipelines 96–167), rollback and roll-forward (drill, pipeline 165), smoke (367 of 367 in 163, 165, 166, 167), netpol (18 refused). **Left:** `ci/release.sh` has only its tests (no `v*` tag yet); the prod smoke subset and `deploy:prod` do not exist.
   - **Written:** `ci/deploy.sh` (pinned digests, InfisicalSecret readiness, §5.3 Job order, rollouts, automatic rollback to the previous release, release record) and `ci/rollback.sh`. Both log in through `ci/lib/kube-login.sh`.
   - **Pipeline:** `check:deploy-render` on every build pipeline; `deploy:dev` gated on the MB-12 token.
   - **Offline tests pass.**
@@ -3442,6 +3459,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 
 #### Workstream: Security gates
 - [ ] Gitleaks (pre-commit + CI full history on main), GitLab Secret Detection
+  - **Reconciled 2026-12-07.** Proven: the pre-commit hook runs on every commit; `gitleaks` and `secret_detection` pass in every pipeline (167). **Left:** the full-history run on `main`, which needs the first `main` pipeline.
 - [ ] GitLab SAST + Dependency Scanning + IaC SAST; SonarQube quality gate (coverage ≥ 75% overall, ≥ 85% service/domain; 0 new blocker/critical; hotspots reviewed) — custom rules: constant-time compare, no string-built SQL, no filename-derived object keys
   - **2026-12-02, ADR-0007 addendum:**
     - **Analyzers:** Semgrep 6.34.0, KICS 6.12.0 and secrets 7.42.1, pinned by digest.
@@ -3450,7 +3468,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Local KICS run:** 481 findings (2 Critical, 183 Medium, 296 Info). Both Critical findings were `allowPrivilegeEscalation` gaps in the k3d-only RabbitMQ manifests and are fixed.
     - **Semgrep:** it cannot run under amd64 emulation on the dev Mac, so its first result comes from the pipeline.
     - **`deploy:dev`:** now needs every gate.
-    - **Pending:** the first pipeline run, then SonarQube.
+    - **Reconciled 2026-12-07.** Proven in the pipeline: `semgrep-sast`, `kics-iac-sast`, `secret_detection`, `scan:deps`, `check:sast` (528 findings, 0 blocking) and the `sonarqube` gate all run and gate `deploy:dev` (pipeline 167). **Left:** the NFR-14 coverage thresholds (below) and the custom rules named in this item, of which none exists.
   - **2026-12-07, SonarQube state measured (server read-only):** the gate is the server default "Sonar way" (new code only: duplication ≤ 3%, no new issues, new coverage ≥ 80%); the 75% / 85% thresholds of NFR-14 are **not enforced**.
     - **Coverage was incomplete:** the analysis only saw coverage for runtimes whose tests ran in that pipeline, so the project figure read 0–36% across 16 analyses. Fixed: `ci/coverage-carry.sh` carries each runtime's last reports forward as the `sonarqube` job's artifact from the last successful pipeline (10 self-tests; the runners have no shared cache, so a job cache does not persist). The Java and Python reports are carried only after their tests next run.
     - **Coverage in CI is unit tests only** (`pnpm -r test`, Gradle `test`, `pytest`); integration suites do not run in the pipeline. The highest figure seen with all three runtimes was 35.7%.
@@ -3467,7 +3485,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - **`scan:images` (`ci/scan-trivy.sh`, `scan` stage, blocks the deploy):** Trivy 0.76.2 checks every deployed digest and fails on fixable CRITICAL/HIGH. A Syft 1.57.2 CycloneDX SBOM per image is kept as a 90-day artifact.
   - **Dry-run (CI image, public images):** both scanner paths work, and the SBOMs are CycloneDX 1.7. Even current `alpine:3.22` has 7 fixable HIGH, so the first real run is expected to fail and drive base-image updates.
   - **Config scans:** already in `lint:manifests`.
-  - **Pending:** the cosign attestation (MB-13).
+  - **Left (2026-12-07):** the cosign attestation of the SBOM. MB-13 (the signing key) is done and images are signed, but `ci/sign.sh` does not attest. Proven: `scan:images` passes for all 15 images with an SBOM artifact each (pipeline 167).
   - **First real run (pipelines 112/113):** 13 of 15 images failed on fixable CRITICAL/HIGH. Only `registry` and `cases` were clean. None of the findings came from AegisPulse's own dependencies: they were all in the base images. Fixed (2026-12-02):
     - **Node and tools:** `apk upgrade`, and npm/corepack/yarn removed. Their bundled tar, undici and brace-expansion caused the Node.js findings.
     - **Python:** `apt-get upgrade`, and the system pip/setuptools removed.
@@ -3479,13 +3497,14 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
       - Flyway 13 validates and migrates over Flyway 11 history, and from empty, with identical histories in all 5 schemas (throwaway Postgres 18).
   - **Artifact upload:** the report artifacts hit the GitLab ingress 1 MB body default (`413`) → MB-23.
   - **First `check:sast` run (pipeline 117):** 13 blocking findings; 12 fixed in code and 1 false positive with a file-scoped, expiring exception. See [triage](docs/evidence/sast-triage-2026-12.md).
-- [ ] Reporting to the shared services (ADR-0024): every security report to DefectDojo (`report:defectdojo`), unit and component JUnit results to Allure (`report:allure`, also GitLab's test report). 2026-12-02: implemented and unit-tested (7 cases, fake transport). The first runs need MB-22
+- [x] Reporting to the shared services (ADR-0024): every security report to DefectDojo (`report:defectdojo`), unit and component JUnit results to Allure (`report:allure`, also GitLab's test report). **Proven:** both jobs pass in pipelines 163–167 ("2/2 report(s) imported" for ZAP; MB-22 done). 2026-12-02: implemented and unit-tested (7 cases, fake transport). The first runs need MB-22
   - **2026-12-06, ADR-0024 addendum:**
     - **Credentials:** CI reads them from Infisical (`ci/lib/infisical_secrets.py`, allowlist `ci/secrets.tsv`, 7 tests).
     - **`sonarqube` job:** coverage from all three runtimes and a blocking quality gate. With the pinned Node runtime, a local end-to-end run (2026-12-06) analysed Java, Python and JS/TS: project `aegispulse` on the shared SonarQube, quality gate PASSED. That run had no coverage reports; CI supplies them.
 - [ ] Scan per component (slice 10e, project-manager decision 2026-12-06; scheduled after pipeline 120's dev verification, ahead of the blocked cosign (MB-13) and ZAP items):
   - **Scan as soon as each image is built:** `scan:images` becomes a matrix whose jobs wait only on their own image's build, instead of waiting for all 15 builds and scanning them one after another.
   - **Skip rescanning reused images:** a reused image whose scan passed is not rescanned (result cached by digest). New digests and the scheduled `REBUILD_ALL` pipeline always rescan, so new vulnerability data still lands.
+  - **Reconciled 2026-12-07.** Proven: the per-image matrix (15 `scan:images` jobs, each waiting only on its own build). **Not working:** the skip. The result and the Trivy database are kept in a job cache, and the runner has no shared cache ("Cache will be stored only locally"), so every image is rescanned and the database downloaded 15 times per pipeline. **Left:** carry the results another way, or a runner cache backend.
   - **Unchanged:** deploy and verify stay single, system-wide stages (ADR-0020 release set; ordered secrets → stores → Jobs → runtimes).
 - [ ] cosign sign on main/tags; verify in deploy
   - **2026-12-06 (slice 10g, MB-13):** `sign:images` (`ci/sign.sh`, cosign v3.1.4, pinned and sha256-verified).
@@ -3503,10 +3522,11 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Exceptions and reporting:** IGNORE lines in `ci/zap-rules.tsv` are validated like other exceptions. Reports go to DefectDojo.
     - **Local passive run against dev:** 0 High, 1 Medium (CSP directive without fallback) and 5 Low (missing COOP/COEP/CORP, Permissions-Policy and HSTS headers). The console header hardening follows with Phase 19.
     - **Pending:** the first pipeline run.
-- [ ] `.trivyignore`/ZAP exceptions require expiry date + ticket reference (`ci/check-exceptions.sh`) — 2026-12-02: `.trivyignore` entries must read `<ID> exp:YYYY-MM-DD # ticket: <ref> <why>`. Missing fields and expired entries fail `check:guardrails` (tested). Trivy's own parser reads only the ID and `exp:`, so the inline ticket is safe (v0.76.2 source). ZAP exceptions join with the ZAP slice.
+- [x] `.trivyignore`/ZAP exceptions require expiry date + ticket reference (`ci/check-exceptions.sh`). **Proven:** `check:guardrails` runs it over `.trivyignore`, `.sast-exceptions` and `ci/zap-rules.tsv` in every pipeline (167). — 2026-12-02: `.trivyignore` entries must read `<ID> exp:YYYY-MM-DD # ticket: <ref> <why>`. Missing fields and expired entries fail `check:guardrails` (tested). Trivy's own parser reads only the ID and `exp:`, so the inline ticket is safe (v0.76.2 source). ZAP exceptions join with the ZAP slice.
 
 #### Workstream: Process
 - [ ] Protected branches/tags (§9.8: `main` fast-forward only, `feature/project` no force-push), MR approval rule, pipeline-must-succeed; workflow rules: `deploy-dev` for `feature/project` and `hotfix/*` only, `deploy-prod` for `main` and `v*` only, no `build` on `main` (digest reuse), asserted by `check:guardrails`
+  - **Reconciled 2026-12-07, GitLab read-only.** Proven: `main` allows no direct push and no force-push, merges by Maintainers only; `feature/project` no force-push; merge method fast-forward; pipeline must succeed; tags `v*` protected. **Left:** there is no `deploy:prod` job, and `check:guardrails` does not assert the workflow rules. The MR approval rule is not available in this GitLab edition; the fast-forward-by-owner rule stands in for it.
 - [x] Rollback drill executed
   - **2026-12-07, executed on dev (pipeline 165, job 2492): PASS.** Rollback to the previous verified release (`ca548da`) in 79 s, roll forward to `c10e329` in 44 s; every Deployment Ready and every image equal to the release's digest at both steps; data stores untouched. Log in [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md). The rollback target is the last release of a fully green pipeline, so a release whose verification failed (pipeline 164) is skipped. A prod drill follows prod promotion.
   - **2026-12-02:** `drill:dev:rollback` (manual, `ci/rollback-drill.sh`) rolls back to the release `deploy:dev` replaced (`previous.json`), checks that every Deployment and CronJob image equals that release's digests and that Deployments are Ready, rolls forward and checks again, and prints both durations.
@@ -3514,7 +3534,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Pending:** the first execution.
 
 **Phase 10 exit evidence:** green main pipeline with all stages; Gitleaks/SAST/Sonar/Trivy/ZAP report artifacts; cosign verify log; rollback drill log.
-**Phase note:** status `PENDING`.
+**Phase note (2026-12-07):** status `IN PROGRESS`. Build, scan, sign, deploy-dev, verify-dev and the rollback drill are RUNTIME-VERIFIED on dev (pipelines 163, 165, 166, 167 green without a retry). The table at the top of this phase lists what is left.
 
 ---
 
