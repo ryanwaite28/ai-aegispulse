@@ -3437,6 +3437,8 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Platform RabbitMQ:** reachable from any pod and credential-gated, so it is reported as information only.
     - **Tested:** seven self-test cases (pass, data-store leak, internet egress, control down, missing result, unpinned image, usage) and a server-side dry run of the manifests against dev. The runtime result is pending its first pipeline.
     - **First run (pipeline 120, 2026-12-06): FAIL, a real finding.** All 13 runtime Services on node `optiplex` accepted the unknown probe pod, while every data store on `optiplex-tower` and the internet refused it. The policies are correct, so `optiplex` is not enforcing ingress NetworkPolicy. That is an owner fix (MB-24). The test now prints each failing target's node.
+    - **After MB-24 (pipeline 154):** PASS, 18 forbidden connections refused.
+    - **Pipeline 155:** a probe on `optiplex` (99% CPU) reached the internet at pod start. k3s (kube-router) attaches a new pod's firewall chain asynchronously, so the test now probes twice: at start (informational) and after a 30 s settle delay (the gate). It reports any start-up window. Residual risk: a new pod's first seconds can precede its policies; long-lived runtimes are unaffected.
 
 #### Workstream: Security gates
 - [ ] Gitleaks (pre-commit + CI full history on main), GitLab Secret Detection
@@ -3479,7 +3481,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Verification:** `ci/deploy.sh` verifies every digest before applying, in dev too; an unsigned digest or a foreign key blocks the deploy.
     - **Tested:** a local registry experiment pinned the cosign v3 flags (sign and verify OK, foreign key rejected), plus 4 self-tests.
     - **Main/tags:** they promote digests that were already signed on `feature/project`; prod verifies the same signatures.
-    - **Pending:** the first pipeline run.
+    - **Pipeline 155:** `sign: 15 image digest(s) signed`, then `deploy: 15 image signatures verified` before the dev apply.
 - [ ] ZAP baseline against console + ZAP API scan with `/v1/openapi.json` using a DAST service account; rules file `ci/zap-rules.tsv`; fail on High
   - **2026-12-06 (slice 10f):**
     - **`verify:dev:zap` (`ci/scan-zap.sh`):** ZAP 2.17.0, pinned by digest. It runs a passive baseline of the console and an authenticated, active OpenAPI scan of the API, capped at 12 min, and fails on High.

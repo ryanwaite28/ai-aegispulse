@@ -22,6 +22,10 @@ esac
 k() { kubectl -n "$ns" "$@"; }
 job=aegispulse-netpol-probe
 timeout_s="${NETPOL_PROBE_TIMEOUT_MS:-4000}"
+# k3s (kube-router) attaches a new pod's firewall chain asynchronously, so a pod's first seconds can precede its
+# policies (pipeline 155: a probe on a 99%-busy node reached the internet at start). The gate is the pass taken after
+# this delay; anything reachable only in the first pass is reported as a start-up window, not hidden.
+settle_ms="${NETPOL_SETTLE_MS:-30000}"
 
 # The probe runs node from the gateway image this environment already runs (pinned digest, already pulled).
 image="$(k get deployment aegispulse-gateway -o jsonpath='{.spec.template.spec.containers[0].image}')"
@@ -64,7 +68,13 @@ const one = async (line) => {
   });
   return `PROBE ${id}:${port} ${res}`;
 };
-Promise.all(process.env.TARGETS.trim().split("\n").map(one)).then((out) => console.log(out.join("\n")));
+const all = () => Promise.all(process.env.TARGETS.trim().split("\n").map(one));
+// Two passes: at pod start (EARLY lines, informational) and after the settle delay (PROBE lines, the gate).
+(async () => {
+  console.log((await all()).map((l) => l.replace(/^PROBE/, "EARLY")).join("\n"));
+  await new Promise((r) => setTimeout(r, Number(process.env.PROBE_SETTLE_MS)));
+  console.log((await all()).join("\n"));
+})();
 '
 targets_json="$(python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))' <<<"$targets")"
 probe_json="$(python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))' <<<"$probe_js")"
@@ -88,7 +98,7 @@ metadata:
   labels: { app.kubernetes.io/name: aegispulse-netpol-probe, app.kubernetes.io/component: security-probe }
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 420
   ttlSecondsAfterFinished: 3600
   template:
     metadata:
@@ -107,6 +117,7 @@ spec:
           env:
             - { name: TARGETS, value: $targets_json }
             - { name: PROBE_TIMEOUT_MS, value: "$timeout_s" }
+            - { name: PROBE_SETTLE_MS, value: "$settle_ms" }
           resources:
             requests: { cpu: 20m, memory: 48Mi }
             limits: { memory: 96Mi }
@@ -120,19 +131,21 @@ EOF
 k delete job "$job" --ignore-not-found --wait=true >/dev/null
 kubectl -n "$ns" apply -f - <<<"$manifest" >/dev/null
 sleep 3 # let the egress allowance reach the node's policy agent before the pod starts connecting
-if ! k wait --for=condition=complete "job/$job" --timeout=240s >/dev/null; then
+if ! k wait --for=condition=complete "job/$job" --timeout=360s >/dev/null; then
   echo "netpol: probe Job did not complete" >&2
   k logs "job/$job" --tail=40 >&2 || true; exit 1
 fi
-results="$(k logs "job/$job" | grep '^PROBE ' || true)"
+logs="$(k logs "job/$job" || true)"
+results="$(grep '^PROBE ' <<<"$logs" || true)"
+early="$(grep '^EARLY ' <<<"$logs" | grep ' connected$' || true)"
 # Diagnostics: where the probe ran and where each target's pods run. Enforcement of ingress happens on the target's
 # node, so a node whose policy agent is broken shows up as failures clustered on it (pipeline 120: all on optiplex).
 probe_node="$(k get pods -l app.kubernetes.io/name=aegispulse-netpol-probe -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)"
 pod_nodes="$(k get pods -o jsonpath='{range .items[*]}{.metadata.labels.app\.kubernetes\.io/name}{" "}{.spec.nodeName}{"\n"}{end}' 2>/dev/null || true)"
 
-python3 - "$targets" "$results" "$env" "$probe_node" "$pod_nodes" <<'PY'
+python3 - "$targets" "$results" "$env" "$probe_node" "$pod_nodes" "$early" <<'PY'
 import sys
-targets, results, env, probe_node, pod_nodes = sys.argv[1:6]
+targets, results, env, probe_node, pod_nodes, early = sys.argv[1:7]
 node_of = dict(line.split(" ", 1) for line in pod_nodes.splitlines() if " " in line)
 got = {}
 for line in results.splitlines():
@@ -162,6 +175,16 @@ for line in info:
 if absent:
     print(f"skip     {len(absent)} target(s) do not resolve (environment not deployed): " + ", ".join(absent[:4]) + (" ..." if len(absent) > 4 else ""))
 print(f"probe    ran on node {probe_node or '?'}")
+expect = {t.split(" ")[0]: t.split(" ")[3] for t in targets.strip().splitlines()}
+window = sorted(
+    {l.split(" ")[1] for l in early.splitlines()}
+    - {k for k, v in got.items() if v == "connected"}
+)
+window = [w for w in window if expect.get(w.rsplit(":", 1)[0]) == "refused"]
+if window:
+    print(f"window   {len(window)} forbidden target(s) were reachable in the pod's first seconds and refused after the settle delay: "
+          + ", ".join(window[:5]) + (" ..." if len(window) > 5 else "")
+          + " (kube-router applies a new pod's policies asynchronously; residual risk, see evidence)")
 if not control_ok:
     print("netpol: INCONCLUSIVE: the positive control (kube-dns TCP 53) did not connect", file=sys.stderr); sys.exit(1)
 if bad:

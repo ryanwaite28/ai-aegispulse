@@ -93,6 +93,9 @@ expect "netpol: a reachable data store fails" 1 netpol leak
 expect "netpol: open internet egress fails" 1 netpol egress
 expect "netpol: positive control down is inconclusive, not a pass" 1 netpol nocontrol
 expect "netpol: a target without a probe result fails" 1 netpol missing
+{ echo "EARLY internet/1.1.1.1:443 connected"; cat "$np/ok"; } > "$np/window"
+expect "netpol: reachable only in the first seconds, refused after settling, passes" 0 netpol window
+expect "netpol: ...and the start-up window is reported, not hidden" 0 sh -c "PATH='$np/bin':\"\$PATH\" NETPOL_LOGS='$np/window' '$ci/../tests/security/netpol.sh' dev | grep -q '^window '"
 expect "netpol: unpinned probe image fails" 1 env NETPOL_IMAGE=registry.example/gateway:1 PATH="$np/bin:$PATH" NETPOL_LOGS="$np/ok" "$ci/../tests/security/netpol.sh" dev
 expect "netpol: usage" 2 "$ci/../tests/security/netpol.sh" staging
 

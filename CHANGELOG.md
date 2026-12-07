@@ -188,6 +188,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Netpol probe gates on settled state.** The probe runs twice, at pod start and after a 30 s settle delay. The delayed pass is the gate; anything reachable only at start is reported as a start-up window (k3s applies a new pod's policies asynchronously; pipeline 155).
 - **Registry restart loop on a CPU-saturated node (dev, pipeline 154).**
   - **Symptom:** with `optiplex` at 96% CPU, the registry JVM missed its 1 s liveness probes and was killed repeatedly. Every restart re-ran JIT warm-up past its 2 min start window, so logins returned 503 and smoke/ZAP failed.
   - **Fix:**
