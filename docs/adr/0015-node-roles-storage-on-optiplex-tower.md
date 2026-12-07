@@ -78,3 +78,17 @@ We will:
   - all 15 builds on `optiplex-tower` at `ci-build-low`;
   - Node images 1.5–3.7 min and Java images about 5 min, previously 22–35 min on the shared runner;
   - no data-store pod restarted and no pod was evicted on the node during the build window.
+
+## Addendum (2026-12-07): dev stateless Deployments may also run on `optiplex-tower`
+- **Context:** dev verification (pipelines 154–163) kept hitting CPU contention on the worker. During a smoke run `optiplex` (4 vCPU) ran at 71–91% CPU with CPU limits promised at 536%, while `optiplex-tower` (8 vCPU) ran at about 13%. Probes timed out and a files-service validation starved its own API. Memory was not the constraint on any node. The scheduler never spilled anything, because it places by requests and dev requests are small (1.25 vCPU for the whole namespace).
+- **Decision (owner, 2026-12-07, "for now"):** `optiplex-tower` still hosts every data store, and may now also run stateless dev pods.
+  - **Mechanism:** the kustomize component `deploy/k8s/components/storage-node-spill`, used by `overlays/dev` only. The 12 stateless Deployments get a toleration for `dedicated=storage` and a second preferred node affinity (weight 100) for `node-role.kubernetes.io/storage=true`, equal to the worker preference. The scheduler then balances them over the two nodes by requested resources. `elitedesk-800` stays the last choice.
+  - **Why equal weight and not "worker first":** a strict order would change nothing, since the worker never runs out of *requested* CPU.
+- **Unchanged:**
+  - Data stores and their PVs stay pinned to the storage node (`nodeSelector: {dedicated: storage}`).
+  - ClamAV keeps its required worker affinity (its signature PVC is bound to `optiplex`).
+  - CronJobs and one-off Jobs keep the worker preference.
+  - Prod does not use the component.
+  - The §5.4 tier budgets count workload classes, not nodes, so `ci/check-resource-budget.sh` is unaffected.
+- **Accepted risk:** this is Option B above for dev pods: they share memory and page cache with the databases of both environments. It is bounded by the dev pods' memory limits (about 13 GiB in total against 31 GiB on the node, 38% in use on 2026-12-07) and by the namespace quota. If a data store is ever evicted or OOM-killed on this node, remove the component from `overlays/dev`.
+- **Verification:** after the next dev deploy, `kubectl get pods -n aegispulse-dev -o wide` shows stateless pods on both nodes, all four data stores still on `optiplex-tower` with no restart, and `verify:dev:netpol` still refuses every forbidden connection (the policies select pods, not nodes).

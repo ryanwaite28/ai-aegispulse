@@ -13,6 +13,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Changed
+- **Dev stateless Deployments may also run on the storage node `optiplex-tower` (ADR-0015 addendum 2026-12-07, owner decision).** New dev-only kustomize component `deploy/k8s/components/storage-node-spill`: the 12 stateless Deployments tolerate the storage taint and prefer the storage node with the same weight as the worker, so the scheduler balances them over both. The worker ran at 71–91% CPU during dev verification while the 8-core storage node sat at about 13%. Data stores, ClamAV, CronJobs, Jobs and prod are unchanged. Not yet verified on dev.
 - **cosign keys come from Infisical (owner decision 2026-12-06, MB-13).** The private key (multi-line), its password and the public key live in AegisPulse Dev `/ci`. CI reads them through the allowlist straight into cosign's environment (`--key env://`). The Infisical identity variables must be Protected in GitLab, so only protected refs can fetch the signing key.
 - **Per-component image scans (slice 10e).**
   - **Earlier start:** `scan:images` is now a 15-job matrix. Each job starts as soon as its own image's build finishes (matrix expression, 1:1 with `build:images`), instead of waiting for all builds and scanning them in sequence.
