@@ -51,7 +51,9 @@ async function main(): Promise<void> {
   const registryAuth = new InternalServiceClient("registry", {
     name: "registry",
     baseUrl: config.REGISTRY_URL,
-    timeoutMs: 3_000,
+    // Issuing a SERVICE token costs the registry an Argon2id check that may queue up to 10 s behind logins. A shorter
+    // timeout abandons that work and asks again, which makes a busy registry busier (dev, 2026-12-07).
+    timeoutMs: 15_000,
   });
   const tokens = new ServiceTokenProvider({
     clientId: config.SERVICE_CLIENT_ID,
@@ -95,6 +97,9 @@ async function main(): Promise<void> {
   lifecycle
     .onShutdown("http", "fastify", () => app.close())
     .onShutdown("telemetry", "otel", () => telemetry.shutdown());
+  // Fetch the SERVICE token now, so the first request after a deploy does not wait for it. Failure is not fatal:
+  // the next caller asks again.
+  void tokens.token().catch(() => undefined);
   health.markRunning();
   logger.info({ port: PORT }, "orchestrator ready");
 }

@@ -19,6 +19,11 @@ case "$env" in
   *) echo "usage: $0 dev" >&2; exit 2 ;;
 esac
 max_min="${ZAP_MAX_SCAN_MIN:-12}"
+# The API ingress allows 20 requests/s per client IP (burst x3) and answers 503 above that (PROJECT.md §5.9). An
+# unthrottled active scan had ~40% of its requests refused; ZAP's boolean SQL-injection test then compared real
+# responses with 503 pages and reported injection on whatever it was testing (pipelines 155-159). The scan now stays
+# under the limit (ZAP network add-on rate-limit rule; option names verified against the pinned image).
+max_rps="${ZAP_MAX_RPS:-16}"
 wrk=/zap/wrk # the packaged scans read the rules file from, and write reports to, this directory
 mkdir -p "$wrk" ci-out/zap
 cp ci/zap-rules.tsv "$wrk/rules.tsv"
@@ -34,10 +39,13 @@ scan() { # scan <label> <script> <args...>: ZAP exits 0 clean, 1 FAIL rule, 2 WA
 }
 echo "zap [$env]: passive baseline of $console"
 scan baseline /zap/zap-baseline.py -t "$console" -c rules.tsv -J baseline.json -x baseline.xml -I -m 3
-echo "zap [$env]: authenticated API scan of $api (OpenAPI, active, max ${max_min} min)"
+rule="network.ratelimit.rules.rule(0)"
+rate_limit="-config $rule.description=ingress-limit -config $rule.enabled=true -config $rule.regex=false"
+rate_limit+=" -config $rule.matchStr=${api#https://} -config $rule.reqsPerSec=$max_rps -config $rule.groupBy=RULE"
+echo "zap [$env]: authenticated API scan of $api (OpenAPI, active, max ${max_min} min, max ${max_rps} requests/s)"
 ZAP_AUTH_HEADER=Authorization ZAP_AUTH_HEADER_VALUE="Bearer $(cat "$token_file")" ZAP_AUTH_HEADER_SITE="${api#https://}" \
   scan api /zap/zap-api-scan.py -t "$api/v1/openapi.json" -f openapi -c rules.tsv -J api.json -x api.xml -I \
-  -z "-config scanner.maxScanDurationInMins=$max_min"
+  -z "-config scanner.maxScanDurationInMins=$max_min $rate_limit"
 cp "$wrk"/baseline.json "$wrk"/baseline.xml "$wrk"/api.json "$wrk"/api.xml ci-out/zap/
 
 python3 ci/lib/report_upload.py defectdojo || echo "zap: DefectDojo upload unavailable (reporting only, not a gate)"
@@ -53,6 +61,16 @@ for path in sys.argv[1:]:
             counts[r] = counts.get(r, 0) + 1
             if r == "High":
                 high.append(f"  HIGH {a.get('pluginid')} {a.get('alert')} ({a.get('count', '?')} instance(s)) on {site.get('@name')}")
+refused = sum(
+    1
+    for path in sys.argv[1:]
+    for site in json.load(open(path)).get("site") or []
+    for a in site.get("alerts") or []
+    for i in a.get("instances") or []
+    if str(a.get("pluginid")) == "100000" and i.get("evidence") == "503"
+)
+if refused:
+    print(f"zap: WARNING: {refused} request(s) were answered 503 (rate limit or outage); comparison-based alerts are unreliable")
 print("zap: alerts by risk: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) if counts else "zap: no alerts")
 for h in high:
     print(h)
