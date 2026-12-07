@@ -68,6 +68,7 @@ known-first-party = ["aegis_platform", "aegis_contracts", "aegis_risk", "aegis_s
 "scripts/dev/k3d_secrets.py" = ["S603", "S607"]  # one fixed `docker compose config` call, no external input
 "scripts/demo/mvp_demo.py" = ["S603", "S607", "S608"]  # fixed docker/make commands; SQL over fixed table names and a seeded tenant id
 "scripts/llm/*.py" = ["S603", "S607"]  # fixed `git diff` calls; paths are guard-checked repo files
+"scripts/ciops/*.py" = ["S603", "S607", "S310"]  # fixed `git` calls; https requests to the GitLab host of the origin remote
 "packages/py-platform/tests/**" = ["S603", "S607", "S105", "S106", "S608"]
 
 [tool.mypy]
@@ -85,7 +86,7 @@ module = ["boto3", "botocore.*", "requests"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["packages/contracts/tests", "packages/py-platform/tests/unit", "services/risk-scoring/tests/unit", "services/sensitivity-scanner/tests/unit", "services/doc-extraction/tests/unit", "services/data-intel/tests/unit", "ci/lib", "scripts/infisical", "scripts/observability", "scripts/cloudflare", "scripts/llm"]
+testpaths = ["packages/contracts/tests", "packages/py-platform/tests/unit", "services/risk-scoring/tests/unit", "services/sensitivity-scanner/tests/unit", "services/doc-extraction/tests/unit", "services/data-intel/tests/unit", "ci/lib", "scripts/infisical", "scripts/observability", "scripts/cloudflare", "scripts/llm", "scripts/ciops"]
 addopts = "-q"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"

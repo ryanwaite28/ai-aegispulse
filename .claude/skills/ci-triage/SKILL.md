@@ -1,0 +1,68 @@
+---
+name: ci-triage
+description: AegisPulse pipeline and dev-verification triage. Use whenever a GitLab pipeline job fails or flakes (lint, tests, SonarQube gate, scans, deploy, smoke, ZAP, netpol, integration jobs), before proposing a fix; when watching a pipeline; when deciding whether to push; and when a failure only happens on dev. It gives the read commands, the order of checks, the known causes found so far, and the rule that a diagnosis needs a measurement.
+---
+
+# CI triage — AegisPulse
+
+A full pipeline takes about 70 minutes and only one may run at a time. A wrong diagnosis therefore costs an hour. In pipelines 154–165 two fixes were pushed on a plausible story and both were wrong or incomplete; every cause that held was found by measuring. So: **measure first, then fix one thing, then verify the same measurement.**
+
+## Tools (workstation, read-only)
+`scripts/ciops/pipeline.py` reads GitLab; the token comes from `GITLAB_TOKEN_FILE` or `GITLAB_TOKEN` and the project from `GITLAB_PROJECT` (the numeric id; the path form is rejected by the proxy). Never print the token.
+
+| Need | Command |
+|---|---|
+| Is a pipeline running? (check before every push) | `pipeline.py running` |
+| Wait for a pipeline, then the job table | `pipeline.py watch [REV]` (run in the background) |
+| Wait for some jobs only | `pipeline.py wait-jobs test:integration` |
+| Job table now | `pipeline.py jobs [REV or #ID]` |
+| A job's log, filtered | `pipeline.py log JOB_ID -g 'Test Files|FAIL|ERROR' -n 60` |
+| One artifact file | `pipeline.py artifact JOB_ID ci-out/kubedock/node.log` |
+| Retry a failed job (owner-authorized; nothing else is) | `pipeline.py retry JOB_ID --yes` |
+| Measure dev while a job runs | `scripts/ciops/capture-dev.sh verify:dev:smoke <out-dir>` |
+
+Starting any other job (a manual job, a new pipeline) needs the owner's go-ahead each time.
+
+## Order of work
+1. **Read the failing job's log first**, filtered to the failure, then the lines around it. Name the exact test, assertion and answer (status code, error code). If the test hides the answer (`expected 'undefined'`), improving the assertion is the first change.
+2. **Classify** before touching code:
+   - *Regression from the last change:* the job passed on the previous pipeline and the diff touches it.
+   - *Gate on new code* (SonarQube): ask the server which condition failed (`qualitygates/project_status`, then `issues/search?inNewCodePeriod=true`). It is usually one issue or a duplicated block.
+   - *Environment or load:* passes locally, fails on dev, or fails in a different place each run. Go to step 3.
+   - *Tooling difference:* local Docker vs kubedock, local Node/JDK vs the pinned ones. See the tables below.
+3. **For anything dev-only, capture while it runs.** Logs rotate within minutes on a busy ingress, and the gateway does not log requests. Start `capture-dev.sh` (background, with `caffeinate` on macOS) before the job starts, or retry the failed job with the capture running. Read `/livez` latency (the service itself), `/healthz` check durations (its dependencies), node and pod CPU, and ingress status with upstream time.
+4. **State the cause with its evidence, or say it is not established.** "Readiness probe timed out twice" is an observation; "the files pod ran at its CPU limit for 27 s and `/livez` took 1.4 s" is a cause. Write both wrong turns and open questions into the CHANGELOG and the evidence file.
+5. **One fix, then the same measurement again.** A green run is not proof for a timing problem; the before/after numbers are.
+6. **Reproduce locally only if cheap, and count a failed reproduction as information** (it rules a suspect out), not as licence to guess.
+
+## Before pushing
+- `pipeline.py running` must exit 1. Exception: a fix for the pipeline that is failing right now.
+- Batch local commits; every push is a 70-minute run and a dev deploy.
+- Gate the push on the local checks with `&&`.
+- Changes under `ci/` or `.gitlab-ci.yml` trigger every job. Docs-only pushes still run SonarQube and the deploy.
+- The rollback drill must run on the pipeline whose deploy is current; do not push between a green pipeline and its drill.
+
+## Known causes (check these before inventing a new one)
+| Symptom | Cause | Where it was fixed |
+|---|---|---|
+| ZAP High on changing endpoints; HTML 503 with no upstream | ingress rate limit (20 requests/s per client IP; all CI traffic is one IP) | scan held to 16 requests/s; never raise the limit to pass |
+| Smoke tests time out at 60 s in their first test | the test world (about 21 Argon2id operations) built inside a test | setup hook |
+| 503 `DEPENDENCY_UNAVAILABLE` just after a deploy | first SERVICE token fetched on the first request | warm-up at start, 15 s issuance timeout |
+| A service's API slow while it does background work | the pod at its CPU limit (`kubectl top` equals the limit, `/livez` slow) | pace the work (`services/files/src/domain/pacing.ts`), do not raise timeouts |
+| A test asserts a state right after an async trigger | the saga won the race | assert the set of valid states |
+| SonarQube gate fails on a small push | one new issue, or a duplicated block: "new code" is one push | fix the issue; shared code goes into the kit |
+| SonarQube coverage swings between pushes | only the runtimes tested in that pipeline report | `ci/coverage-carry.sh` (kept reports travel as the job's artifact) |
+| `Cache file does not exist` | the runners have no shared cache | use artifacts, or accept the download |
+| "waiting for resource: dev" | `resource_group: dev` serializes deploy, smoke, ZAP, netpol and the drill | by design |
+| Registry `/livez` slow, logins about 2.5 s on dev | Argon2id at the pod's 1 CPU limit | sizing decision for the owner |
+| Integration job: connection accepted, then handshake timeout | kubedock's proxy accepts before the service listens | wait for the service's log line, then retry the connection |
+
+## Integration jobs on kubedock (ADR-0025)
+The jobs' kubedock log is the artifact `ci-out/kubedock/<runtime>.log`; lines starting with `E` other than "docker log header" matter. Check that namespace `aegispulse-ci-it` is empty after the job. Differences from Docker that have bitten: no image builds (`MIGRATE_IMAGE`), aliases are namespace-wide Service names (unique per start), no health checks (explicit init), files copied before start need `--pre-archive`, ports accept before the service listens. A test that needs anything else is fixed in the helper, never skipped in CI.
+
+## Local toolchain traps (they produce false failures)
+- Run suites through `make` (`make test-unit`, `make test-integration`, the `-brief` variants): it selects Node 24 and JDK 25. A bare `pnpm`/`gradlew` picks whatever is on the PATH (Node 22 fails three files-upload tests; no JDK 25 fails the Gradle build).
+- macOS: no `timeout`, bash 3.2 (`ci/deploy.sh` needs bash 4: its render check runs in the pipeline only), `sed -i ''`, zsh does not split unquoted variables (use `bash -c` for word lists).
+- kubedock ignores `KUBECONFIG` and reads `~/.kube/config`: outside the cluster always pass `--kubeconfig`.
+- `kubectl apply --dry-run=server` and `kubectl kustomize` are the local checks for manifests.
+- Take the next free MB number from the runbook's status table before writing one into an ADR or commit.

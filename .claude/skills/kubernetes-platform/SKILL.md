@@ -8,7 +8,7 @@ description: AegisPulse Kubernetes/platform role for the homelab k3s cluster. Us
 Source of truth: `PROJECT.md` §4.3, §5 (all), §9.2–§9.4, ADR-0006, and **`docs/K3S_CONTEXT.md` (cluster hard requirements are binding)**.
 
 ## Cluster hard requirements (never violate)
-- Namespaces `aegispulse` (prod) and `aegispulse-dev` (dev) only (ADR-0014). Ingress `ingressClassName: nginx-external`, subdomains `aegispulse`, `aegispulse-api`, and `aegispulse-objects` under `rmwhs.com` (prod) or `rmwhs-dev.space` (dev), one label deep, no apex, `nginx.ingress.kubernetes.io/ssl-redirect: "false"`, and no cert-manager annotations (TLS terminates at Cloudflare).
+- Workloads run in `aegispulse` (prod) and `aegispulse-dev` (dev) only (ADR-0014). `aegispulse-ci-it` (ADR-0025, MB-25) holds only the short-lived pods of the CI integration tests: no application secrets, quota, default-deny NetworkPolicies. Ingress `ingressClassName: nginx-external`, subdomains `aegispulse`, `aegispulse-api`, and `aegispulse-objects` under `rmwhs.com` (prod) or `rmwhs-dev.space` (dev), one label deep, no apex, `nginx.ingress.kubernetes.io/ssl-redirect: "false"`, and no cert-manager annotations (TLS terminates at Cloudflare).
 - Images come from `$CI_REGISTRY_IMAGE` and are referenced by **digest** in overlays. Never use `:latest`.
 - `resources.requests` **and** `limits` for CPU and memory on every container, init container, Job, and CronJob.
 - No `privileged`, no hostPath, no hostNetwork. Pod security: `runAsNonRoot`, `readOnlyRootFilesystem`, drop ALL capabilities, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false`, `automountServiceAccountToken: false`.

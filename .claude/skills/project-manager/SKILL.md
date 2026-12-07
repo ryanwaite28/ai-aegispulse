@@ -51,11 +51,20 @@ Decide with PROJECT.md, in this order:
    - Never weaken an assertion or a security control to pass (§12 rule 18).
 5. **Owner-only fix** (credentials, 🛑 MANUAL, prod access): stop per `decision-protocol`.
 
+## Turnaround (a pipeline is about 70 minutes; make each one count)
+- Before pushing: `scripts/ciops/pipeline.py running` must report nothing running; batch local commits into one push.
+- Verify locally everything that can be verified locally first: `make lint typecheck test-unit`, the touched integration suites, `kubectl kustomize` plus a server-side dry run for manifests, the CI self-tests (`ci/tests/run.sh`) for `ci/` changes.
+- New CI jobs start as `allow_failure` with that stated in the checklist, and become blocking in the slice that makes them green.
+- A failing or flaky job: follow the `ci-triage` skill. No fix without a measurement; say plainly when a cause is not established.
+- When a number or mechanism you reported turns out wrong, correct it in the same place (CHANGELOG, ADR, spec) in the next commit.
+- Reconcile the §11 checklist when a slice lands: an item proven by a pipeline is checked with the pipeline number; an item with an open part stays open and names that part.
+
 ## When to stop for the owner (only these)
 - 🛑 MANUAL steps that are not DONE (§12 rule 19), with the runbook's exact steps.
 - A permission denial for an action the plan needs (e.g. a classifier block on `.env` reads). Hand the exact command to the owner; never work around it.
 - A product or scope decision the `decision-protocol` cannot settle (materially different user value, no rule applies).
 - Destructive or prod-affecting actions (data resets outside local, prod deploys, history rewrites).
+- Any write to GitLab or the cluster beyond what is standing: retrying a failed job is standing; starting a manual job, applying manifests or changing a runner is asked for each time (or handed to the owner as an MB step).
 
 ## Status report (end of each slice; short)
 - What shipped (FRs, files of note) and the commit hash.
