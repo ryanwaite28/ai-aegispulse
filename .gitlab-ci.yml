@@ -686,7 +686,7 @@ sign:images:
     - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_deploy
-  script: [python3 ci/lib/infisical_secrets.py run COSIGN_PRIVATE_KEY COSIGN_PASSWORD -- ./ci/sign.sh]
+  script: [python3 ci/lib/infisical_secrets.py run COSIGN_PRIVATE_KEY COSIGN_PASSWORD COSIGN_PUBLIC_KEY -- ./ci/sign.sh]
 
 # Every pipeline that built images: both environments render with all 15 digests pinned (no cluster access).
 check:deploy-render:

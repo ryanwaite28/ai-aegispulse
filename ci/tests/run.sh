@@ -199,15 +199,30 @@ cat > "$sg/bin/cosign" <<'STUB'
 #!/usr/bin/env bash
 [[ "$1" == login ]] && { cat >/dev/null; exit 0; }
 echo "$*" >> "$SIGN_LOG"
+[[ "$1" == verify-attestation ]] && exit "${ATTESTED:-1}" # 1 = the digest carries no attestation yet
+[[ "$1" == verify ]] && exit "${SIGNED:-1}" # 1 = the digest carries no signature yet
+[[ "$1" == attest && "${ATTEST_FAIL:-0}" == 1 ]] && exit 1
 [[ "${SIGN_FAIL:-0}" == 1 ]] && exit 1
 exit 0
 STUB
 chmod +x "$sg/bin/cosign"
 signrun() { env PATH="$sg/bin:$PATH" SIGN_LOG="$sg/log" CI_REGISTRY=r CI_REGISTRY_USER=u CI_REGISTRY_PASSWORD=p CI_REGISTRY_IMAGE=r/a "$@" "$sg/repo/ci/sign.sh"; }
-expect "sign: every deployed digest is signed" 0 signrun COSIGN_PRIVATE_KEY=k COSIGN_PASSWORD=pw
-expect "sign: keyed, no transparency log, one call per image" 0 test "$(grep -c -- '--use-signing-config=false --tlog-upload=false --key env://COSIGN_PRIVATE_KEY' "$sg/log")" = 2
+keys=(COSIGN_PRIVATE_KEY=k COSIGN_PASSWORD=pw COSIGN_PUBLIC_KEY=pub)
+expect_says "sign: every deployed digest is signed; no SBOM here means no attestation" 0 "2 image digest(s) carry a signature (2 new); SBOM attestations: 0 new, 0 already present" signrun "${keys[@]}"
+expect "sign: keyed, no transparency log, one call per image" 0 test "$(grep -c -- '^sign --yes --use-signing-config=false --tlog-upload=false --key env://COSIGN_PRIVATE_KEY' "$sg/log")" = 2
 expect "sign: missing key refuses" 1 signrun
-expect "sign: a failed signature fails the job" 1 signrun COSIGN_PRIVATE_KEY=k COSIGN_PASSWORD=pw SIGN_FAIL=1
+expect "sign: a missing public key refuses (the attestation check needs it)" 1 signrun COSIGN_PRIVATE_KEY=k COSIGN_PASSWORD=pw
+expect "sign: a failed signature fails the job" 1 signrun "${keys[@]}" SIGN_FAIL=1
+: > "$sg/log"
+expect_says "sign: a digest that already carries a valid signature is not signed again" 0 "carry a signature (0 new)" signrun "${keys[@]}" SIGNED=0
+expect "sign: no second signature was written" 1 grep -q '^sign ' "$sg/log"
+mkdir -p "$sg/repo/ci-out/sbom"; echo '{"bomFormat":"CycloneDX"}' > "$sg/repo/ci-out/sbom/gateway.cdx.json"; : > "$sg/log"
+expect_says "sign: a scanned image's SBOM is attested" 0 "SBOM attestations: 1 new, 0 already present" signrun "${keys[@]}"
+expect "sign: the attestation is a keyed CycloneDX predicate on the digest" 0 grep -q -- "^attest --yes --use-signing-config=false --tlog-upload=false --key env://COSIGN_PRIVATE_KEY --type cyclonedx --predicate ci-out/sbom/gateway.cdx.json r/a/gateway@sha256:" "$sg/log"
+: > "$sg/log"
+expect_says "sign: a digest that already carries an attestation is not attested again" 0 "SBOM attestations: 0 new, 1 already present" signrun "${keys[@]}" ATTESTED=0
+expect "sign: no second attestation was written" 1 grep -q '^attest ' "$sg/log"
+expect_says "sign: a failed attestation fails the job" 1 "SBOM attestation of gateway failed" signrun "${keys[@]}" ATTEST_FAIL=1
 
 # --- release-record.sh (ADR-0026): sign, store, read back; a prod deploy accepts only a verified record ---
 # The store is a directory behind file:// URLs. Needs a real cosign (local runs; the pipeline proves it in
