@@ -1,7 +1,8 @@
 # Dev only (ADR-0015 addendum 2026-12-07): stateless Deployments may also run on the storage node.
 # The worker `optiplex` (4 vCPU) ran at 71-91% CPU during dev verification while `optiplex-tower` (8 vCPU) sat at
 # about 13%. Each Deployment gets a toleration for the storage taint and an equal-weight preference for the storage
-# node, so the scheduler balances them over both nodes by requested resources; the control-plane node stays last.
+# node, so the scheduler picks whichever of the two has the lower share of requested resources (in practice the
+# storage node: pipeline 165 placed all 12 there); the control-plane node stays last.
 # Not patched: ClamAV (its signature PVC is bound to the worker), the data stores, CronJobs and one-off Jobs.
 # Prod does not use this component.
 apiVersion: kustomize.config.k8s.io/v1alpha1

@@ -91,4 +91,10 @@ We will:
   - Prod does not use the component.
   - The §5.4 tier budgets count workload classes, not nodes, so `ci/check-resource-budget.sh` is unaffected.
 - **Accepted risk:** this is Option B above for dev pods: they share memory and page cache with the databases of both environments. It is bounded by the dev pods' memory limits (about 13 GiB in total against 31 GiB on the node, 38% in use on 2026-12-07) and by the namespace quota. If a data store is ever evicted or OOM-killed on this node, remove the component from `overlays/dev`.
-- **Verification:** after the next dev deploy, `kubectl get pods -n aegispulse-dev -o wide` shows stateless pods on both nodes, all four data stores still on `optiplex-tower` with no restart, and `verify:dev:netpol` still refuses every forbidden connection (the policies select pods, not nodes).
+- **Verification:** after the next dev deploy, `kubectl get pods -n aegispulse-dev -o wide` shows where the stateless pods landed, all four data stores still on `optiplex-tower` with no restart, and `verify:dev:netpol` still refuses every forbidden connection (the policies select pods, not nodes).
+- **Observed 2026-12-07, pipeline 165:**
+  - **Placement:** all 12 stateless Deployments landed on `optiplex-tower`, none on `optiplex`. With equal preference the scheduler picks the node with the lower share of requested resources each time, and the tower stayed lower throughout (39% of CPU requested against 70%). So in practice the dev runtimes moved to the tower; only ClamAV, the CronJobs and the one-off Jobs remain on the worker.
+  - **Load during the smoke run:** `optiplex-tower` 16–22% CPU, `optiplex` 45–61% (it also runs workloads outside AegisPulse).
+  - **Data stores:** all four still on the tower, no restart.
+  - **Smoke:** 367 of 367, in about 10 minutes (about 15 before).
+  - **Still slow:** the registry ran at its 1 CPU limit while hashing and its `/livez` took up to 1.7 s. That is the pod's own limit, not node contention.
