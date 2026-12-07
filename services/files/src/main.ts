@@ -2,7 +2,7 @@
 // No business logic here: services own it; adapters only parse and dispatch.
 import { AmqpPublisher, amqpReadyCheck, createAmqpClient } from "@aegispulse/ts-platform/amqp";
 import { JwtVerifier } from "@aegispulse/ts-platform/auth";
-import { InternalServiceClient, registryServiceTokens } from "@aegispulse/ts-platform/http-client";
+import { registryAccess } from "@aegispulse/ts-platform/http-client";
 import { IdempotencyRepository } from "@aegispulse/ts-platform/idempotency";
 import { OutboxRelay, OutboxRepository } from "@aegispulse/ts-platform/outbox";
 import { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
@@ -101,13 +101,7 @@ async function main(): Promise<void> {
     audience: config.JWT_AUDIENCE,
   });
   // Registry calls (tenant status, FR-FILE-01) use files' own SERVICE token (§5.7.4 registry.getTenantSettings).
-  const tokens = registryServiceTokens(config);
-  const registry = new InternalServiceClient("registry", {
-    name: "registry",
-    baseUrl: config.REGISTRY_URL,
-    timeoutMs: 1_000,
-    serviceToken: tokens.token,
-  });
+  const { tokens, registry } = registryAccess(config, 1_000);
   lifecycle.onShutdown("pools", "registry", async () => {
     await registry.close();
     await tokens.close();

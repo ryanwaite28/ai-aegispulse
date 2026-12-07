@@ -12,7 +12,7 @@ import { configSchema, PORT, SERVICE } from "./config.js";
 import { consumeTransactions } from "./adapters/amqp/txn.consumer.js";
 import { SagaClients } from "./clients/saga-clients.js";
 import { ScoreTransactionSaga } from "./service/orchestrators/score-transaction.saga.js";
-import { InternalServiceClient, registryServiceTokens } from "@aegispulse/ts-platform/http-client";
+import { InternalServiceClient, registryAccess } from "@aegispulse/ts-platform/http-client";
 import { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
 
 async function main(): Promise<void> {
@@ -47,13 +47,7 @@ async function main(): Promise<void> {
   lifecycle.onShutdown("consumers", "rabbitmq", () => amqp.close({ drainTimeoutMs: 20_000 }));
 
   // SERVICE token for every callee (svc-orchestrator act[], §5.7.4); per-call timeouts and breakers per §6.5.
-  const tokens = registryServiceTokens(config);
-  const registry = new InternalServiceClient("registry", {
-    name: "registry",
-    baseUrl: config.REGISTRY_URL,
-    timeoutMs: 1_000,
-    serviceToken: tokens.token,
-  });
+  const { tokens, registry } = registryAccess(config, 1_000);
   const scoring = new InternalServiceClient("riskScoring", {
     name: "risk-scoring",
     baseUrl: config.RISK_SCORING_URL,

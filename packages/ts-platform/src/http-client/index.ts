@@ -399,3 +399,21 @@ export function registryServiceTokens(config: {
   });
   return { token: provider.token, warm: () => provider.warm(), close: () => issuer.close() };
 }
+
+/**
+ * The usual pair for a runtime that calls the registry: its SERVICE tokens and a registry client that sends them.
+ * `timeoutMs` is the per-call budget of that client (§6.5), not of token issuance.
+ */
+export function registryAccess(
+  config: Parameters<typeof registryServiceTokens>[0],
+  timeoutMs: number,
+): { readonly tokens: ServiceTokens; readonly registry: InternalServiceClient<"registry"> } {
+  const tokens = registryServiceTokens(config);
+  const registry = new InternalServiceClient("registry", {
+    name: "registry",
+    baseUrl: config.REGISTRY_URL,
+    timeoutMs,
+    serviceToken: tokens.token,
+  });
+  return { tokens, registry };
+}
