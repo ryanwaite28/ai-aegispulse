@@ -29,7 +29,9 @@ runners:
         ephemeral_storage_request = "10Gi"
         ephemeral_storage_limit = "20Gi"
         helper_cpu_limit = "500m"
-        helper_memory_limit = "256Mi"
+        # The helper container extracts and archives job caches. With the cache volume (MB-26) those are real
+        # archives (the Trivy database, the Gradle home), and 256Mi was OOM-killed on the first extract (pipeline 170).
+        helper_memory_limit = "2Gi"
         priority_class_name = "ci-build-low"
         # MB-25 (ADR-0025): only the integration-test jobs ask for this ServiceAccount; it may create pods in
         # namespace aegispulse-ci-it and nothing else. Every other job keeps the namespace default.

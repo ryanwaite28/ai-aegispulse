@@ -31,8 +31,11 @@ ci/lib/k8s-pull-secret.sh create "$ns" "$secret"
 # In the cluster kubedock uses the pod's ServiceAccount. --reverse-proxy: mapped ports listen in this pod.
 # --pre-archive: files copied into a created container (init scripts) are in place before it starts.
 # --request-*: test pods share nodes with other CI work; with the LimitRange's 100m they were starved (pipeline 168).
+# --node-selector: test pods run on the app-compute worker (ADR-0015), never on the control-plane node. The one
+#   RabbitMQ pod that landed there lost its log stream 5 s after start (pipeline 170); every pod on the worker was fine.
 "$kubedock" server --namespace "$ns" --listen-addr 127.0.0.1:2475 --reverse-proxy --pre-archive --disable-dind \
   --image-pull-secrets "$secret" --timeout 5m --reapmax 30m --request-cpu 250m --request-memory 256Mi \
+  --node-selector node-role.kubernetes.io/worker=true \
   --label "aegispulse.io/ci-job=$CI_JOB_ID" > "ci-out/kubedock/$rt.log" 2>&1 &
 kd_pid=$!
 for _ in $(seq 1 30); do

@@ -61,3 +61,47 @@ def test_job_table_collapses_the_build_matrix() -> None:
     assert table[0].split() == ["3", "verify:dev:smoke", "failed", "929s"]
     assert "2 success" in table[1]
     assert "build:images" in table[1]
+
+
+def test_reads_are_retried_after_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+
+    class Response:
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b'{"ok": true}'
+
+    def fake_urlopen(_request: object, timeout: float) -> Response:
+        calls.append(1)
+        if len(calls) < 3:
+            raise TimeoutError("The read operation timed out")
+        return Response()
+
+    monkeypatch.setattr(pipeline.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(pipeline, "RETRY_WAIT_S", 0.0)
+    gl = pipeline.GitLab.__new__(pipeline.GitLab)
+    gl.base = "https://gitlab.example.test/api/v4/projects/1"
+    gl._token = "t"  # noqa: S105 - a placeholder, not a credential
+    assert gl.get("pipelines/1") == {"ok": True}
+    assert len(calls) == 3
+
+
+def test_a_write_is_never_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+
+    def fake_urlopen(_request: object, timeout: float) -> object:
+        calls.append(1)
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(pipeline.urllib.request, "urlopen", fake_urlopen)
+    gl = pipeline.GitLab.__new__(pipeline.GitLab)
+    gl.base = "https://gitlab.example.test/api/v4/projects/1"
+    gl._token = "t"  # noqa: S105 - a placeholder, not a credential
+    with pytest.raises(TimeoutError):
+        gl.post("jobs/1/retry")
+    assert len(calls) == 1

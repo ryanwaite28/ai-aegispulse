@@ -36,6 +36,8 @@ from typing import Any
 
 USER_AGENT = "aegispulse-ops/1.0"  # the edge blocks the default urllib agent
 FINAL = {"success", "failed", "canceled", "skipped", "manual"}
+RETRIES = 6
+RETRY_WAIT_S = 10.0
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z \d\d[OE][+ ]?")
 SECTION = re.compile(r"^section_(start|end):\d+:[\w.-]+\r?")
@@ -98,14 +100,26 @@ class GitLab:
         self._token = token
 
     def _open(self, path: str, method: str = "GET") -> bytes:
+        """One request. Reads are retried on a timeout or a dropped connection (a watcher runs for an hour)."""
         request = urllib.request.Request(
             f"{self.base}/{path}",
             method=method,
             headers={"PRIVATE-TOKEN": self._token, "User-Agent": USER_AGENT},
         )
-        with urllib.request.urlopen(request, timeout=60) as response:
-            body: bytes = response.read()
-            return body
+        attempts = RETRIES if method == "GET" else 1
+        for attempt in range(1, attempts + 1):
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    body: bytes = response.read()
+                    return body
+            except urllib.error.HTTPError as error:
+                if error.code < 500 or attempt == attempts:
+                    raise
+            except (TimeoutError, urllib.error.URLError, ConnectionError):
+                if attempt == attempts:
+                    raise
+            time.sleep(RETRY_WAIT_S * attempt)
+        raise AssertionError("unreachable")
 
     def get(self, path: str) -> Any:
         return json.loads(self._open(path))
@@ -252,6 +266,9 @@ def main(argv: list[str]) -> int:
         return 2
     except urllib.error.HTTPError as error:
         print(f"pipeline.py: GitLab answered {error.code} for {error.url}", file=sys.stderr)
+        return 1
+    except (TimeoutError, urllib.error.URLError, ConnectionError) as error:
+        print(f"pipeline.py: GitLab did not answer after {RETRIES} attempts ({error})", file=sys.stderr)
         return 1
 
 
