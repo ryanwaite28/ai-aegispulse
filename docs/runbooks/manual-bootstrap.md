@@ -28,7 +28,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-10 | OpenObserve org/streams + ingestion token into Infisical (§9.3 7) | Phase 9 observability | OpenObserve admin | **PARTIAL** 2026-11-30: org + ingestion token done (owner-reported); alerts load with `scripts/observability/load_alerts.py` once ntfy exists (Phase 18) and the metrics have data |
 | MB-11 | Cloudflare tunnel hostnames + WAF on both zones (§9.3 6) | Phase 9/10 ingress | Cloudflare admin | **DONE** 2026-12-01 (no change needed): the six hostnames already reach ingress-nginx through the existing tunnel (each returns the nginx 404, verified from outside). Custom WAF rules not configured: free tier with the managed WAF, owner decision recorded in PROJECT.md §5.9; `scripts/cloudflare/edge.py` stays available |
 | MB-12 | GitLab: protections, `dev`/`prod` environments, CI variables, schedules (§9.3 8) | Phase 10 pipeline | GitLab owner | **DONE** 2026-12-01, verified read-only. Protection: `feature/project` (Maintainers push, no force push), `main` (push No one, no force push), `v*` tags; ff-merge, and pipelines must succeed. Environments `dev`/`prod`. Variables: `AEGIS_DEPLOY_SA_TOKEN_DEV` (scope `dev`) and `_PROD` (scope `prod`), both protected and masked. GitLab CE has no protected environments: prod relies on the manual job, the protected branch and the scoped variable |
-| MB-13 | cosign key pair: private key + password in Infisical AegisPulse Dev `/ci` (CI reads them, allowlisted); public key committed as `deploy/cosign.pub`; Infisical identity variables Protected in GitLab (§9.3 9, owner decision 2026-12-06) | Phase 10 sign/deploy | owner | OPEN: steps in the MB-13 section below |
+| MB-13 | cosign key pair in Infisical AegisPulse Dev `/ci`: `COSIGN_PRIVATE_KEY`, `COSIGN_PASSWORD`, `COSIGN_PUBLIC_KEY` (CI reads them, allowlisted); Infisical identity variables Protected in GitLab (§9.3 9, owner decision 2026-12-06) | Phase 10 sign/deploy | owner | **DONE** 2026-12-06 (owner-reported: all three in Infisical `/ci`); first `sign:images` + verified deploy pending |
 | MB-14 | k3s: upgrade the server to the agents' minor; add Tailscale IP to `tls-san` (K3S_CONTEXT §8) | cluster hygiene | cluster admin | **DONE** 2026-11-30 (`tls-san` includes the Tailscale IP; `kubectl get nodes` works without `--tls-server-name`; all nodes v1.36.3) |
 | MB-15 | First `PLATFORM_ADMIN` in dev/prod (FR-TEN-09): set `PLATFORM_ADMIN_BOOTSTRAP_EMAIL` in Infisical `/registry`, re-run `seed.py` (adds the password), run the bootstrap Job at first deploy, then log in and change the password | Phase 9/10 first deploy | operator | **PARTIAL** 2026-11-30: bootstrap email set, seeder re-run (owner-reported); bootstrap Job + first login at first deploy |
 | MB-16 | Infisical `/cases`: `AUDIT_HMAC_KEYS` (`dev-1:`/`prod-1:` + 32 random bytes, base64) and `AUDIT_HMAC_KEY_ID` per environment (ADR-0019). Generated once, **never regenerated or deleted**: entries signed with a key need it to verify | Phase 9 first deploy of cases | Infisical admin | **DONE** 2026-11-30 (dev, prod; owner-reported; never regenerate) |
@@ -188,7 +188,7 @@ Afterwards, re-run the job `verify:dev:netpol`. It now prints each failing targe
 **Report back:** "MB-22 done". The agent confirms it from the next `report:*` and `sonarqube` job logs, which name the folder a key came from, never its value.
 
 ## MB-13 — cosign signing keys (Phase 10, §9.3 step 9; owner decision 2026-12-06: key in Infisical)
-**Why:** CI signs every image, and `ci/deploy.sh` verifies each digest against `deploy/cosign.pub` before applying; prod refuses unsigned digests. The private key and its password live in Infisical, which handles multi-line values. CI reads them with `ci/lib/infisical_secrets.py` (allowlisted in `ci/secrets.tsv`) straight into cosign's environment (`--key env://COSIGN_PRIVATE_KEY`). They are never written to disk, put in argv, or logged.
+**Why:** CI signs every image, and `ci/deploy.sh` verifies each digest against the public key before applying; dev and prod both refuse unsigned digests. All three values live in Infisical, which handles multi-line values. CI reads them with `ci/lib/infisical_secrets.py` (allowlisted in `ci/secrets.tsv`) straight into cosign's environment (`--key env://COSIGN_PRIVATE_KEY`). They are never written to disk, put in argv, or logged.
 
 **Steps:**
 1. **Key pair** (on your Mac):
@@ -200,15 +200,11 @@ Afterwards, re-run the job `verify:dev:netpol`. It now prints each failing targe
 2. **Infisical** AegisPulse Dev → environment `dev` → folder `/ci`:
    - `COSIGN_PRIVATE_KEY`: the whole multi-line contents of `cosign.key`;
    - `COSIGN_PASSWORD`: the password.
-3. **Public key into the repo, then delete the local private key:**
-   ```bash
-   cp ~/aegis-cosign/cosign.pub ~/Developer/ai/AegisPulse/deploy/cosign.pub
-   rm -P ~/aegis-cosign/cosign.key && rm -r ~/aegis-cosign
-   ```
+3. **Public key:** `COSIGN_PUBLIC_KEY` in the same folder (the contents of `cosign.pub`; not secret). Then delete the local private key: `rm -P ~/aegis-cosign/cosign.key && rm -r ~/aegis-cosign`.
 4. **GitLab Admin** → Settings → CI/CD → Variables: set **Protected** on `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID` and `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`. Only protected refs (`feature/project`, `main`, `v*`) may then fetch the signing key, and every job that uses Infisical already runs on them.
 5. **No `COSIGN_*` variables in GitLab:** delete any you created.
 
-**Report back:** "MB-13 done". The agent commits `deploy/cosign.pub` and adds the signing job. Never paste the key or the password.
+**Report back:** "MB-13 done". The agent adds the signing job (`sign:images`) and makes the deploy verify every digest. Never paste the key or the password.
 
 **ZAP (no manual step).** The DAST job builds its own throwaway dev tenant and account each run with the MB-21 platform-admin login, the same way the smoke harness does. It needs no separate scanner credentials. Prod gets only a passive baseline, without credentials.
 

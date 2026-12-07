@@ -1,7 +1,7 @@
 # AegisPulse pipeline (PROJECT.md §9.2). Phase 0 skeleton: .pre, lint, test.
 # Later phases add contract, build, scan, sign, deploy-dev, verify-dev, deploy-prod, verify-prod, release.
 # Logic lives in ci/*.sh (cluster standard K3S_CONTEXT §3.2); keep this file declarative.
-stages: [.pre, lint, test, contract, build, scan, deploy-dev, verify-dev, release]
+stages: [.pre, lint, test, contract, build, scan, sign, deploy-dev, verify-dev, release]
 
 workflow:
   rules:
@@ -225,6 +225,7 @@ include:
     - ci/scan-zap.sh
     - ci/zap-rules.tsv
     - ci/lib/dast_world.py
+    - ci/sign.sh
     - ci/rollback-drill.sh
 
 gitleaks:
@@ -595,6 +596,22 @@ report:defectdojo:
       when: always
   script: [python3 ci/lib/report_upload.py defectdojo]
 
+# §9.2 sign:images (MB-13): sign every digest this pipeline deploys (built or reused) with the project key from
+# Infisical /ci; ci/deploy.sh verifies each one before applying. Same rules as plan:images, so every deploying pipeline
+# signs; protected branches only (the Infisical identity is a Protected variable).
+sign:images:
+  <<: *deploy_tools
+  stage: sign
+  needs: [plan:images, { job: build:images, optional: true }, { job: scan:images, optional: true }]
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
+    - INSTALL_ONLY="cosign" ./ci/install-k8s-tools.sh
+  rules:
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_deploy
+  script: [python3 ci/lib/infisical_secrets.py run COSIGN_PRIVATE_KEY COSIGN_PASSWORD -- ./ci/sign.sh]
+
 # Every pipeline that built images: both environments render with all 15 digests pinned (no cluster access).
 check:deploy-render:
   <<: *deploy_tools
@@ -622,6 +639,7 @@ deploy:dev:
     - plan:images
     - { job: build:images, optional: true }
     - { job: scan:images, optional: true }
+    - { job: sign:images, optional: true }
     - check:deploy-render
     - { job: gitleaks, optional: true }
     - { job: check:guardrails, optional: true }
@@ -646,7 +664,7 @@ deploy:dev:
     - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_deploy
-  script: [./ci/deploy.sh dev]
+  script: [python3 ci/lib/infisical_secrets.py run COSIGN_PUBLIC_KEY -- ./ci/deploy.sh dev] # public key for cosign verify
   artifacts:
     when: always
     paths: [ci-out/releases/]

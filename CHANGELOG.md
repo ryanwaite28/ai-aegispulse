@@ -13,7 +13,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Changed
-- **cosign keys come from Infisical (owner decision 2026-12-06, MB-13).** The private key (multi-line) and its password live in AegisPulse Dev `/ci`. CI reads them through the allowlist straight into cosign's environment (`--key env://`). The public key is committed as `deploy/cosign.pub`, and deploys verify against it. The Infisical identity variables must be Protected in GitLab, so only protected refs can fetch the signing key.
+- **cosign keys come from Infisical (owner decision 2026-12-06, MB-13).** The private key (multi-line), its password and the public key live in AegisPulse Dev `/ci`. CI reads them through the allowlist straight into cosign's environment (`--key env://`). The Infisical identity variables must be Protected in GitLab, so only protected refs can fetch the signing key.
 - **Per-component image scans (slice 10e).**
   - **Earlier start:** `scan:images` is now a 15-job matrix. Each job starts as soon as its own image's build finishes (matrix expression, 1:1 with `build:images`), instead of waiting for all builds and scanning them in sequence.
   - **Reuse:** an unchanged digest whose scan passed within 24 h reuses its cached report and SBOM. New digests, failures, and `REBUILD_ALL` always rescan.
@@ -31,6 +31,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **Image signing (`sign:images`, slice 10g).** Every deploying pipeline signs each deployed digest with cosign v3.1.4 (keyed, no transparency log, key from Infisical). `ci/deploy.sh` verifies every digest before applying, in dev and prod, and refuses unsigned or foreign-key images.
 - **DAST (`verify:dev:zap`, slice 10f).** ZAP 2.17.0 runs a baseline scan of the dev console and an authenticated, active API scan driven by `/v1/openapi.json`, and fails on High alerts.
   - **Credentials:** a throwaway tenant admin is built per run from the dev platform-admin login, so no scanner credential is stored.
   - **Exceptions:** IGNORE lines in `ci/zap-rules.tsv` must be dated and ticketed.

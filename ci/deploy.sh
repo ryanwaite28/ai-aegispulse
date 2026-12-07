@@ -7,7 +7,7 @@
 # A failed rollout re-applies the previous release (ci/rollback.sh, §9.6); migrations are forward-only (NFR-13).
 #   ci/deploy.sh dev|prod          DEPLOY_RENDER_ONLY=1: pin + render + guards only (no cluster), DEPLOY_RENDER_OUT=<file>
 # Env: AEGIS_DEPLOY_SA_TOKEN_DEV | AEGIS_DEPLOY_SA_TOKEN_PROD (masked, protected; MB-12), optional K8S_API_SERVER,
-# K8S_CA_CERT (defaults: in-cluster API and the job pod's CA), COSIGN_PUBLIC_KEY (required for prod), GitLab predefined
+# K8S_CA_CERT (defaults: in-cluster API and the job pod's CA), COSIGN_PUBLIC_KEY (required; Infisical /ci), GitLab predefined
 # CI_* variables. The token is written to a 0600 kubeconfig only; it never appears in argv or output.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -40,18 +40,18 @@ if [[ "${DEPLOY_RENDER_ONLY:-0}" == 1 ]]; then # offline check: pinning + render
   cp "$work/render.yaml" "${DEPLOY_RENDER_OUT:-/dev/null}"
   echo "deploy [$env]: render-only OK (${#digest[@]} images pinned)"; exit 0
 fi
-# --- 2. signatures (§9.2 step 2): required for prod; dev runs unsigned until the sign stage exists (Phase 10)
-if [[ -n "${COSIGN_PUBLIC_KEY:-}" ]]; then
-  for name in "${!digest[@]}"; do
-    cosign verify --key env://COSIGN_PUBLIC_KEY "$registry/$name@${digest[$name]}" >/dev/null \
-      || { echo "deploy: signature check failed for $name" >&2; exit 1; }
-  done
-  echo "deploy: ${#digest[@]} image signatures verified"
-elif [[ "$env" == prod ]]; then
-  echo "deploy: prod requires COSIGN_PUBLIC_KEY (signed digests only, §9.2)" >&2; exit 1
-else
-  echo "deploy: WARNING dev images are not signed yet (sign:images arrives later in Phase 10)"
-fi
+# --- 2. signatures (§9.2 step 2, MB-13): every digest must carry a valid signature from the project key, in dev and
+# prod alike. The public key comes from Infisical /ci via ci/lib/infisical_secrets.py (the CI job wraps this script).
+[[ -n "${COSIGN_PUBLIC_KEY:-}" ]] \
+  || { echo "deploy: COSIGN_PUBLIC_KEY unavailable (Infisical /ci, MB-13); refusing to deploy unverified images" >&2; exit 1; }
+# shellcheck source=ci/lib/cosign.sh
+. ci/lib/cosign.sh
+cosign_login
+for name in "${!digest[@]}"; do
+  cosign verify "${COSIGN_VERIFY_FLAGS[@]}" --key env://COSIGN_PUBLIC_KEY "$registry/$name@${digest[$name]}" >/dev/null 2>&1 \
+    || { echo "deploy: signature check failed for $name (unsigned, or not signed with the project key)" >&2; exit 1; }
+done
+echo "deploy: ${#digest[@]} image signatures verified"
 
 # shellcheck source=ci/lib/kube-login.sh
 . ci/lib/kube-login.sh

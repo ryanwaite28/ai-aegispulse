@@ -88,6 +88,7 @@ def test_shipped_allowlist_holds_only_ci_credentials() -> None:
         "ALLURE_SECURITY_PASS",
         "COSIGN_PRIVATE_KEY",
         "COSIGN_PASSWORD",
+        "COSIGN_PUBLIC_KEY",
     }
     assert all(folders and all(f.startswith("/") for f in folders) for folders in allowed.values())
 

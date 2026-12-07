@@ -31,9 +31,17 @@ if want kubectl; then
   echo "ebbd080e7c2e275093b55915722043257eb24004363e20acb3c4d71919f88336  $work/kubectl" | sha256sum -c --quiet -
   install -m 0755 "$work/kubectl" "$bin/kubectl"
 fi
+# cosign (sign:images, ci/deploy.sh verify; MB-13), bare binary v3.1.4 (2026-10-20), sha256 from cosign_checksums.txt.
+if want cosign; then
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o "$work/cosign" \
+    "https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64"
+  echo "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $work/cosign" | sha256sum -c --quiet -
+  install -m 0755 "$work/cosign" "$bin/cosign"
+fi
 # sed -n 1p reads all input (head -1 closes the pipe early: SIGPIPE, exit 141 under pipefail, deploy:dev pipeline 93)
 if want kustomize; then kustomize version; fi
 if want kubeconform; then kubeconform -v; fi
 if want trivy; then trivy --version | sed -n 1p; fi
 if want kubectl; then kubectl version --client | sed -n 1p; fi
 if want syft; then syft version | sed -n 2p; fi
+if want cosign; then cosign version 2>&1 | sed -n "/GitVersion/p"; fi

@@ -182,5 +182,23 @@ expect "zap exceptions: expired IGNORE fails" 1 "$ci/check-exceptions.sh" "$zr/o
 expect "zap exceptions: the shipped rules file validates" 0 "$ci/check-exceptions.sh" "$ci/zap-rules.tsv"
 expect "scan-zap: prod is refused (active scans never target prod)" 1 "$ci/scan-zap.sh" prod
 
+# --- sign.sh (stub cosign records its arguments; no registry) ---
+sg="$tmp/sign"; mkdir -p "$sg/repo/ci-out/digests" "$sg/bin"
+cp -R "$ci" "$sg/repo/ci"; printf 'gateway\tx\tx\nevents\tx\tx\n' > "$sg/repo/ci/images.tsv"
+for n in gateway events; do printf 'sha256:%s' "$(printf 'a%.0s' {1..64})" > "$sg/repo/ci-out/digests/$n"; done
+cat > "$sg/bin/cosign" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == login ]] && { cat >/dev/null; exit 0; }
+echo "$*" >> "$SIGN_LOG"
+[[ "${SIGN_FAIL:-0}" == 1 ]] && exit 1
+exit 0
+STUB
+chmod +x "$sg/bin/cosign"
+signrun() { env PATH="$sg/bin:$PATH" SIGN_LOG="$sg/log" CI_REGISTRY=r CI_REGISTRY_USER=u CI_REGISTRY_PASSWORD=p CI_REGISTRY_IMAGE=r/a "$@" "$sg/repo/ci/sign.sh"; }
+expect "sign: every deployed digest is signed" 0 signrun COSIGN_PRIVATE_KEY=k COSIGN_PASSWORD=pw
+expect "sign: keyed, no transparency log, one call per image" 0 test "$(grep -c -- '--use-signing-config=false --tlog-upload=false --key env://COSIGN_PRIVATE_KEY' "$sg/log")" = 2
+expect "sign: missing key refuses" 1 signrun
+expect "sign: a failed signature fails the job" 1 signrun COSIGN_PRIVATE_KEY=k COSIGN_PASSWORD=pw SIGN_FAIL=1
+
 echo; echo "ci self-tests: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
