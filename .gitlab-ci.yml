@@ -676,6 +676,7 @@ deploy:dev:
 verify:dev:smoke:
   <<: *node
   stage: verify-dev
+  tags: [aegis-build] # the tower runner: the suite's own load stays off the node that hosts dev (optiplex)
   needs: [deploy:dev]
   environment:
     name: dev
@@ -714,6 +715,7 @@ verify:dev:netpol:
 # (ci/lib/dast_world.py), so no standing scanner credential exists. Exit 2 = MB-21 variables missing (allowed).
 verify:dev:zap:
   stage: verify-dev
+  tags: [aegis-build] # as verify:dev:smoke: the scanner must not compete for CPU with the system it scans
   image:
     name: zaproxy/zap-stable:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af
     entrypoint: [""]

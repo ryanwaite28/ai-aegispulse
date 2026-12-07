@@ -188,6 +188,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - FR-AUD-02 states that platform-scope events chain under the platform tenant.
 
 ### Fixed
+- **Dev answered 503 on every route for seconds at a time (pipelines 154–158).**
+  - **Cause:** the nine Node and Python services still had the default 1 s probe timeout and left their Service after two missed readiness probes. On a CPU-throttled node the single gateway replica dropped out, and the ingress returned an HTML 503 for every route. This, not the token renewal below, was the main source of the smoke timeouts and of ZAP's shifting "SQL Injection" list (58 such 503s in one scan).
+  - **Fix:** 3 s probe timeouts and three missed readiness probes, as the JVM services got on 2026-12-06. `verify:dev:smoke` and `verify:dev:zap` now run on the tower runner (`aegis-build`), so the tests no longer compete for CPU with the node that hosts dev.
 - **Dev 503s during verification: a service's own token renewal failed user requests (FR-TEN-07; pipelines 154–157).**
   - **Symptom:** `verify:dev:smoke` failed with `503 DEPENDENCY_UNAVAILABLE` and 60 s timeouts (7 of 367 tests in pipeline 157), and `verify:dev:zap` reported "SQL Injection" (rule 40018) on a different set of endpoints in every run.
   - **Cause:** `ServiceTokenProvider` made every caller wait for a new SERVICE token once the current one was within 60 s of expiry. Issuing one costs the registry an Argon2id check, which queues behind login bursts (two at a time). The 3 s issuance timeout then failed the request, although the current token was still valid. ZAP's boolean test read the scattered 503s (27 endpoints in one scan) as injectable parameters.

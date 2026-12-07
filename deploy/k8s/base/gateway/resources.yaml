@@ -104,24 +104,30 @@ spec:
             limits:
               cpu: 500m
               memory: 384Mi
+          # Probe timeouts (2026-12-07): 3 s, and three missed readiness probes before the pod leaves its Service. With the
+          # 1 s default and two misses, a CPU-throttled single replica dropped out for seconds at a time and the ingress
+          # answered 503 for every route (pipelines 154-158: smoke timeouts, ZAP false positives).
           livenessProbe:
             httpGet:
               path: /livez
               port: 8080
             periodSeconds: 10
             failureThreshold: 3
+            timeoutSeconds: 3
           readinessProbe:
             httpGet:
               path: /readyz
               port: 8080
             periodSeconds: 5
-            failureThreshold: 2
+            failureThreshold: 3
+            timeoutSeconds: 3
           startupProbe:
             httpGet:
               path: /livez
               port: 8080
             periodSeconds: 2
             failureThreshold: 30
+            timeoutSeconds: 3
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
