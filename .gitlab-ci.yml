@@ -401,6 +401,23 @@ secret_detection:
   rules:
     - !reference [.full-run, rules]
     - changes: *paths_sast
+  # Scope: the commits this pipeline introduces (MR diff, else the push range, else the head commit). Without it the
+  # analyzer re-reports fakes in commits already on the branch (pipeline 119: a test fixture removed from the tree,
+  # in commit 30c7927), which no code change can clear and history rewrites are not allowed. Full-history coverage
+  # stays with the gitleaks job (.pre, every pipeline, reviewed .gitleaks.toml). ADR-0007 addendum.
+  script:
+    - |
+      zero=0000000000000000000000000000000000000000
+      if [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        SECRET_DETECTION_LOG_OPTIONS="${CI_MERGE_REQUEST_DIFF_BASE_SHA}..${CI_COMMIT_SHA}"
+      elif [ -n "${CI_COMMIT_BEFORE_SHA:-}" ] && [ "$CI_COMMIT_BEFORE_SHA" != "$zero" ] && git cat-file -e "${CI_COMMIT_BEFORE_SHA}^{commit}" 2>/dev/null; then
+        SECRET_DETECTION_LOG_OPTIONS="${CI_COMMIT_BEFORE_SHA}..${CI_COMMIT_SHA}"
+      else
+        SECRET_DETECTION_LOG_OPTIONS="-1 ${CI_COMMIT_SHA}"
+      fi
+      export SECRET_DETECTION_LOG_OPTIONS
+      echo "secret_detection: scanning git log ${SECRET_DETECTION_LOG_OPTIONS}"
+      /analyzer run
   artifacts: { expire_in: 90 days }
 
 # Blocking gate over the three reports: Critical/High (any severity for secrets) fails unless time-boxed in

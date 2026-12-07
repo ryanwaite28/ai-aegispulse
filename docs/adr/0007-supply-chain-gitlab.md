@@ -42,6 +42,8 @@ The source requires Gitleaks, SonarQube, Trivy, and OWASP ZAP. The cluster stand
   - The Container Scanning template is the same Trivy engine as `scan:images`, which already scans every deployed digest, so it is not included.
 - **`deploy:dev` needs every gate** (lint, test, contract, SAST, dependency and image scans) as optional needs. With `needs`, a job does not wait for earlier stages, so before this change a failing test did not stop the dev deploy.
 
+**Secret Detection scope (2026-12-06):** GitLab Secret Detection scans only the commits each pipeline introduces: the MR diff, else the push range, else the head commit. Without the scope it re-reported a fake fixture from commit `30c7927`, which was already removed from the tree. A finding like that can't be fixed in code, and history rewrites are not allowed, so it would block every pipeline. Full-history secret scanning remains the `gitleaks` job (every pipeline, reviewed `.gitleaks.toml`). Secrets are still never excepted.
+
 **Consequence:** Ultimate-only views (MR security widget, vulnerability report) are not available. The JSON reports are kept as 90-day artifacts and are the evidence.
 
 ## Verification
