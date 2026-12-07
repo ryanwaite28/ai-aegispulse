@@ -12,8 +12,7 @@ import { configSchema, PORT, SERVICE } from "./config.js";
 import { consumeTransactions } from "./adapters/amqp/txn.consumer.js";
 import { SagaClients } from "./clients/saga-clients.js";
 import { ScoreTransactionSaga } from "./service/orchestrators/score-transaction.saga.js";
-import { ServiceTokenProvider } from "@aegispulse/ts-platform/auth";
-import { InternalServiceClient } from "@aegispulse/ts-platform/http-client";
+import { InternalServiceClient, registryServiceTokens } from "@aegispulse/ts-platform/http-client";
 import { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
 
 async function main(): Promise<void> {
@@ -48,22 +47,7 @@ async function main(): Promise<void> {
   lifecycle.onShutdown("consumers", "rabbitmq", () => amqp.close({ drainTimeoutMs: 20_000 }));
 
   // SERVICE token for every callee (svc-orchestrator act[], §5.7.4); per-call timeouts and breakers per §6.5.
-  const registryAuth = new InternalServiceClient("registry", {
-    name: "registry",
-    baseUrl: config.REGISTRY_URL,
-    // Issuing a SERVICE token costs the registry an Argon2id check that may queue up to 10 s behind logins. A shorter
-    // timeout abandons that work and asks again, which makes a busy registry busier (dev, 2026-12-07).
-    timeoutMs: 15_000,
-  });
-  const tokens = new ServiceTokenProvider({
-    clientId: config.SERVICE_CLIENT_ID,
-    clientSecret: config.SERVICE_CLIENT_SECRET,
-    issue: (input) =>
-      registryAuth.invoke<"issueClientCredentialsToken", { accessToken: string; expiresIn: number }>(
-        "issueClientCredentialsToken",
-        input,
-      ),
-  });
+  const tokens = registryServiceTokens(config);
   const registry = new InternalServiceClient("registry", {
     name: "registry",
     baseUrl: config.REGISTRY_URL,
@@ -83,7 +67,7 @@ async function main(): Promise<void> {
     serviceToken: tokens.token,
   });
   lifecycle.onShutdown("pools", "clients", async () => {
-    await Promise.all([registry.close(), registryAuth.close(), scoring.close(), cases.close()]);
+    await Promise.all([registry.close(), tokens.close(), scoring.close(), cases.close()]);
   });
   const saga = new ScoreTransactionSaga(
     new SagaClients(TenantSettingsCache.forRegistry(registry), registry, scoring, cases),
@@ -97,9 +81,7 @@ async function main(): Promise<void> {
   lifecycle
     .onShutdown("http", "fastify", () => app.close())
     .onShutdown("telemetry", "otel", () => telemetry.shutdown());
-  // Fetch the SERVICE token now, so the first request after a deploy does not wait for it. Failure is not fatal:
-  // the next caller asks again.
-  void tokens.token().catch(() => undefined);
+  tokens.warm();
   health.markRunning();
   logger.info({ port: PORT }, "orchestrator ready");
 }

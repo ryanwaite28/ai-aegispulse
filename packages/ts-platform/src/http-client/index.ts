@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import CircuitBreaker from "opossum";
 import { Pool, type Dispatcher } from "undici";
 import type { ServiceAction } from "@aegispulse/contracts/generated/ts/service-actions.ts";
+import { ServiceTokenProvider } from "../auth/index.js";
 import { PermanentError, TransientError, type ErrorCode, type ErrorDetail } from "../errors/index.js";
 import { getContext } from "../logging/context.js";
 
@@ -358,4 +359,43 @@ export class InternalServiceClient<S extends ServiceName> {
   close(): Promise<void> {
     return this.http.close();
   }
+}
+
+// ── SERVICE token wiring (FR-TEN-07) ──────────────────────────────────────────
+
+/**
+ * Issuing a SERVICE token costs the registry an Argon2id check that may queue up to 10 s behind logins. A shorter
+ * timeout abandons that work and asks again, which makes a busy registry busier (dev, 2026-12-07).
+ */
+export const SERVICE_TOKEN_ISSUE_TIMEOUT_MS = 15_000;
+
+export interface ServiceTokens {
+  /** Pass as `serviceToken` to every InternalServiceClient of the runtime. */
+  readonly token: () => Promise<string>;
+  /** Fetch the token at start-up, so the first request after a deploy does not wait for it. */
+  warm(): void;
+  close(): Promise<void>;
+}
+
+/** The runtime's SERVICE token (from its typed env config), issued by the registry's unauthenticated `issueClientCredentialsToken` action. */
+export function registryServiceTokens(config: {
+  readonly REGISTRY_URL: string;
+  readonly SERVICE_CLIENT_ID: string;
+  readonly SERVICE_CLIENT_SECRET: string;
+}): ServiceTokens {
+  const issuer = new InternalServiceClient("registry", {
+    name: "registry",
+    baseUrl: config.REGISTRY_URL,
+    timeoutMs: SERVICE_TOKEN_ISSUE_TIMEOUT_MS,
+  });
+  const provider = new ServiceTokenProvider({
+    clientId: config.SERVICE_CLIENT_ID,
+    clientSecret: config.SERVICE_CLIENT_SECRET,
+    issue: (input) =>
+      issuer.invoke<"issueClientCredentialsToken", { accessToken: string; expiresIn: number }>(
+        "issueClientCredentialsToken",
+        input,
+      ),
+  });
+  return { token: provider.token, warm: () => provider.warm(), close: () => issuer.close() };
 }

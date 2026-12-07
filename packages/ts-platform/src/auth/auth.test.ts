@@ -226,6 +226,28 @@ describe("ServiceTokenProvider (FR-TEN-07)", () => {
     expect(await provider.token()).toBe("t5");
   });
 
+  it("FR-TEN-07 warm() fetches ahead of the first caller and swallows a failure", async () => {
+    let calls = 0;
+    let down = true;
+    const provider = new ServiceTokenProvider({
+      clientId: "svc-files",
+      clientSecret: "secret-secret-secret",
+      issue: async () => {
+        calls++;
+        if (down) throw new Error("registry down");
+        return { accessToken: "t", expiresIn: 900 };
+      },
+    });
+    provider.warm();
+    await new Promise((r) => setImmediate(r));
+    expect(calls).toBe(1);
+    down = false;
+    provider.warm();
+    await new Promise((r) => setImmediate(r));
+    expect(await provider.token()).toBe("t");
+    expect(calls).toBe(2);
+  });
+
   it("FR-TEN-07 the renewal window never exceeds half the token lifetime", async () => {
     let now = 0;
     let calls = 0;

@@ -239,6 +239,11 @@ export class ServiceTokenProvider {
     return this.renew();
   };
 
+  /** Fetches the token ahead of the first request (call at start-up). Failure is not fatal: the next caller asks again. */
+  warm(): void {
+    this.token().catch(() => undefined);
+  }
+
   private renew(): Promise<string> {
     this.inflight ??= this.fetch().finally(() => {
       this.inflight = undefined;

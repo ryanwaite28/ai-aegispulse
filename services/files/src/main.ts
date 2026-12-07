@@ -1,8 +1,8 @@
 // files composition root: config → telemetry → logs → owned clients → probes → outbox relay → HTTP routes.
 // No business logic here: services own it; adapters only parse and dispatch.
 import { AmqpPublisher, amqpReadyCheck, createAmqpClient } from "@aegispulse/ts-platform/amqp";
-import { JwtVerifier, ServiceTokenProvider } from "@aegispulse/ts-platform/auth";
-import { InternalServiceClient } from "@aegispulse/ts-platform/http-client";
+import { JwtVerifier } from "@aegispulse/ts-platform/auth";
+import { InternalServiceClient, registryServiceTokens } from "@aegispulse/ts-platform/http-client";
 import { IdempotencyRepository } from "@aegispulse/ts-platform/idempotency";
 import { OutboxRelay, OutboxRepository } from "@aegispulse/ts-platform/outbox";
 import { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
@@ -101,22 +101,7 @@ async function main(): Promise<void> {
     audience: config.JWT_AUDIENCE,
   });
   // Registry calls (tenant status, FR-FILE-01) use files' own SERVICE token (§5.7.4 registry.getTenantSettings).
-  const registryAuth = new InternalServiceClient("registry", {
-    name: "registry",
-    baseUrl: config.REGISTRY_URL,
-    // Issuing a SERVICE token costs the registry an Argon2id check that may queue up to 10 s behind logins. A shorter
-    // timeout abandons that work and asks again, which makes a busy registry busier (dev, 2026-12-07).
-    timeoutMs: 15_000,
-  });
-  const tokens = new ServiceTokenProvider({
-    clientId: config.SERVICE_CLIENT_ID,
-    clientSecret: config.SERVICE_CLIENT_SECRET,
-    issue: (input) =>
-      registryAuth.invoke<"issueClientCredentialsToken", { accessToken: string; expiresIn: number }>(
-        "issueClientCredentialsToken",
-        input,
-      ),
-  });
+  const tokens = registryServiceTokens(config);
   const registry = new InternalServiceClient("registry", {
     name: "registry",
     baseUrl: config.REGISTRY_URL,
@@ -125,7 +110,7 @@ async function main(): Promise<void> {
   });
   lifecycle.onShutdown("pools", "registry", async () => {
     await registry.close();
-    await registryAuth.close();
+    await tokens.close();
   });
   const tenantSettings = TenantSettingsCache.forRegistry(registry);
   const presigner = createPresigner(config);
@@ -202,9 +187,7 @@ async function main(): Promise<void> {
   lifecycle
     .onShutdown("http", "fastify", () => app.close())
     .onShutdown("telemetry", "otel", () => telemetry.shutdown());
-  // Fetch the SERVICE token now, so the first request after a deploy does not wait for it. Failure is not fatal:
-  // the next caller asks again.
-  void tokens.token().catch(() => undefined);
+  tokens.warm();
   health.markRunning();
   logger.info({ port: PORT }, "files ready");
 }
