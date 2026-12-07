@@ -346,16 +346,76 @@ contract:
     - changes: *paths_contract
   script: [./ci/contract.sh]
 
+# §9.2 test:integration:* (slice 10h, ADR-0025): the Testcontainers suites, through kubedock (no Docker daemon in CI).
+# They run as ServiceAccount aegispulse-ci-it (MB-25), which may create pods in namespace aegispulse-ci-it only, and
+# need the migrate image digest, so they sit after the build. Coverage and JUnit go to sonarqube and the test reports.
+# allow_failure while the suites are being brought up on kubedock; they become blocking once green (PROJECT.md §11 10h).
+.integration: &integration
+  stage: scan
+  tags: [aegis-build]
+  allow_failure: true
+  needs:
+    - plan:images
+    - job: build:images
+      optional: true
+      parallel:
+        matrix:
+          - IMAGE: [migrate]
+  # variables are set per job below: a YAML merge does not combine the runtime template's variables with these
+  artifacts:
+    when: always
+    paths: [ci-out/junit/, ci-out/coverage/, ci-out/kubedock/]
+    expire_in: 30 days
+
+test:integration:node:
+  <<: [*node, *integration]
+  before_script:
+    - apk add --no-cache bash git curl
+    - corepack enable pnpm
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_node
+  variables:
+    KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: aegispulse-ci-it
+  script: [./ci/test-integration.sh node]
+
+test:integration:python:
+  <<: [*python, *integration]
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_python
+  variables:
+    UV_CACHE_DIR: .cache/uv
+    KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: aegispulse-ci-it
+  script: [./ci/test-integration.sh python]
+
+test:integration:java:
+  <<: [*java, *integration]
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_java
+  variables:
+    GRADLE_USER_HOME: .gradle-home
+    KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: aegispulse-ci-it
+  script: [./ci/test-integration.sh java]
+
 # §9.2 sonarqube / NFR-14 (ADR-0024): shared in-cluster SonarQube, quality gate wait=true (blocking; deploy:dev needs it).
 # Coverage from the test jobs' artifacts; Java bytecode compiled here (MB-23 artifact limit). Exit 2 = not configured.
 sonarqube:
   <<: *java
-  stage: contract
+  stage: scan # after the integration suites, whose coverage it reads (they need the migrate image from the build)
   tags: [aegis-build] # scanner JVM + JS analysis need memory
   needs:
     - { job: test:node, optional: true }
     - { job: test:python, optional: true }
     - { job: test:java, optional: true }
+    - { job: test:integration:node, optional: true }
+    - { job: test:integration:python, optional: true }
+    - { job: test:integration:java, optional: true }
   variables:
     GRADLE_USER_HOME: .gradle-home
     SONAR_USER_HOME: .cache/sonar

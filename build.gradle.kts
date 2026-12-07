@@ -52,6 +52,19 @@ subprojects {
                 html.required.set(false)
             }
         }
+        // Integration coverage (ADR-0025): modules that define `integrationTest` get a JaCoCo XML report for it too
+        // (build/reports/jacoco/jacocoIntegrationTestReport/); ci/test-integration.sh hands it to SonarQube.
+        tasks.register<JacocoReport>("jacocoIntegrationTestReport") {
+            executionData(layout.buildDirectory.file("jacoco/integrationTest.exec"))
+            sourceSets(project.extensions.getByType<SourceSetContainer>()["main"])
+            reports {
+                xml.required.set(true)
+                html.required.set(false)
+            }
+        }
+        tasks.withType<Test>().matching { it.name == "integrationTest" }.configureEach {
+            finalizedBy("jacocoIntegrationTestReport")
+        }
 
         extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
             java {

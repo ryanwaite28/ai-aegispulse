@@ -33,6 +33,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Lint:** check 5b now requires Universal Auth via the namespace's own credentials Secret, and fails if a workload reads that Secret.
 
 ### Added
+- **Integration suites in the pipeline (slice 10h, ADR-0025): `test:integration:{node,java,python}`.** `ci/test-integration.sh` starts kubedock 0.23.0 (`ci/install-kubedock.sh`, pinned and checksummed) inside the job, which runs as ServiceAccount `aegispulse-ci-it`, and points Testcontainers at it; the migrate image is the pipeline's digest; a registry pull Secret made from the job token exists only while the job runs (`ci/lib/k8s-pull-secret.sh`). JUnit and coverage go to the test reports and to `sonarqube`, which moved to the `scan` stage. Java modules produce `jacocoIntegrationTestReport`. **Not yet run in a pipeline; the jobs are `allow_failure` until green.** Locally, `cases`: integration coverage 93.1%, unit 8.9%.
 - **Image signing (`sign:images`, slice 10g).** Every deploying pipeline signs each deployed digest with cosign v3.1.4 (keyed, no transparency log, key from Infisical). `ci/deploy.sh` verifies every digest before applying, in dev and prod, and refuses unsigned or foreign-key images.
 - **DAST (`verify:dev:zap`, slice 10f).** ZAP 2.17.0 runs a baseline scan of the dev console and an authenticated, active API scan driven by `/v1/openapi.json`, and fails on High alerts.
   - **Credentials:** a throwaway tenant admin is built per run from the dev platform-admin login, so no scanner credential is stored.
