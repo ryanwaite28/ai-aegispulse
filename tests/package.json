@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:integration": "vitest run --dir . .integration.test",
+    "test:integration": "vitest run --dir . .integration.test --testTimeout=60000",
     "test:e2e": "vitest run --config vitest.e2e.config.ts"
   },
   "devDependencies": {

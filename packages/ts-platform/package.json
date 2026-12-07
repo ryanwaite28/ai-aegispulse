@@ -73,7 +73,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --dir src",
-    "test:integration": "vitest run --dir tests/integration"
+    "test:integration": "vitest run --dir tests/integration --testTimeout=60000"
   },
   "dependencies": {
     "@aegispulse/contracts": "workspace:*",

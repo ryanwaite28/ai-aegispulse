@@ -20,6 +20,7 @@ from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.network import Network
+from testcontainers.core.waiting_utils import wait_for_logs
 from testcontainers.postgres import PostgresContainer
 from testcontainers.rabbitmq import RabbitMqContainer
 
@@ -93,6 +94,20 @@ async def pool(postgres_conninfo: str) -> AsyncIterator[AsyncConnectionPool[Asyn
         yield p
 
 
+class _RabbitMq(RabbitMqContainer):
+    """RabbitMQ that is ready when the broker says so in its log.
+
+    The module's probe opens an AMQP connection and retries only on a refused connection. On the CI container runtime
+    (kubedock, ADR-0025) a mapped port is a proxy that accepts before the broker listens, so the first attempt ends in
+    a handshake timeout, which the probe treats as fatal (pipeline 168). The `broker` fixture retries its own
+    connection afterwards on both runtimes.
+    """
+
+    def readiness_probe(self) -> bool:
+        wait_for_logs(self, "Server startup complete", timeout=180)
+        return True
+
+
 def _rabbitctl(container: RabbitMqContainer, *args: str) -> None:
     code, output = container.get_wrapped_container().exec_run(["rabbitmqctl", "-q", *args], user="rabbitmq")
     if code != 0:
@@ -101,7 +116,7 @@ def _rabbitctl(container: RabbitMqContainer, *args: str) -> None:
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def broker() -> AsyncIterator[Broker]:
-    with RabbitMqContainer("rabbitmq:4.4.1-management-alpine") as container:
+    with _RabbitMq("rabbitmq:4.4.1-management-alpine") as container:
         host, port = container.get_container_host_ip(), container.get_exposed_port(5672)
         admin_url = f"amqp://guest:guest@{host}:{port}/"
         deadline = time.monotonic() + 60
