@@ -3482,7 +3482,9 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
     - **Tested:** a local registry experiment pinned the cosign v3 flags (sign and verify OK, foreign key rejected), plus 4 self-tests.
     - **Main/tags:** they promote digests that were already signed on `feature/project`; prod verifies the same signatures.
     - **Pipeline 155:** `sign: 15 image digest(s) signed`, then `deploy: 15 image signatures verified` before the dev apply.
-- [ ] ZAP baseline against console + ZAP API scan with `/v1/openapi.json` using a DAST service account; rules file `ci/zap-rules.tsv`; fail on High
+    - **Still open:** verification in a prod deploy (after promotion). Pipelines 156–165 repeat the dev result.
+- [x] ZAP baseline against console + ZAP API scan with `/v1/openapi.json` using a DAST service account; rules file `ci/zap-rules.tsv`; fail on High
+  - **2026-12-07, in the pipeline:** `verify:dev:zap` passed in pipelines 162–165 with no High alert (165: Info 11, Low 12, Medium 2), reports imported into DefectDojo. The High "SQL Injection" alerts of pipelines 154–161 were the ingress rate limit answering 503; the scan is held to 16 requests/s and the limit is unchanged ([evidence](docs/evidence/phase-10-dev-verification.md)).
   - **2026-12-06 (slice 10f):**
     - **`verify:dev:zap` (`ci/scan-zap.sh`):** ZAP 2.17.0, pinned by digest. It runs a passive baseline of the console and an authenticated, active OpenAPI scan of the API, capped at 12 min, and fails on High.
     - **Credentials:** instead of a DAST service account, a throwaway tenant admin is built per run from the MB-21 login (`ci/lib/dast_world.py`, tests).
@@ -3493,7 +3495,8 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 
 #### Workstream: Process
 - [ ] Protected branches/tags (§9.8: `main` fast-forward only, `feature/project` no force-push), MR approval rule, pipeline-must-succeed; workflow rules: `deploy-dev` for `feature/project` and `hotfix/*` only, `deploy-prod` for `main` and `v*` only, no `build` on `main` (digest reuse), asserted by `check:guardrails`
-- [ ] Rollback drill executed
+- [x] Rollback drill executed
+  - **2026-12-07, executed on dev (pipeline 165, job 2492): PASS.** Rollback to the previous verified release (`ca548da`) in 79 s, roll forward to `c10e329` in 44 s; every Deployment Ready and every image equal to the release's digest at both steps; data stores untouched. Log in [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md). The rollback target is the last release of a fully green pipeline, so a release whose verification failed (pipeline 164) is skipped. A prod drill follows prod promotion.
   - **2026-12-02:** `drill:dev:rollback` (manual, `ci/rollback-drill.sh`) rolls back to the release `deploy:dev` replaced (`previous.json`), checks that every Deployment and CronJob image equals that release's digests and that Deployments are Ready, rolls forward and checks again, and prints both durations.
     - **Outcomes:** exit 2 when there is nothing to drill. The image check was tested read-only against the live dev objects: 13 images matched, and an altered digest was caught.
     - **Pending:** the first execution.

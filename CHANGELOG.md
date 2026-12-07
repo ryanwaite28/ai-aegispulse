@@ -150,6 +150,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Catalog:** `AUDIT_HMAC_KEYS` and `AUDIT_HMAC_KEY_ID` (external, MB-16).
 
 ### Status
+- **Phase 10 dev verification is green without a retry (pipeline 165, `c10e329`) and the rollback drill passed on dev** (back in 79 s, forward in 44 s). Evidence: [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md). Phase 10 stays IN PROGRESS: prod promotion, `verify:prod:*`, the `main` pipeline and the process items are open.
 - **Phase 10 interim evidence** ([phase-10abd](docs/evidence/phase-10abd.md)): first dev deploys, all 13 services Ready, telemetry 200s, content-keyed image reuse, LAN registry path (pulls 20–58 s, previously 7 min). Pipeline 101 is green.
 - **Phase 10a builds verified on the dedicated runner** (pipeline 87, `7dd64c4`, 26/26 green). All 15 images were built and pushed on `optiplex-tower`: Node images 1.5–3.7 min, Java images about 5 min, previously 22–35 min. No data-store restarts or evictions on the node.
 - Phases 7 and 8 are **COMPLETE** on `feature/project` (pipeline #51 green at `6f6c1da`): [phase-08](docs/evidence/phase-08.md), [phase-07](docs/evidence/phase-07.md). The four exit demos pass on a clean-state stack, E2E is 367/367, and all review findings are addressed.

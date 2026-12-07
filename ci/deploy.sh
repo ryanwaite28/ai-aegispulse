@@ -58,7 +58,8 @@ echo "deploy: ${#digest[@]} image signatures verified"
 kube_login "$env"
 k() { kubectl -n "$ns" "$@"; }
 
-# --- previous release, for automatic rollback (last successful deploy job of this ref)
+# --- previous release, for automatic rollback: the deploy job of the last fully successful pipeline of this ref
+# (GitLab serves artifacts from successful pipelines only, so a release whose verification failed is skipped)
 if [[ -n "${CI_JOB_TOKEN:-}" && -n "${CI_API_V4_URL:-}" ]]; then
   curl -fsS -A aegispulse-ci/1.0 -H "JOB-TOKEN: $CI_JOB_TOKEN" -o "$work/previous.json" \
     "$CI_API_V4_URL/projects/$CI_PROJECT_ID/jobs/artifacts/$CI_COMMIT_REF_NAME/raw/ci-out/releases/$env/latest.json?job=deploy:$env" \
