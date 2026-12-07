@@ -30,6 +30,8 @@ val buildMigrateImage by tasks.registering(Exec::class) {
     description = "Builds aegispulse-migrate:test from deploy/docker/migrate.Dockerfile."
     workingDir = rootProject.projectDir
     commandLine("docker", "build", "--quiet", "-t", "aegispulse-migrate:test", "-f", "deploy/docker/migrate.Dockerfile", ".")
+    // MIGRATE_IMAGE names a prebuilt image (CI, ADR-0025): nothing to build.
+    onlyIf { System.getenv("MIGRATE_IMAGE").isNullOrBlank() }
 }
 val integrationTest by tasks.registering(Test::class) {
     dependsOn(buildMigrateImage)

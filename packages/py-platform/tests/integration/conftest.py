@@ -5,6 +5,7 @@ CLI, as the Gradle suite does); tests connect as svc_analytics. RabbitMQ 4 gets 
 and a runtime user with configure '^$'."""
 
 import json
+import os
 import secrets
 import subprocess
 import time
@@ -51,14 +52,19 @@ def postgres_conninfo(network: Network) -> Iterator[str]:
     for s in SCHEMAS:
         env[f"PG_MIG_PASSWORD_{s.upper()}"] = _secret()
         env[f"PG_SVC_PASSWORD_{s.upper()}"] = _secret()
-    subprocess.run(
-        ["docker", "build", "--quiet", "-t", "aegispulse-migrate:test", "-f", "deploy/docker/migrate.Dockerfile", "."],
-        cwd=REPO,
-        check=True,
-        capture_output=True,
-    )
+    # MIGRATE_IMAGE names a prebuilt image (CI, ADR-0025: its container runtime cannot build); otherwise build it.
+    migrate_image = os.environ.get("MIGRATE_IMAGE") or "aegispulse-migrate:test"
+    if not os.environ.get("MIGRATE_IMAGE"):
+        subprocess.run(
+            ["docker", "build", "--quiet", "-t", migrate_image, "-f", "deploy/docker/migrate.Dockerfile", "."],
+            cwd=REPO,
+            check=True,
+            capture_output=True,
+        )
+    # Unique per session: on the CI container runtime an alias is a namespace-wide Service name.
+    pg_alias = f"postgres-{secrets.token_hex(4)}"
     pg = PostgresContainer("postgres:18.7-alpine", username="aegis_admin", password=_secret(), dbname="aegispulse")
-    pg.with_network(network).with_network_aliases("postgres")
+    pg.with_network(network).with_network_aliases(pg_alias)
     for k, v in env.items():
         pg.with_env(k, v)
     pg.with_volume_mapping(
@@ -66,8 +72,8 @@ def postgres_conninfo(network: Network) -> Iterator[str]:
         "/docker-entrypoint-initdb.d/01-roles-schemas.sh",
     )
     with pg:
-        migrate = DockerContainer("aegispulse-migrate:test").with_network(network)
-        for k, v in {**env, "PG_HOST": "postgres", "PG_PORT": "5432", "PG_DATABASE": "aegispulse"}.items():
+        migrate = DockerContainer(migrate_image).with_network(network)
+        for k, v in {**env, "PG_HOST": pg_alias, "PG_PORT": "5432", "PG_DATABASE": "aegispulse"}.items():
             migrate.with_env(k, v)
         migrate.start()
         result = migrate.get_wrapped_container().wait(timeout=180)

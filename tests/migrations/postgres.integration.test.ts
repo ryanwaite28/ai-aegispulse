@@ -47,11 +47,14 @@ describe("PostgreSQL migrations + role model (ADR-0005, NFR-06)", () => {
   const svc = (s: (typeof schemas)[number]): Promise<pg.Client> =>
     connect(`svc_${s}`, env[`PG_SVC_PASSWORD_${s.toUpperCase()}`] ?? "");
 
+  // Unique per run: on the CI container runtime an alias is a namespace-wide Service name (ADR-0025).
+  const dbHost = `postgres-${randomBytes(4).toString("hex")}`;
+
   beforeAll(async () => {
     network = await new Network().start();
     db = await new PostgreSqlContainer("postgres:18.7-alpine")
       .withNetwork(network)
-      .withNetworkAliases("postgres")
+      .withNetworkAliases(dbHost)
       .withDatabase("aegispulse")
       .withUsername("aegis_admin")
       .withPassword(adminPassword)
@@ -64,13 +67,18 @@ describe("PostgreSQL migrations + role model (ADR-0005, NFR-06)", () => {
         },
       ])
       .start();
-    const image = await GenericContainer.fromDockerfile(root, "deploy/docker/migrate.Dockerfile").build(
-      "aegispulse-migrate:test",
-      { deleteOnExit: false },
-    );
+    // MIGRATE_IMAGE names a prebuilt image (CI, ADR-0025: its container runtime cannot build); otherwise build it.
+    const prebuilt = process.env["MIGRATE_IMAGE"];
+    const image =
+      prebuilt !== undefined && prebuilt !== ""
+        ? new GenericContainer(prebuilt)
+        : await GenericContainer.fromDockerfile(root, "deploy/docker/migrate.Dockerfile").build(
+            "aegispulse-migrate:test",
+            { deleteOnExit: false },
+          );
     const run = await image
       .withNetwork(network)
-      .withEnvironment({ ...env, PG_HOST: "postgres", PG_PORT: "5432", PG_DATABASE: "aegispulse" })
+      .withEnvironment({ ...env, PG_HOST: dbHost, PG_PORT: "5432", PG_DATABASE: "aegispulse" })
       .withWaitStrategy(Wait.forOneShotStartup())
       .withStartupTimeout(180_000)
       .start();

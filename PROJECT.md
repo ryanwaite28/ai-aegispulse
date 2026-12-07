@@ -3461,7 +3461,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
   - [x] MB-25 (owner, done 2026-12-07, verified read-only): namespace `aegispulse-ci-it`, ServiceAccount, Role, quota, NetworkPolicies; `service_account_overwrite_allowed` on the `aegis-build` runner. The pull secret is created by the job from its job token, not stored.
   - **Baseline before integration coverage (pipeline 167, all three runtimes reporting, unit tests only): 35.8% of 10,243 lines.** By area: gateway 78.6%, packages 56.5%, services 21.1%. The two Java services hold most of the gap: registry 8.9% of 2,128 lines, cases 10.4% of 1,914. Others: events 46.5%, files 26.1%, ingestion 30.3%, risk-scoring 80.1%, ts-platform 65.7%, py-platform 74.1%, java-platform 44.8%.
   - [ ] `ci/install-kubedock.sh` (pinned, sha256), `ci/test-integration.sh`, jobs `test:integration:{node,java,python}` after the migrate image and before `sonarqube`
-  - [ ] `MIGRATE_IMAGE` and unique aliases in the Java and Python suites and in `tests/migrations`
+  - [x] `MIGRATE_IMAGE` and unique aliases in the Java and Python suites and in `tests/migrations` (2026-12-07; on Docker: Java 70 tests in 3 modules, migrations 33, Python integration green; not yet run through kubedock)
   - [ ] Integration coverage in SonarQube; then a cumulative new-code baseline and a custom gate with the NFR-14 thresholds (owner step on the shared server)
 - [ ] Trivy image + config scans; Syft CycloneDX SBOM attached to pipeline and as cosign attestation — 2026-12-02:
   - **`scan:images` (`ci/scan-trivy.sh`, `scan` stage, blocks the deploy):** Trivy 0.76.2 checks every deployed digest and fails on fixable CRITICAL/HIGH. A Syft 1.57.2 CycloneDX SBOM per image is kept as a 90-day artifact.

@@ -38,6 +38,14 @@ final class Infra {
       List.of("ingestion", "files", "registry", "cases", "analytics");
   static final Map<String, String> SECRETS = new HashMap<>();
   static final Network NETWORK = Network.newNetwork();
+
+  /**
+   * Unique per JVM: on the CI container runtime (kubedock, ADR-0025) a network alias is a
+   * namespace-wide Service name, so two suites that both used "postgres" would collide.
+   */
+  static final String PG_ALIAS =
+      "postgres-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+
   static final PostgreSQLContainer POSTGRES;
   static final RabbitMQContainer RABBIT;
   static final GenericContainer<?> REDIS;
@@ -62,7 +70,7 @@ final class Infra {
     POSTGRES =
         new PostgreSQLContainer("postgres:18.7-alpine")
             .withNetwork(NETWORK)
-            .withNetworkAliases("postgres")
+            .withNetworkAliases(PG_ALIAS)
             .withDatabaseName("aegispulse")
             .withUsername("aegis_admin")
             .withPassword(secret())
@@ -133,9 +141,15 @@ final class Infra {
   }
 
   private static void migrate() {
-    DockerImageName image = DockerImageName.parse("aegispulse-migrate:test");
+    // MIGRATE_IMAGE names a prebuilt image (CI: the one the pipeline built; its container runtime
+    // cannot build).
+    // Otherwise the Gradle task buildMigrateImage has built aegispulse-migrate:test.
+    String prebuilt = System.getenv("MIGRATE_IMAGE");
+    DockerImageName image =
+        DockerImageName.parse(
+            prebuilt == null || prebuilt.isBlank() ? "aegispulse-migrate:test" : prebuilt);
     Map<String, String> env = new HashMap<>(SECRETS);
-    env.put("PG_HOST", "postgres");
+    env.put("PG_HOST", PG_ALIAS);
     env.put("PG_PORT", "5432");
     env.put("PG_DATABASE", "aegispulse");
     try (GenericContainer<?> run =
