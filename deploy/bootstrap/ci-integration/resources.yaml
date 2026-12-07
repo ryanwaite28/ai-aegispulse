@@ -1,0 +1,147 @@
+# MB-25 (ADR-0025): where the CI integration suites run their Testcontainers containers, as pods created by kubedock
+# from inside the test job.
+#   kubectl apply -f deploy/bootstrap/ci-integration/resources.yaml
+# What a job holding ServiceAccount gitlab-runner/aegispulse-ci-it can do: create, read, exec into and delete pods,
+# Services, ConfigMaps and Secrets in namespace aegispulse-ci-it, and nothing anywhere else.
+# The namespace holds no standing secret: the job creates a registry pull Secret from its own job token (valid only
+# while the job runs) and deletes it on exit.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aegispulse-ci-it
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+    aegispulse.io/purpose: ci-integration
+    # baseline, not restricted: the stock postgres, rabbitmq, mongo and redis images start as root and drop privileges.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: baseline
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegispulse-ci-it
+  namespace: gitlab-runner
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubedock
+  namespace: aegispulse-ci-it
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, watch, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+  - apiGroups: [""]
+    resources: [services, configmaps]
+    verbs: [create, get, list, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [secrets] # the job's short-lived registry pull Secret only (see header)
+    verbs: [create, get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubedock
+  namespace: aegispulse-ci-it
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubedock
+subjects:
+  - kind: ServiceAccount
+    name: aegispulse-ci-it
+    namespace: gitlab-runner
+---
+# Test pods never use the Kubernetes API.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: default
+  namespace: aegispulse-ci-it
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: ci-integration
+  namespace: aegispulse-ci-it
+spec:
+  hard:
+    pods: "40"
+    requests.cpu: "4"
+    requests.memory: 8Gi
+    limits.memory: 20Gi
+    services: "60"
+    configmaps: "80"
+    secrets: "5"
+    persistentvolumeclaims: "0"
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+---
+# The quota needs every pod to state requests and a memory limit; kubedock passes none unless the test sets them.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: ci-integration
+  namespace: aegispulse-ci-it
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 100m, memory: 256Mi }
+      default: { cpu: "1", memory: 1Gi }
+      max: { cpu: "2", memory: 2Gi }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: aegispulse-ci-it
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Test pods talk to each other (a migrate container to its PostgreSQL) and resolve names; nothing else leaves.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-within-namespace-and-dns
+  namespace: aegispulse-ci-it
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+  egress:
+    - to:
+        - podSelector: {}
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# The test job (a pod in gitlab-runner) reaches the containers through kubedock's reverse proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-ci-jobs
+  namespace: aegispulse-ci-it
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: gitlab-runner }

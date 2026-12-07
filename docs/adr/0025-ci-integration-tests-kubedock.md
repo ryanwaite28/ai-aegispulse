@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-07
 - **Deciders:** Ryan M. Waite
-- **PROJECT.md sections affected:** §3 (NFR-14), §9.2 (pipeline), §9.3 (runners), §11 (Phase 10), §14 (tests); `docs/runbooks/manual-bootstrap.md` (MB-24)
+- **PROJECT.md sections affected:** §3 (NFR-14), §9.2 (pipeline), §9.3 (runners), §11 (Phase 10), §14 (tests); `docs/runbooks/manual-bootstrap.md` (MB-25)
 - **Related FR/NFR:** NFR-14 (quality gates and coverage), NFR-02 (idempotency proofs live in the integration suites)
 
 ## Context
@@ -52,7 +52,7 @@ Differences found in the spike, and how the suites absorb them:
   - **Pipeline time and load** on `optiplex-tower`, which runs the jobs and their pods. Measured after the first runs.
   - **One namespace, concurrent jobs.** Three integration jobs share it; resources are labelled per kubedock instance and aliases are unique.
 - Follow-up work (Phase 10, slice 10h):
-  - MB-24 (owner): the namespace, ServiceAccount, Role, quota, NetworkPolicies and pull secret (`deploy/bootstrap/ci-integration/`), and the `aegis-build` runner's `service_account_overwrite_allowed`.
+  - MB-25 (owner): the namespace, ServiceAccount, Role, quota, NetworkPolicies and pull secret (`deploy/bootstrap/ci-integration/`), and the `aegis-build` runner's `service_account_overwrite_allowed`.
   - `ci/install-kubedock.sh`, `ci/test-integration.sh`, the three jobs, coverage outputs, pipeline order.
   - `MIGRATE_IMAGE` and unique aliases in the Java and Python suites and in `tests/migrations`.
   - Then: a cumulative new-code baseline and a custom quality gate with the NFR-14 thresholds (shared SonarQube, owner step).

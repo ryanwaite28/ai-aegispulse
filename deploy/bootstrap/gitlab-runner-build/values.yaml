@@ -29,6 +29,9 @@ runners:
         helper_cpu_limit = "500m"
         helper_memory_limit = "256Mi"
         priority_class_name = "ci-build-low"
+        # MB-25 (ADR-0025): only the integration-test jobs ask for this ServiceAccount; it may create pods in
+        # namespace aegispulse-ci-it and nothing else. Every other job keeps the namespace default.
+        service_account_overwrite_allowed = "^aegispulse-ci-it$"
         poll_timeout = 600
         [runners.kubernetes.node_selector]
           "kubernetes.io/hostname" = "optiplex-tower"

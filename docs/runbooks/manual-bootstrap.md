@@ -40,6 +40,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-22 | CI reporting credentials (ADR-0024 + addendum): CI reads them from Infisical with the owner-provided machine identity. Remaining: give the identity read access to AegisPulse Dev, and move `SONARQUBE_TOKEN`/`DEFECTDOJO_API_KEY` out of the workload-synced `/sensitivity-scanner` into `/ci` (recommended; CI reads both folders) | `report:defectdojo`, `report:allure`, `sonarqube` (Phase 10) | Infisical admin | **DONE** 2026-12-06 (owner-reported): keys moved to `/ci`; CI confirms it reads from `/ci` the next time it fetches them from Infisical rather than a GitLab variable |
 | MB-23 | GitLab ingress request-body limit: annotate `gitlab-public-ingress` (namespace `gitlab`) with `nginx.ingress.kubernetes.io/proxy-body-size: 100m`, in the GitLab manifest source so it persists | CI artifacts over 1 MB (scan reports, SBOMs) | cluster admin | **DONE** 2026-12-06: annotation `proxy-body-size: 100m` verified read-only on `gitlab-public-ingress`; `scan:images` re-run in pipeline 120. Keep it in the GitLab deploy source so a re-apply does not drop it |
 | MB-24 | NetworkPolicy enforcement on node `optiplex`: `verify:dev:netpol` (pipeline 120) showed ingress policies are not enforced for pods on `optiplex` (every runtime there accepted an unknown pod; the data stores on `optiplex-tower` refused it). Check and restore the k3s network-policy controller on that node | NFR-07 isolation of the dev (and later prod) runtimes; `verify:dev:netpol` | cluster admin (node sudo) | **OWNER-REPORTED DONE** 2026-12-06: after `systemctl restart k3s-agent` on optiplex, `KUBE-POD-FW` 0 → 749 (nf_tables on both nodes); confirmation: `verify:dev:netpol` in pipeline 153 |
+| MB-25 | CI integration namespace (ADR-0025): apply `deploy/bootstrap/ci-integration/resources.yaml` and upgrade the `gitlab-runner-build` release with `service_account_overwrite_allowed` | Phase 10 slice 10h (`test:integration:*` jobs, integration coverage in SonarQube) | cluster admin | **OPEN** (prepared 2026-12-07) |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -136,6 +137,37 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-25 — CI integration namespace and ServiceAccount (Phase 10 slice 10h, ADR-0025)
+**Why:**
+- The integration suites use Testcontainers. In CI their containers run as pods that kubedock creates from inside the test job, so that job needs permission to create pods somewhere.
+- That permission is confined to one empty namespace and one ServiceAccount that only the `aegis-build` runner may hand out. No other CI job gains any Kubernetes permission.
+
+**What it creates:**
+- Namespace `aegispulse-ci-it` (Pod Security `baseline`), with a ResourceQuota (40 pods, 4 CPU / 8 GiB requests, 20 GiB memory limits), a LimitRange and three NetworkPolicies: default deny, traffic inside the namespace plus DNS, and ingress from pods in `gitlab-runner`.
+- ServiceAccount `aegispulse-ci-it` in `gitlab-runner`, bound to Role `kubedock` in `aegispulse-ci-it` (pods, pods/log, pods/exec, services, configmaps, secrets).
+- No standing secret: the job creates a registry pull Secret from its own job token and deletes it when it ends.
+
+**Steps:**
+1. Apply the manifests:
+   ```bash
+   KUBECONFIG=~/.kube/config kubectl apply -f deploy/bootstrap/ci-integration/resources.yaml
+   ```
+2. Upgrade the build runner so it may assign that ServiceAccount (the values file gained one line, `service_account_overwrite_allowed`):
+   ```bash
+   KUBECONFIG=~/.kube/config helm upgrade --install gitlab-runner-build gitlab/gitlab-runner --version 0.91.2 \
+     -n gitlab-runner -f deploy/bootstrap/gitlab-runner-build/values.yaml
+   ```
+
+**Verify (read-only, the agent runs these):**
+```bash
+kubectl auth can-i create pods -n aegispulse-ci-it --as system:serviceaccount:gitlab-runner:aegispulse-ci-it   # yes
+kubectl auth can-i create pods -n gitlab-runner    --as system:serviceaccount:gitlab-runner:aegispulse-ci-it   # no
+kubectl auth can-i get secrets -n aegispulse-dev   --as system:serviceaccount:gitlab-runner:aegispulse-ci-it   # no
+kubectl get resourcequota,limitrange,networkpolicy -n aegispulse-ci-it
+```
+
+**Report back:** "MB-25 done". Nothing else; there is no credential in this step.
 
 ## MB-24 — NetworkPolicy enforcement on `optiplex` (Phase 10, NFR-07)
 **Evidence:** `verify:dev:netpol` in pipeline 120 ran its probe on `elitedesk-800`.
