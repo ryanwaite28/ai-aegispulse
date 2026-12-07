@@ -61,9 +61,15 @@ export class ClamdScanner implements AvScanner {
     const send = async (buf: Buffer): Promise<void> => {
       if (socket.destroyed) return; // clamd replied early (e.g. size limit); finish() reports it
       if (!socket.write(buf)) {
+        // Whichever fires first removes the other listener; a large scan waits here thousands of times.
         await new Promise<void>((resolve) => {
-          socket.once("drain", () => resolve());
-          socket.once("close", () => resolve());
+          const done = (): void => {
+            socket.off("drain", done);
+            socket.off("close", done);
+            resolve();
+          };
+          socket.once("drain", done);
+          socket.once("close", done);
         });
       }
     };

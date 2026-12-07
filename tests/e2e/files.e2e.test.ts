@@ -216,7 +216,10 @@ describe("file uploads over the gateway (FR-FILE-01..04)", () => {
       let status = "UPLOADED";
       for (let i = 0; i < 240 && status === "UPLOADED"; i++) {
         await new Promise((r) => setTimeout(r, 500));
-        status = String((await call("GET", `/v1/files/${data.fileId}`, { token })).body.data?.["status"]);
+        const poll = await call("GET", `/v1/files/${data.fileId}`, { token });
+        // The read API must stay available while the service validates a large file; a failure names its answer.
+        expect({ status: poll.status, error: poll.body.error?.code }).toEqual({ status: 200, error: undefined });
+        status = String(poll.body.data?.["status"]);
       }
       expect(status).toBe("VALIDATED"); // full SHA-256 + clamd scan of 200 MiB
     },
