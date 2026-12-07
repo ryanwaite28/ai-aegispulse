@@ -1,7 +1,8 @@
 // CPU pacing for background work that shares a process with a request API (FR-FILE-05 / FR-FILE-13).
 // Validating a large file is one long streaming pass. On a CPU-limited pod it used the whole CPU quota, and every
 // request to the service (status polls, probes) waited 1–3 s behind it (dev, pipeline 163). The pacer makes the
-// pass rest for as much time as the process has just spent on CPU, so at most about half of one core goes to it.
+// pass rest for as much time as the process has just spent on CPU: requests get a turn every few tens of
+// milliseconds, and the pass uses at most about half of one core.
 
 export interface PacerClock {
   /** CPU time used by the process so far, in milliseconds (user + system). */
