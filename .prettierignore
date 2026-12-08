@@ -21,3 +21,4 @@ services/doc-extraction/tests/fixtures/
 eval/golden/
 services/doc-extraction/src/aegis_extract/models/
 services/sensitivity-scanner/src/aegis_scanner/models/
+services/risk-scoring/src/aegis_risk/models/

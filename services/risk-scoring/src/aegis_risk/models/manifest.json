@@ -1,0 +1,25 @@
+{
+  "artifact": "risk-iforest-v1.0.0.json",
+  "corpus": {
+    "anomalous": 200,
+    "generator": "synth-transactions-v1",
+    "normal": 19800,
+    "seed": 97
+  },
+  "parameters": {
+    "calibration": "ordinary training rows: median 0, 99th percentile 0.40, 99.9th percentile 0.70; raw 1 is 1",
+    "features": [
+      "amount",
+      "velocity",
+      "geo",
+      "watchlist",
+      "new_counterparty"
+    ],
+    "model": "isolation forest",
+    "sampleSize": 256,
+    "scikitLearn": "1.9.1",
+    "trees": 100
+  },
+  "sha256": "503067e3802774bb2fc42cf4d8d2980f2c0496fb12e1035755a3d3b4e919092e",
+  "version": "risk-iforest-v1.0.0"
+}

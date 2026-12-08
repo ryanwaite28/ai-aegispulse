@@ -23,6 +23,7 @@ from aegis_platform.web import install_http
 from aegis_risk.adapters.http.score import score_router
 from aegis_risk.config import PORT, SERVICE, Settings
 from aegis_risk.domain.fx import fx_static_v1
+from aegis_risk.models import load_anomaly_model
 from aegis_risk.service.scoring import ScoringService
 from aegis_risk.storage.features import RedisFeatureStore
 
@@ -73,9 +74,15 @@ async def _start(settings: Settings, app: FastAPI, health: HealthRegistry, lifec
         audience=settings.JWT_AUDIENCE,
         jwks_url=f"{str(settings.REGISTRY_URL).rstrip('/')}/.well-known/jwks.json",
     )
+    # The anomaly model is loaded only when it is used, and only when it matches its manifest (start fails otherwise).
+    anomaly_model = load_anomaly_model() if settings.RISK_MODEL == "iforest" else None
     service = ScoringService(
-        features=RedisFeatureStore(redis), fx=fx_static_v1(), default_high_risk=settings.default_high_risk()
+        features=RedisFeatureStore(redis),
+        fx=fx_static_v1(),
+        default_high_risk=settings.default_high_risk(),
+        anomaly_model=anomaly_model,
     )
+    get_logger(SERVICE).info("risk model", riskModel=settings.RISK_MODEL)
     app.include_router(score_router(verifier, service))
 
 
