@@ -14,7 +14,10 @@ import pytest
 from aegis_contracts.envelope.canonical_envelope_v1_schema import CanonicalEnvelope
 from aegis_contracts.topology import QueueName
 from aegis_extract.adapters.amqp.doc_extraction import doc_extraction_handler
+from aegis_extract.domain.entities import Mention, Resolution
+from aegis_extract.domain.event_type import EventGuess, EventType, Source
 from aegis_extract.domain.parsing import ParsedDocument, Parser, Skip
+from aegis_extract.domain.result import Extracted, ResolvedMention
 from aegis_extract.service.process_file import Downloaded, FileJob, ProcessFileService, ProcessOutcome
 from aegis_extract.storage.artifact_store import S3ArtifactStore
 from aegis_extract.storage.download import PresignedDownloader
@@ -91,8 +94,22 @@ class Parsers:
         return self.result or ParsedDocument(parser, "parsed text")
 
 
+class Extraction:
+    """Stands in for the extraction use case: returns what it is told to (nothing extracted by default)."""
+
+    def __init__(self, extracted: Extracted | None = None) -> None:
+        self.extracted = extracted or Extracted.nothing("event-type-lr-test")
+        self.seen: list[tuple[str, str]] = []
+
+    async def extract(self, tenant_id: str, text: str) -> Extracted:
+        self.seen.append((tenant_id, text))
+        return self.extracted
+
+
 def service(files: Files, downloads: Downloads, store: "Store", **options: Any) -> ProcessFileService:
-    return ProcessFileService(files, downloads, store, options.pop("parser", Parsers()), **options)
+    parser = options.pop("parser", Parsers())
+    extraction = options.pop("extraction", Extraction())
+    return ProcessFileService(files, downloads, store, parser, extraction, **options)
 
 
 def job(**changes: str) -> FileJob:
@@ -118,7 +135,14 @@ async def test_fr_doc_01_process_file_calls_files_in_order_and_writes_the_three_
     assert recorded["summary"]["eventTypeGuess"] == "OTHER"
     document = json.loads(store.objects[f"{prefix}/extraction.json"][0])
     assert (document["sourceBytes"], document["truncated"], document["chunkCount"]) == (len(BODY), False, 1)
-    assert document["parse"] == {"parser": "text", "pages": 0, "ocrPages": 0, "ocrPagesSkipped": 0, "quality": 1.0}
+    assert document["parse"] == {
+        "parser": "text",
+        "pages": 0,
+        "ocrPages": 0,
+        "ocrPagesSkipped": 0,
+        "quality": 1.0,
+        "skipped": None,
+    }
 
 
 async def test_fr_doc_05_a_redelivery_writes_identical_artifacts() -> None:
@@ -320,8 +344,10 @@ async def test_fr_doc_02_a_pdf_or_html_file_is_spooled_parsed_and_its_file_remov
         "ocrPages": 1,
         "ocrPagesSkipped": 0,
         "quality": 1.0,
+        "skipped": None,
     }
-    assert (document["truncated"], document["status"], document["confidence"]) == (False, "REVIEW_REQUIRED", 0.2)
+    assert (document["truncated"], document["status"]) == (False, "REVIEW_REQUIRED")
+    assert document["confidence"] == {"entities": 0.0, "eventType": 0.0, "parseQuality": 1.0, "overall": 0.2}
 
 
 @pytest.mark.parametrize(
@@ -375,6 +401,100 @@ async def test_fr_doc_02_parsed_text_beyond_the_limit_is_cut_and_flagged(tmp_pat
     text_key = next(k for k in store.objects if k.endswith("text.txt"))
     assert len(store.objects[text_key][0]) <= 8 * 1024 * 1024
     assert stored_document(store)["truncated"] is True
+
+
+# --- FR-DOC-03 / FR-DOC-04 / FR-DOC-06: what is extracted reaches the artifact and the summary -----------------------
+ENTITY_ID = "66666666-6666-4666-8666-666666666666"
+
+
+def extracted(*mentions: ResolvedMention, event: EventGuess | None = None, entities: float = 1.0) -> Extracted:
+    return Extracted(
+        mentions=mentions,
+        truncated=False,
+        event=event or EventGuess(EventType.ACQUISITION_ANNOUNCED, 0.9, Source.RULES),
+        classifier_version="event-type-lr-test",
+        red_flags=(),
+        entities_confidence=entities,
+    )
+
+
+ACME = ResolvedMention(Mention("Acme Corp", "ORG", 17, 26), Resolution("Acme Corp", ENTITY_ID, "NAME_NORMALIZED", 1.0))
+PERSON = ResolvedMention(Mention("Maria Lopez", "PERSON", 30, 41), None)
+
+
+async def test_fr_doc_04_a_confident_extraction_is_recorded_completed_with_its_entities() -> None:
+    files, store = Files(), Store()
+    extraction = Extraction(extracted(ACME, PERSON))
+    await service(files, Downloads(), store, extraction=extraction).process_file(job())
+    assert extraction.seen == [(TENANT, "Quarterly filing\nAcme Corp announces results.")]  # the normalized text
+    recorded = files.calls[-1][1]
+    assert (recorded["status"], recorded["confidence"]) == ("COMPLETED", 0.96)  # 0.4 x 1 + 0.4 x 0.9 + 0.2 x 1
+    document = stored_document(store)
+    assert document["schemaVersion"] == "extraction-result-v1"
+    assert document["confidence"] == {"entities": 1.0, "eventType": 0.9, "parseQuality": 1.0, "overall": 0.96}
+    assert document["eventType"] == {
+        "guess": "ACQUISITION_ANNOUNCED",
+        "confidence": 0.9,
+        "source": "rules",
+        "rulesVersion": "event-rules-v1",
+        "classifierVersion": "event-type-lr-test",
+    }
+    assert document["entities"] == [
+        {
+            "text": "Acme Corp",
+            "label": "ORG",
+            "start": 17,
+            "end": 26,
+            "entityId": ENTITY_ID,
+            "matchType": "NAME_NORMALIZED",
+        },
+        {"text": "Maria Lopez", "label": "PERSON", "start": 30, "end": 41, "entityId": None, "matchType": None},
+    ]
+
+
+async def test_fr_doc_06_the_summary_carries_an_excerpt_and_organisations_never_the_text_or_people() -> None:
+    body = ("Acme Corp agreed to acquire a rival. " * 200).encode()  # 7,400 characters
+    files, store = Files(), Store()
+    await service(files, Downloads(body=body), store, extraction=Extraction(extracted(ACME, PERSON))).process_file(
+        job(sha256=hashlib.sha256(body).hexdigest())
+    )
+    summary = files.calls[-1][1]["summary"]
+    assert sorted(summary) == ["eventTypeGuess", "mentionedEntities", "redFlags", "textExcerpt"]
+    assert len(summary["textExcerpt"]) == 2000
+    assert summary["mentionedEntities"] == ["Acme Corp"]  # a person's name does not travel in the event
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        ResolvedMention(Mention("USD 5 million", "MONEY", 0, 13), None),  # a label the schema does not know
+        ResolvedMention(Mention("Acme Corp", "ORG", 26, 17), None),  # ends before it starts
+        ResolvedMention(Mention("Acme Corp", "ORG", 17, 26), Resolution("Acme Corp", "not-a-uuid", "ALIAS_EXACT", 1.0)),
+    ],
+)
+async def test_fr_doc_04_a_result_that_fails_validation_goes_to_review(bad: ResolvedMention) -> None:
+    files, store = Files(), Store()
+    await service(files, Downloads(), store, extraction=Extraction(extracted(ACME, bad))).process_file(job())
+    recorded = files.calls[-1][1]
+    assert [name for name, _ in files.calls] == ["mark", "url", "result"]  # recorded, not dropped and not failed
+    assert (recorded["status"], recorded["confidence"]) == ("REVIEW_REQUIRED", 0.0)
+    assert recorded["summary"]["mentionedEntities"] == []  # nothing of the invalid result is passed on
+    document = stored_document(store)
+    assert (document["validationFailed"], document["entities"], document["eventType"]["guess"]) == (True, [], "OTHER")
+    assert document["textExcerpt"].startswith("Quarterly filing")  # the text is kept for the reviewer
+
+
+async def test_fr_doc_03_a_document_without_text_is_not_sent_to_extraction_ports(tmp_path: Path) -> None:
+    files, store = Files(), Store()
+    parsers = Parsers(ParsedDocument.without_text(Parser.PDF, Skip.DOCUMENT_ENCRYPTED))
+    extraction = Extraction()
+    await service(files, Downloads(spool_dir=tmp_path), store, parser=parsers, extraction=extraction).process_file(
+        job(content_type="application/pdf")
+    )
+    assert extraction.seen == [
+        (TENANT, "")
+    ]  # the use case decides: empty text extracts nothing (see ExtractionService)
+    assert stored_document(store)["confidence"]["overall"] == 0.0
 
 
 # --- consumer adapter ------------------------------------------------------------------------------------------------

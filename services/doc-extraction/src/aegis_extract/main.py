@@ -17,11 +17,15 @@ from fastapi import FastAPI
 from aegis_contracts.topology import QueueName
 from aegis_extract.adapters.amqp.doc_extraction import doc_extraction_handler
 from aegis_extract.config import PORT, SERVICE, Settings
+from aegis_extract.models import load_event_type_model
+from aegis_extract.nlp.spacy_ner import SpacyNer
 from aegis_extract.parsing.runner import SubprocessParser
+from aegis_extract.service.extract import ExtractionService
 from aegis_extract.service.process_file import ProcessFileService
 from aegis_extract.storage.artifact_store import S3ArtifactStore
 from aegis_extract.storage.download import PresignedDownloader
 from aegis_extract.storage.files_client import FilesClient
+from aegis_extract.storage.registry_client import RegistryClient
 from aegis_platform.amqp import AmqpClient
 from aegis_platform.build_info import build_version
 from aegis_platform.config import ConfigError, load_settings
@@ -31,6 +35,7 @@ from aegis_platform.service_client import InternalServiceClient, registry_servic
 from aegis_platform.telemetry import start_telemetry
 
 FILES_TIMEOUT_S = 5.0  # per attempt; the whole use case has a 120 s budget (FR-DOC-05)
+REGISTRY_TIMEOUT_S = 5.0
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -82,7 +87,14 @@ async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycl
     lifecycle.on_shutdown(Stage.POOLS, "files-client", files_http.close)
     lifecycle.on_shutdown(Stage.POOLS, "downloads", downloads.close)
     lifecycle.on_shutdown(Stage.POOLS, "service-tokens", tokens.close)
-    service = ProcessFileService(FilesClient(files_http), downloads, store, SubprocessParser())
+    registry_http = InternalServiceClient(
+        "registry", str(settings.REGISTRY_URL), timeout_s=REGISTRY_TIMEOUT_S, token=tokens.token
+    )
+    lifecycle.on_shutdown(Stage.POOLS, "registry-client", registry_http.close)
+    # Both loads fail the start when the artifact is missing or does not match its manifest (FR-DOC-03): a service
+    # without its models must not consume.
+    extraction = ExtractionService(SpacyNer(), RegistryClient(registry_http), load_event_type_model())
+    service = ProcessFileService(FilesClient(files_http), downloads, store, SubprocessParser(), extraction)
 
     amqp = AmqpClient(
         settings.AMQP_URL.get_secret_value(),

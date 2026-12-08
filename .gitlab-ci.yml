@@ -120,6 +120,7 @@ include:
     - "services/data-intel/**/*"
     - "packages/py-platform/**/*"
     - "packages/contracts/**/*"
+    - "eval/**/*"
     - pyproject.toml
     - uv.lock
     - ".python-version"

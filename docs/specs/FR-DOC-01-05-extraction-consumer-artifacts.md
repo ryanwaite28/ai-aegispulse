@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 11 — Document ETL & Extraction (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/doc-extraction` (consumer adapter, service, domain, storage) |
-| Status | UNIT-VERIFIED (2026-12-08); first dev run in pipeline 176: 15 files extracted and recorded `PROCESSED`, 28 without an extractor left untouched, no error (service and Files logs). The integration test passes locally (real RabbitMQ and object store). Not yet proven: the end-to-end test (its run met a ClamAV outage). Open: the runtime runs (compose could not be run on the workstation: Docker's 8 GB is shared with the local k3d cluster and the data stores did not stay up; dev verification through the pipeline is the first runtime proof) |
+| Status | UNIT-VERIFIED (2026-12-08); first dev run in pipeline 176: 15 files extracted and recorded `PROCESSED`, 28 without an extractor left untouched, no error (service and Files logs). The integration test passes locally (real RabbitMQ and object store). Dev: pipeline 177's `verify:dev:smoke` passed 368 of 368 with `FR-DOC-01 / FR-DOC-05 a text file is extracted: VALIDATED → PROCESSED with one artifact record` (1.6 s). Open: the compose run (compose could not be run on the workstation: Docker's 8 GB is shared with the local k3d cluster and the data stores did not stay up; dev verification through the pipeline is the first runtime proof) |
 | Related NFRs | NFR-02 (idempotency under redelivery and replay), NFR-07 (observability), NFR-11 (startup and shutdown) |
 | Related ADRs | ADR-0004 (outbox), ADR-0009 (pointers on the broker), ADR-0010 (SERVICE tokens), ADR-0017 (service secrets) |
 
@@ -79,4 +79,4 @@ Alternate and forbidden paths:
 ## 8. Acceptance (runtime evidence required)
 - [ ] Unit and integration suites green with the FR ids visible.
 - [ ] Compose: upload a text file, the file reaches `PROCESSED`, the three artifacts exist under the deterministic prefix, and one `doc.extraction.review_required` is archived.
-- [ ] Dev: the same journey in `verify:dev:smoke` after the pipeline deploys the slice.
+- [x] Dev: the same journey in `verify:dev:smoke` after the pipeline deploys the slice (pipeline 177, job 3036).

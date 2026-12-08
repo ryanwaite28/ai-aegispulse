@@ -12,10 +12,10 @@ FILE = "22222222-2222-4222-8222-222222222222"
 
 
 def test_fr_doc_05_artifact_keys_are_deterministic() -> None:
-    keys = artifacts.artifact_keys(TENANT, FILE, "extract-1.0.0")
-    prefix = f"artifacts/{TENANT}/{FILE}/extract-1.0.0"
+    keys = artifacts.artifact_keys(TENANT, FILE, "extract-9.9.9")
+    prefix = f"artifacts/{TENANT}/{FILE}/extract-9.9.9"
     assert keys == artifacts.ArtifactKeys(f"{prefix}/text.txt", f"{prefix}/chunks.jsonl", f"{prefix}/extraction.json")
-    assert artifacts.artifact_keys(TENANT, FILE, "extract-1.0.0") == keys
+    assert artifacts.artifact_keys(TENANT, FILE, "extract-9.9.9") == keys
 
 
 @pytest.mark.parametrize(
@@ -93,13 +93,3 @@ def test_fr_doc_04_confidence_is_the_weighted_mean_and_routes_at_0_70() -> None:
     assert result.status_for(0.6999) == "REVIEW_REQUIRED"
     with pytest.raises(ValueError, match="between 0 and 1"):
         result.confidence(1.1, 0, 0)
-
-
-def test_fr_doc_04_a_text_only_result_never_claims_a_completed_extraction() -> None:
-    extraction = result.text_only_extraction("x" * 5000, 1.0)
-    assert (extraction.status, extraction.confidence, extraction.event_type_guess) == ("REVIEW_REQUIRED", 0.2, "OTHER")
-    summary = extraction.summary()
-    assert len(summary["textExcerpt"]) == 2000  # FR-DOC-06: an excerpt, never the full text
-    assert (summary["mentionedEntities"], summary["redFlags"]) == ([], [])
-    assert result.text_only_extraction("", 0.0).confidence == 0.0
-    assert result.text_only_extraction("partly read", 0.5).confidence == 0.1

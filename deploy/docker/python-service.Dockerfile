@@ -9,6 +9,10 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT
 WORKDIR /repo
 COPY . .
 RUN test -n "${SERVICE}" && uv sync --frozen --no-dev --no-editable --package "${SERVICE}"
+# NFR-15: the packages go into four directories of at most 160 MB uncompressed each (well under half of that when
+# compressed; ci/build.sh measures the pushed layers), copied below as four layers,
+# so a large dependency set (doc-extraction: spaCy and its model) never makes one layer of 95 MB or more.
+RUN python deploy/docker/split-site-packages.py /app/.venv/lib/python3.13/site-packages /layers 4 160
 ARG GIT_SHA=dev
 RUN printf '{"gitSha":"%s"}\n' "${GIT_SHA}" > /app/build-info.json
 
@@ -26,6 +30,10 @@ RUN if [ "${OCR}" = "1" ]; then \
     fi
 RUN groupadd --system --gid 10001 aegis && useradd --system --uid 10001 --gid aegis --no-create-home aegis
 COPY --from=build /app /app
+COPY --from=build /layers/0/ /app/.venv/lib/python3.13/site-packages/
+COPY --from=build /layers/1/ /app/.venv/lib/python3.13/site-packages/
+COPY --from=build /layers/2/ /app/.venv/lib/python3.13/site-packages/
+COPY --from=build /layers/3/ /app/.venv/lib/python3.13/site-packages/
 ARG MODULE
 ARG PORT
 ENV PATH="/app/.venv/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \

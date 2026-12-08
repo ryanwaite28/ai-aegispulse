@@ -17,3 +17,6 @@ deploy/k8s/bootstrap/store-init/files/
 ci/semgrep/tests/
 # golden documents: their bytes are test inputs (FR-DOC-02 text hashes)
 services/doc-extraction/tests/fixtures/
+# generated: the golden extraction set and the classifier artifact (hash-pinned by its manifest)
+eval/golden/
+services/doc-extraction/src/aegis_extract/models/

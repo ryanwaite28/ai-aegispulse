@@ -33,6 +33,7 @@ from aegis_contracts.envelope.canonical_envelope_v1_schema import CanonicalEnvel
 from aegis_contracts.topology import QueueName
 from aegis_extract.adapters.amqp.doc_extraction import doc_extraction_handler
 from aegis_extract.domain.artifacts import EXTRACTOR_VERSION, artifact_keys
+from aegis_extract.domain.result import Extracted
 from aegis_extract.parsing.runner import SubprocessParser
 from aegis_extract.service.process_file import ProcessFileService
 from aegis_extract.storage.artifact_store import S3ArtifactStore
@@ -197,6 +198,11 @@ class Files:
         self.failures.append((file_id, reason, retryable))
 
 
+class NoExtraction:
+    async def extract(self, tenant_id: str, text: str) -> Extracted:
+        return Extracted.nothing(None)
+
+
 class CountingStore:
     """The real artifact store, counting the writes that reach it."""
 
@@ -256,7 +262,8 @@ async def test_fr_doc_01_redelivery_writes_identical_artifacts(broker: Broker, o
     artifact_bucket = f"{BUCKET_PREFIX}-artifacts"
     store = CountingStore(S3ArtifactStore(object_store.client("DOC_EXTRACTION"), artifact_bucket))
     downloads = PresignedDownloader(urlsplit(object_store.endpoint).netloc)
-    handle = doc_extraction_handler(ProcessFileService(files, downloads, store, SubprocessParser()))
+    # Extraction itself is covered by the unit and golden suites; here nothing is extracted, so no Registry is needed.
+    handle = doc_extraction_handler(ProcessFileService(files, downloads, store, SubprocessParser(), NoExtraction()))
     outcomes: list[Outcome | None] = []
 
     async def recording(envelope: CanonicalEnvelope, context: DeliveryContext) -> Outcome | None:

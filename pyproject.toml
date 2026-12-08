@@ -22,6 +22,7 @@ dev = [
   "jsonschema[format]==4.26.0",
   "types-jsonschema==4.26.0.20261006",
   "pytest-asyncio==1.5.0",
+  "scikit-learn==1.9.1", # training scripts in eval/runner only; no service image contains it
   "testcontainers[postgres,rabbitmq]==4.15.0",
   "uvicorn==0.54.0",
 ]
@@ -34,6 +35,9 @@ branch = true
 
 [tool.uv]
 package = false
+# Release-age rule (docs/steering/tech.md: nothing younger than 14 days). spaCy's transitive dependencies had newer
+# releases on 2026-12-08; these bounds keep the versions that were old enough. Remove a bound when raising the package.
+constraint-dependencies = ["preshed<=3.0.15", "smart-open<=10.0.0", "typer<=0.29.2"]
 
 [tool.uv.sources]
 aegis-contracts = { workspace = true }
@@ -82,12 +86,13 @@ module = ["aegis_contracts.*"]
 follow_imports = "silent"
 
 [[tool.mypy.overrides]]
-module = ["boto3", "botocore.*", "requests", "pytesseract"]
+module = ["boto3", "botocore.*", "requests", "pytesseract", "sklearn", "sklearn.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["packages/contracts/tests", "packages/py-platform/tests/unit", "services/risk-scoring/tests/unit", "services/sensitivity-scanner/tests/unit", "services/doc-extraction/tests/unit", "services/data-intel/tests/unit", "ci/lib", "scripts/infisical", "scripts/observability", "scripts/cloudflare", "scripts/llm", "scripts/ciops"]
 addopts = "-q"
+pythonpath = ["."] # eval.runner (training scripts) is imported by the artifact reproduction test
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"

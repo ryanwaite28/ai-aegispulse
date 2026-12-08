@@ -260,13 +260,13 @@ describe("file uploads over the gateway (FR-FILE-01..04)", () => {
     expect(file["status"]).toBe("PROCESSED");
     const artifacts = file["artifacts"] as Record<string, unknown>[];
     expect(artifacts).toHaveLength(1);
-    // Nothing is extracted yet beyond the text, so the result asks for review instead of claiming completion. The
-    // artifact keys are internal pointers and are not part of the public view.
+    // The text names nobody this tenant tracks and no event type, so the result asks for review instead of claiming
+    // completion (FR-DOC-04). The artifact keys are internal pointers and are not part of the public view.
     expect(artifacts[0]).toMatchObject({
       extractorVersion: expect.stringMatching(/^extract-\d+\.\d+\.\d+$/) as unknown,
       resultStatus: "REVIEW_REQUIRED",
       confidence: 0.2,
-      summary: { eventTypeGuess: "OTHER", entityCount: 0, redFlags: [] },
+      summary: { eventTypeGuess: "OTHER", redFlags: [] },
     });
 
     // FR-DOC-04 / FR-CASE-01: the review request opens one EXTRACTION_REVIEW case that points at the file.
@@ -283,20 +283,22 @@ describe("file uploads over the gateway (FR-FILE-01..04)", () => {
     expect(reviews[0]).toMatchObject({ caseType: "EXTRACTION_REVIEW", triggerFileId: data.fileId });
   }, 120_000);
 
-  it("FR-DOC-02 a text PDF, a scanned PDF (OCR), an HTML page and a damaged PDF all reach PROCESSED", async () => {
+  it("FR-DOC-02 / FR-DOC-03 a text PDF, a scanned PDF (OCR), an HTML page and a damaged PDF all reach PROCESSED with their event type", async () => {
     const w = await world();
     const token = w.a.users.ANALYST.token;
     const golden = (name: string): Buffer =>
       readFileSync(
         fileURLToPath(new URL(`../../services/doc-extraction/tests/fixtures/golden/${name}`, import.meta.url)),
       );
-    // Confidence is 0.2 x parse quality until entities and event types are extracted (FR-DOC-04): 0.2 means every
-    // page produced text. The scanned PDF has no text layer, so it reaches 0.2 only through OCR.
-    const documents: [string, string, Buffer, number][] = [
-      ["filing-text.pdf", "application/pdf", golden("filing-text.pdf"), 0.2],
-      ["filing-scanned.pdf", "application/pdf", golden("filing-scanned.pdf"), 0.2],
-      ["notice.html", "text/html", golden("notice.html"), 0.2],
-      ["damaged.pdf", "application/pdf", Buffer.from(`%PDF-1.7 not a document ${randomUUID()}`), 0],
+    // FR-DOC-04: confidence = 0.4 x entities + 0.4 x event type + 0.2 x parse quality. This tenant tracks none of the
+    // named companies (entities 0), every page produced text (0.2), and the event-type rules decide each document
+    // (0.4 x 0.9): 0.56, below the 0.70 that completes. The scanned PDF has no text layer, so its event type and its
+    // 0.56 exist only because OCR read it.
+    const documents: [string, string, Buffer, number, string][] = [
+      ["filing-text.pdf", "application/pdf", golden("filing-text.pdf"), 0.56, "ACQUISITION_ANNOUNCED"],
+      ["filing-scanned.pdf", "application/pdf", golden("filing-scanned.pdf"), 0.56, "COMPLIANCE_DISCLOSURE"],
+      ["notice.html", "text/html", golden("notice.html"), 0.56, "REGULATION_PUBLISHED"],
+      ["damaged.pdf", "application/pdf", Buffer.from(`%PDF-1.7 not a document ${randomUUID()}`), 0, "OTHER"],
     ];
     const ids: string[] = [];
     for (const [filename, contentType, body] of documents) {
@@ -328,12 +330,73 @@ describe("file uploads over the gateway (FR-FILE-01..04)", () => {
     };
     const files = await Promise.all(ids.map(processed));
     for (const [i, file] of files.entries()) {
-      const [filename, , , confidence] = documents[i] as [string, string, Buffer, number];
+      const [filename, , , confidence, eventTypeGuess] = documents[i] as [string, string, Buffer, number, string];
       expect(file["status"], filename).toBe("PROCESSED");
       const artifacts = file["artifacts"] as Record<string, unknown>[];
       expect(artifacts, filename).toHaveLength(1);
       // A document the parser cannot read is not failed: it is recorded for review with confidence 0.
-      expect(artifacts[0], filename).toMatchObject({ resultStatus: "REVIEW_REQUIRED", confidence });
+      expect(artifacts[0], filename).toMatchObject({
+        resultStatus: "REVIEW_REQUIRED",
+        confidence,
+        summary: { eventTypeGuess },
+      });
     }
   }, 150_000);
+
+  it("FR-DOC-03 / FR-DOC-04 a filing that names an entity the tenant tracks is extracted and completes", async () => {
+    const w = await world();
+    const token = w.a.users.ANALYST.token;
+    // The tenant tracks this company by name and ticker (FR-ENT-03 resolves the ticker exactly).
+    const ticker = `Z${randomUUID()
+      .replace(/[^a-f]/g, "")
+      .slice(0, 4)
+      .toUpperCase()
+      .padEnd(4, "Q")}`;
+    const entity = await call("POST", "/v1/entities", {
+      token,
+      body: { name: `Zephyrion ${ticker} Holdings Inc.`, entityType: "ORGANIZATION", ticker },
+    });
+    expect(entity.status).toBe(201);
+    const body = Buffer.from(
+      `Zephyrion ${ticker} Holdings Inc. (${ticker}) has entered into a definitive agreement to acquire ` +
+        `Borealis Analytics Ltd. The transaction is expected to close in March. Reference ${randomUUID()}.\n`,
+    );
+    const init = await call("POST", "/v1/files/uploads/init", {
+      token,
+      body: {
+        filename: "acquisition.txt",
+        contentType: "text/plain",
+        sizeBytes: body.length,
+        sha256: createHash("sha256").update(body).digest("hex"),
+        purpose: "FILING",
+        allowDuplicate: true,
+      },
+    });
+    expect(init.status).toBe(201);
+    const data = init.body.data as unknown as { fileId: string; upload: Upload };
+    expect((await fetch(data.upload.url, { method: "PUT", headers: data.upload.headers, body })).status).toBe(200);
+    expect((await call("POST", `/v1/files/uploads/${data.fileId}/complete`, { token })).status).toBe(200);
+    let file: Record<string, unknown> = {};
+    for (let i = 0; i < 120 && file["status"] !== "PROCESSED"; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      file = (await call("GET", `/v1/files/${data.fileId}`, { token })).body.data ?? {};
+      expect(["UPLOADED", "VALIDATED", "PROCESSING", "PROCESSED"]).toContain(file["status"]);
+    }
+    expect(file["status"]).toBe("PROCESSED");
+    const artifacts = file["artifacts"] as Record<string, unknown>[];
+    expect(artifacts).toHaveLength(1);
+    // Entities 1.0 (exact ticker), event type 0.9 (rules), parse quality 1.0: 0.4 + 0.36 + 0.2.
+    expect(artifacts[0]).toMatchObject({
+      resultStatus: "COMPLETED",
+      confidence: 0.96,
+      summary: { eventTypeGuess: "ACQUISITION_ANNOUNCED", redFlags: [] },
+    });
+    expect((artifacts[0]?.["summary"] as { entityCount: number }).entityCount).toBeGreaterThanOrEqual(1);
+    // A completed extraction asks for no review.
+    await new Promise((r) => setTimeout(r, 3000));
+    const reviews = await call("GET", "/v1/cases?caseType=EXTRACTION_REVIEW&limit=100", { token });
+    expect(
+      (reviews.body.data as unknown as Record<string, unknown>[]).filter((c) => c["triggerFileId"] === data.fileId),
+    ).toEqual([]);
+  }, 120_000);
 });

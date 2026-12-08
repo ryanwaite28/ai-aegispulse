@@ -13,6 +13,16 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **FR-DOC-03 / FR-DOC-04 / FR-DOC-06 extraction, validation and confidence (Phase 11 slice 11c2, [spec](docs/specs/FR-DOC-03-04-06-extraction-validation.md)).**
+  - **Entities and tickers:** spaCy `en_core_web_sm` for organisations, people and places, with regulators labelled as agencies. A ticker candidate counts only when the Registry confirms it exactly.
+  - **Event type:** rules first (`event-rules-v1`), then the classifier `event-type-lr-v1`. The classifier is a JSON artifact with a hash manifest, trained by `eval/runner/train_event_type.py`; the service refuses to start if the artifact does not match its manifest, and neither pickle nor scikit-learn is in the image.
+  - **Red flags:** every `clauses-v1` phrase with the offsets of its sentence.
+  - **Confidence and routing:** 0.4 × entities + 0.4 × event type + 0.2 × parse quality; 0.70 or more is `COMPLETED`. The entities term is the best Registry match of the document, so a filing about nobody the tenant tracks goes to review.
+  - **Validation:** `extraction.json` is a strict `ExtractionResultV1`. A result that fails validation is recorded for review with the text only, never passed on and never dropped.
+  - **Privacy:** people's names stay in the artifact and are not put into the event summary.
+  - **Image:** Python packages are copied in four size-bounded layers; with spaCy the largest compressed layer is 70.0 MB.
+  - **Extractor version `extract-1.2.0`.**
+  - **Verified:** 122 unit tests in the service. Golden extraction set (120 seeded synthetic documents): entity precision 0.9965, recall 0.9948, event-type accuracy 1.0; synthetic data, so this shows the pipeline works as built, not accuracy on real filings. Not yet run: the dev journey.
 - **FR-DOC-04 review routing: `ExtractionReviewSaga` (Phase 11 slice 11c1, [spec](docs/specs/FR-DOC-04-extraction-review-saga.md)).** The orchestrator now consumes `orchestrator.review.q` and opens one `EXTRACTION_REVIEW` case per file and extractor version (`LOW`, pointing at the file; no document content is copied). A tenant that is not active gets no case. Until now the review requests of slices 11a and 11b had no consumer and collected on the queue; on dev the backlog will open cases in the test tenants when this deploys. Verified by 12 unit tests; the end-to-end journey now also expects the case.
 - **FR-DOC-02 parsing and normalization (Phase 11 slice 11b, [spec](docs/specs/FR-DOC-02-parsing-normalization.md)).**
   - **PDF and HTML are read.** PDF text with pdfplumber, page by page; a page with fewer than 50 characters is rendered and read by Tesseract (at most 50 pages per document). HTML with selectolax, without scripts, styles or markup. All text is normalized, now including de-hyphenation across line ends.
@@ -33,6 +43,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **Release policy (owner decision 2026-12-08, §9.8 rule 2).** The merge to `main` waits until the full implementation works in dev and exists for the prod deployment. Phases end at `COMPLETE (dev)`; the prod steps of Phase 10 (first `deploy:prod`, prod smoke, rollback, first tag) move to that final release and do not block Phase 11.
 
 ### Status
+- **Slice 11a proven on dev (pipeline 177, `59ac78c`):** `verify:dev:smoke` passed 368 of 368, with the extraction journey; the pipeline was green to the signed promotion record. The ClamAV change deployed with it; whether it ends the daily kill shows at the next signature update.
 - **Slice 11a on dev (pipeline 176, `501cd37`):** the extraction service rolled out and drained its queue in 29 s: 15 text files extracted (Files logged `PROCESSING` then `PROCESSED` for each), 28 files without an extractor yet left untouched, no error. The SonarQube gate passed. The new end-to-end test did not get to run its journey (the ClamAV outage above failed its first request), so `record:dev:release` was skipped.
 - **Pipeline 173 green without a retry: the first signed promotion record.** `record:dev:release` recorded commit `5f4806b` (15 images; verified by smoke, netpol and ZAP), signed it, stored it and read it back. The job is now blocking (a commit whose record cannot be written cannot be released). Evidence: [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md).
 - **Pipeline 172 (first run of the promotion path's dev side):** `check:guardrails` (rule check and the signing self-tests with a real cosign), `sast:custom`, all 15 `scan:images` with the runner cache (MB-26 verified), `sign:images` (15 SBOM attestations) and `test:integration:node` (17 files, 135 tests) passed. SonarQube overall coverage 82.6%. The pipeline failed at the SonarQube gate on one new issue, so the deploy, dev verification and `record:dev:release` did not run.

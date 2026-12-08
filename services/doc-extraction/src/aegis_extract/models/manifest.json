@@ -1,0 +1,17 @@
+{
+  "artifact": "event-type-lr-v1.json",
+  "corpus": {
+    "documentsPerClass": 120,
+    "generator": "synth-filings-v1",
+    "seed": 11
+  },
+  "parameters": {
+    "classifier": "multinomial logistic regression, C=10",
+    "features": "tfidf unigrams+bigrams, lowercase, l2",
+    "maxFeatures": 2000,
+    "scikitLearn": "1.9.1"
+  },
+  "sha256": "5dec2113990f70a99a58c7f4832acc0953c070b13016b4f8da374b11a68856ec",
+  "trainingAccuracy": 1.0,
+  "version": "event-type-lr-v1"
+}

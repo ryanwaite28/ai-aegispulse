@@ -17,4 +17,6 @@
 .git
 .claude
 docs/sessions
+# training scripts and golden data: never in a service image
+eval
 **/*.log

@@ -1,9 +1,10 @@
 """FR-DOC-01 / FR-DOC-05: the ``docExtraction.processFile`` use case (one call per ``doc.file.ready`` delivery).
 
 markProcessing → download through the Files service's presigned URL (hash-checked) → route by purpose → parse to
-text (FR-DOC-02) → artifacts under deterministic keys → recordExtractionResult. Files owns the file's state and the
-completion event; this service owns the artifacts. Everything is idempotent by ``(fileId, extractorVersion)``, so a
-redelivery or a replay repeats the same writes and Files records the result once.
+text (FR-DOC-02) → extract and validate (FR-DOC-03/04) → artifacts under deterministic keys →
+recordExtractionResult. Files owns the file's state and the completion event; this service owns the artifacts.
+Everything is idempotent by ``(fileId, extractorVersion)``, so a redelivery or a replay repeats the same writes and
+Files records the result once.
 
 Failures:
 - no extractor for the file yet (transaction batches): skipped before anything is changed, the file stays VALIDATED;
@@ -21,8 +22,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
+from pydantic import ValidationError
+
 from aegis_extract.domain import artifacts, result, text
+from aegis_extract.domain.extraction_result import ExtractionResultV1
 from aegis_extract.domain.parsing import ParsedDocument, Parser, Skip, parser_for, spool_limit
+from aegis_extract.domain.result import Extracted, FileFacts
 from aegis_extract.domain.routing import Route, route
 from aegis_platform.errors import PermanentError, TransientError
 from aegis_platform.logging import get_logger
@@ -74,6 +79,10 @@ class ParserPort(Protocol):
     async def parse(self, parser: Parser, source: Path) -> ParsedDocument: ...
 
 
+class ExtractionPort(Protocol):
+    async def extract(self, tenant_id: str, text: str) -> Extracted: ...
+
+
 class ArtifactStorePort(Protocol):
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
 
@@ -85,6 +94,7 @@ class ProcessFileService:
         downloads: DownloadPort,
         store: ArtifactStorePort,
         parser: ParserPort,
+        extraction: ExtractionPort,
         *,
         extractor_version: str = artifacts.EXTRACTOR_VERSION,
         budget_seconds: float = BUDGET_SECONDS,
@@ -93,6 +103,7 @@ class ProcessFileService:
         self._downloads = downloads
         self._store = store
         self._parser = parser
+        self._extraction = extraction
         self._version = extractor_version
         self._budget = budget_seconds
 
@@ -149,31 +160,27 @@ class ProcessFileService:
     async def _extract(self, job: FileJob, downloaded: Downloaded, parsed: ParsedDocument) -> None:
         body, cut = text.limit(text.normalize(parsed.text), MAX_TEXT_BYTES)
         chunks = text.chunk(job.file_id, body)
-        extraction = result.text_only_extraction(body, parsed.quality)
         in_memory = parsed.parser in (Parser.TEXT, Parser.JSON)
+        facts = FileFacts(
+            file_id=job.file_id,
+            extractor_version=self._version,
+            content_type=job.content_type,
+            purpose=job.purpose,
+            source_bytes=downloaded.size,
+            truncated=cut or (in_memory and downloaded.size > len(downloaded.head)),
+            chunk_count=len(chunks),
+        )
+        extraction = await self._result(job, facts, parsed, body)
         keys = artifacts.artifact_keys(job.tenant_id, job.file_id, self._version)
-        document = {
-            "fileId": job.file_id,
-            "extractorVersion": self._version,
-            "contentType": job.content_type,
-            "purpose": job.purpose,
-            "sourceBytes": downloaded.size,
-            "truncated": cut or (in_memory and downloaded.size > len(downloaded.head)),
-            "parse": parsed.summary(),
-            "chunkCount": len(chunks),
-            "status": extraction.status,
-            "confidence": extraction.confidence,
-            **extraction.summary(),
-        }
         await self._store.put(keys.text, artifacts.text_bytes(body), "text/plain; charset=utf-8")
         await self._store.put(keys.chunks, artifacts.chunks_jsonl(chunks), "application/x-ndjson")
-        await self._store.put(keys.extraction, artifacts.extraction_json(document), "application/json")
+        await self._store.put(keys.extraction, artifacts.extraction_json(extraction.to_json()), "application/json")
         await self._files.record_result(
             {
                 "fileId": job.file_id,
                 "extractorVersion": self._version,
                 "status": extraction.status,
-                "confidence": extraction.confidence,
+                "confidence": extraction.confidence.overall,
                 "artifactKeys": {"textKey": keys.text, "chunksKey": keys.chunks, "extractionKey": keys.extraction},
                 "summary": extraction.summary(),
             }
@@ -186,11 +193,30 @@ class ProcessFileService:
             sourceBytes=downloaded.size,
             chunks=len(chunks),
             status=extraction.status,
+            confidence=extraction.confidence.overall,
             parser=parsed.parser.value,
             pages=parsed.pages,
             ocrPages=parsed.ocr_pages,
             parseSkipped=None if parsed.skipped is None else parsed.skipped.value,
+            eventType=extraction.event_type.guess,
+            eventTypeSource=extraction.event_type.source,
+            entities=len(extraction.entities),
+            resolvedEntities=sum(1 for e in extraction.entities if e.entity_id is not None),
+            redFlags=len(extraction.red_flags),
+            validationFailed=extraction.validation_failed,
         )
+
+    async def _result(self, job: FileJob, facts: FileFacts, parsed: ParsedDocument, body: str) -> ExtractionResultV1:
+        """Extract (FR-DOC-03) and validate (FR-DOC-04). A result that does not validate is recorded for review with
+        the text only: it is never passed on as an extraction, and never dropped silently."""
+        extracted = await self._extraction.extract(job.tenant_id, body)
+        try:
+            return result.build(facts, parsed, body, extracted)
+        except ValidationError as e:
+            # Field paths only: the values are document content.
+            fields = sorted({".".join(str(part) for part in error["loc"]) for error in e.errors()})[:10]
+            log.warning("extraction result failed validation; recorded for review", fileId=job.file_id, fields=fields)
+            return result.for_review(facts, parsed, body, extracted.classifier_version)
 
     async def _fail(self, job: FileJob, reason: str) -> ProcessOutcome:
         await self._files.record_failure(job.file_id, reason, False)
