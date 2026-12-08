@@ -1,10 +1,10 @@
-# Spec — FR-CLS-03 / FR-CLS-04 / FR-CLS-05 / FR-CLS-06 — Stage 2 scan (slice 12a)
+# Spec — FR-CLS-03 / FR-CLS-04 / FR-CLS-05 / FR-CLS-06 — Stage 2 scan (slices 12a, 12b)
 
 | | |
 |---|---|
 | Phase | 12 — AI Scanner, Stage-2 Classification & ML Scoring (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/sensitivity-scanner` (`scan`, the classifier); `services/events` (`runAiScan`, the patch, `sweepPendingScans`); `workers/scheduler-trigger` (the sweep's CronJob) |
-| Status | **12a** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08): scanner unit and route suites; the events use case against a real MongoDB 8 replica set (8 tests). Open: dev. **12b** (trained classifier, optional LLM adjudicator) NOT STARTED |
+| Status | **12a** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08): scanner unit and route suites; the events use case against a real MongoDB 8 replica set (8 tests). Open: dev. **12b1** (trained classifier `sensitivity-clf-v1.0.0`) UNIT-VERIFIED on the workstation (2026-12-08): 23 scanner tests with the golden set. Open: dev. **12b2** (optional LLM adjudicator) NOT STARTED |
 | Related NFRs | NFR-02 (redelivery), NFR-10 (dependency calls, degradation) |
 | Related ADRs | ADR-0008 (elevate-only), ADR-0004 (outbox), ADR-0010 (SERVICE tokens) |
 | Builds on | [Events archive and Stage 1](FR-EVT-CLS-events-archive-classification.md) |
@@ -36,6 +36,21 @@
    Product decision: one matched term counts (0.65) — because the terms are specific phrases, and a signal an analyst would want to see must not be dropped by the stub that stands in for the classifier (value hierarchy 3); alternative "two terms before it counts" rejected: a single `cease and desist` would be ignored.
 5. **Deterministic.** The same fields give the same result, whatever their order. Nothing is stored. Logs carry counts and labels, never text or matched phrases.
 
+### 2.1b The trained classifier `sensitivity-clf-v1.0.0` (slice 12b1)
+1. **What answers.** The scanner's answer is the stronger of the classifier and the lexicon on every scale: the higher sensitivity, the higher severity, the union of the categories, the higher confidence. Spans are the lexicon's matches. `classifierVersion` is the classifier's.
+   Product decision: the lexicon stays in the answer — because a phrase the lexicon knows must never be missed when the classifier is unsure (value hierarchy 3), and Stage 2 is elevate-only; alternative "the classifier alone" rejected: it gives no spans and missed nine `RESTRICTED` handling markers on the golden set.
+2. **The model.** One vocabulary of the 3,000 most frequent unigrams and bigrams, and binary logistic-regression heads over it: "at least CONFIDENTIAL", "at least RESTRICTED", "at least MEDIUM / HIGH / CRITICAL", and one per category. A level is the highest threshold passed at 0.5. Confidence is the smallest margin of the threshold decisions, so an unsure level is reported as unsure.
+3. **Features.** The idf of each term present, counted once, **not normalized by length**: a phrase weighs the same in a title as in a long body. A text with no known term is `INTERNAL` / `LOW` / 0.30, as before.
+4. **Artifact.** `models/sensitivity-clf-v1.0.0.json` (vocabulary, idf, a coefficient row and intercept per head) with `manifest.json` (SHA-256, corpus, parameters). The service computes with it directly: no pickle and no scikit-learn in the image. It is loaded once at start, and a start with an artifact that does not match its manifest fails.
+   Clarification: the §11 item says "versioned in object store + image". The artifact is versioned in the repository and the image; `PROJECT.md` §7 defines no object-store key for models, so the object-store copy is not built and stays open on the checklist.
+5. **Training** (`eval/runner/train_scanner.py`, `--check` reproduces the committed artifact: same vocabulary, numbers within 1e-3). The corpus is seeded and synthetic (`eval/runner/synth_events.py`): 150 texts for each of 14 kinds, 1,200 texts with two signals, 2,000 with none, 2,000 short fragments of texts with none, and 3,000 mentions of a signal's phrase in a neutral sentence.
+   What was measured while building it, and why the corpus has those parts:
+   - Without the fragments every training text was long, and a single common word (`of`, `its`) was answered CONFIDENTIAL / HIGH; the E2E title `E2E: unusual volume in ACMH` was answered MEDIUM.
+   - With length-normalized features a signal sentence among four everyday ones fell under the threshold.
+   - Without the mentions the weight of a signal was spread over every word of its training sentences, and the classifier alone reached macro-F1 0.79 on the golden set, missing most reworded texts.
+6. **Golden set** `eval/golden/scanner/v1/events.jsonl`: 350 seeded synthetic events (25 per kind), half of them written only with phrasings the training corpus never sees. Sensitivity macro-F1 **0.9246** for the classifier alone and **1.0000** for the scanner; severity accuracy 0.9943 and 1.0000 (FR-EVAL-03 asks ≥ 0.80).
+   The set is synthetic and its texts use the lexicon's phrases, so the figures show that the scanner works as built. They do not predict accuracy on real text, and the classifier adds little beyond the lexicon so far: it recognizes some rewordings (`license was revoked`), is unsure about others (confidence under 0.60, not applied), and misses many.
+
 ### 2.2 Events: `runAiScan`
 1. **Trigger.** `classification.scan.requested {eventId, revision}` on `events.classification.q` (prefetch 5, retries 1 s / 5 s / 30 s).
 2. **Which events.** The event must be in its tenant's archive (either tier), `RULE_SCANNED`, `pendingAiScan`, and at the requested revision. Otherwise the message is a repeat or stale and is acknowledged without work. An `OVERRIDDEN` event is never pending: an analyst's decision is final.
@@ -65,7 +80,8 @@ None changed: `sensitivity-scanner.internal.yaml` (`scan`), `events.internal.yam
 ## 5. Layer placement
 | Piece | File |
 |---|---|
-| Scanner domain (pure) | `services/sensitivity-scanner/src/aegis_scanner/domain/lexicon.py` |
+| Scanner domain (pure) | `services/sensitivity-scanner/src/aegis_scanner/domain/lexicon.py`, `domain/classifier.py` (12b1) |
+| Scanner model | `models/` (`sensitivity-clf-v1.0.0.json`, `manifest.json`, loader with hash check); training in `eval/runner/train_scanner.py`, corpus in `eval/runner/synth_events.py` |
 | Scanner service | `service/scan.py` |
 | Scanner adapter | `adapters/http/scan.py` |
 | Events domain (pure) | `services/events/src/domain/classification/stage2.ts` (text fields, applying a result) |
@@ -86,6 +102,7 @@ None changed: `sensitivity-scanner.internal.yaml` (`scan`), `events.internal.yam
 |---|---|---|
 | Unit (scanner) | `test_fr_cls_04_*` in `test_lexicon.py` (7) | no match stays below 0.60; strongest term; spans in the text as sent; whole words; order and repetition; bounds; lexicon invariants |
 | Unit (scanner) | `test_fr_cls_03_*`, `test_fr_cls_04_*` in `test_scan_route.py` (5) | contract result; determinism; tokens; limits; no text in logs |
+| Unit (scanner, 12b1) | `test_fr_cls_04_*`, `test_fr_eval_03_*` in `test_classifier.py` (8) | manifest hash and artifact shape; the arithmetic equals scikit-learn's; short and everyday texts find nothing; stronger of classifier and lexicon, independent of length; the artifact is reproduced by training; the golden set is the generator's; macro-F1 ≥ 0.80 |
 | Unit (events) | `FR-CLS-03 only redacted text fields are sent…`, `FR-CLS-05 …` in `stage2.test.ts` (5) | text fields; a confident result; below 0.60; trusted publisher; elevate-only, exhaustively |
 | Unit (events) | `ScannerClient` (7) | request shape; answers off the scales are not applied |
 | Integration (MongoDB 8 replica set) | `ai-scan.integration.test.ts` (8) | the patch with lineage and one `classification.finalized`; duplicate no-op; RESTRICTED move with N-02; three concurrent results, one applies; below 0.60; scanner down, sweep, healing; sweep refused to users; no text and permanent refusal; override is final |
@@ -93,5 +110,6 @@ None changed: `sensitivity-scanner.internal.yaml` (`scan`), `events.internal.yam
 
 ## 8. Acceptance (runtime evidence required)
 - [x] Unit and integration suites green with the FR ids visible (workstation).
-- [ ] Dev: the E2E journeys; the lineage RULES → AI_SCANNER with versions.
-- [ ] Phase exit (with 12b): macro-F1 on the golden set; chaos, scanner killed mid-run.
+- [x] 12b1: sensitivity macro-F1 on the golden set ≥ 0.80 (0.9246 classifier, 1.0000 scanner; workstation).
+- [ ] Dev: the E2E journeys; the lineage RULES → AI_SCANNER with versions (`rules-v1.0.0`, `sensitivity-clf-v1.0.0`).
+- [ ] Phase exit: the eval report; chaos, scanner killed mid-run.

@@ -20,6 +20,7 @@ from aegis_platform.telemetry import start_telemetry
 from aegis_platform.web import install_http
 from aegis_scanner.adapters.http.scan import scan_router
 from aegis_scanner.config import PORT, SERVICE, Settings
+from aegis_scanner.models import load_sensitivity_model
 from aegis_scanner.service.scan import ScanService
 
 
@@ -57,7 +58,8 @@ def _start(settings: Settings, app: FastAPI) -> None:
         audience=settings.JWT_AUDIENCE,
         jwks_url=f"{str(settings.REGISTRY_URL).rstrip('/')}/.well-known/jwks.json",
     )
-    app.include_router(scan_router(verifier, ScanService()))
+    # Loaded once, and only when the artifact matches its manifest: a start with a changed model fails.
+    app.include_router(scan_router(verifier, ScanService(load_sensitivity_model())))
 
 
 def _app() -> FastAPI:

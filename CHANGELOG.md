@@ -13,6 +13,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **FR-CLS-04 trained sensitivity classifier `sensitivity-clf-v1.0.0` (Phase 12 slice 12b1, [spec](docs/specs/FR-CLS-03-06-stage2-scan.md) §2.1b).** The scanner now answers with a trained classifier combined with the lexicon, instead of the lexicon alone.
+  - **Answer:** the stronger of classifier and lexicon on every scale, with the lexicon's matches as spans. A phrase the lexicon knows is never missed; the classifier adds some rewordings (`license was revoked`).
+  - **Model:** logistic-regression heads over unigrams and bigrams, one per threshold of sensitivity and severity and one per category. It is a JSON artifact with a hash manifest; the service refuses to start if they do not match, and neither pickle nor scikit-learn is in the image.
+  - **Training:** `eval/runner/train_scanner.py` on a seeded synthetic corpus (`eval/runner/synth_events.py`); `--check` reproduces the committed artifact.
+  - **Golden set** `eval/golden/scanner/v1` (350 seeded synthetic events, half in phrasings the training never sees): sensitivity macro-F1 0.9246 for the classifier alone and 1.0000 for the scanner (FR-EVAL-03 asks ≥ 0.80). The set is synthetic and shares the lexicon's phrases, so the figures do not predict accuracy on real text.
+  - Verified on the workstation: 23 scanner unit tests. Not yet on dev. Not built: the object-store copy of the artifact, and the optional LLM adjudicator (slice 12b2).
 - **FR-CLS-03..06 Stage 2 classification (Phase 12 slice 12a, [spec](docs/specs/FR-CLS-03-06-stage2-scan.md)).** Events that need a second look are now scanned and finalized.
   - **Scanner:** `scanner.scan` with the deterministic lexicon `sensitivity-stub-v0` (handling markers, regulatory actions, financial distress, described personal data). It reads redacted text only, stores nothing and returns sensitivity, categories, severity, confidence and spans.
   - **Events:** `events.classification.q` now has its consumer. A result with confidence ≥ 0.60 raises severity and sensitivity (never lowers them), the lineage shows RULES → AI_SCANNER with both versions, and `classification.finalized` is emitted. A rise to RESTRICTED moves the record to the restricted tier in the same transaction; RESTRICTED or CRITICAL requests notification N-02.

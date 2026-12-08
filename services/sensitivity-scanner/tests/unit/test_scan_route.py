@@ -15,10 +15,12 @@ from aegis_contracts.openapi.sensitivity_scanner import ScanResult
 from aegis_platform.auth import JwtVerifier
 from aegis_platform.web import install_http
 from aegis_scanner.adapters.http.scan import scan_router
+from aegis_scanner.models import load_sensitivity_model
 from aegis_scanner.service.scan import MAX_FIELDS, MAX_TOTAL_CHARS, ScanService
 
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 ISS = "aegispulse-registry"
+MODEL = load_sensitivity_model()
 
 
 def token(typ: str = "service", act: list[str] | None = None) -> str:
@@ -35,7 +37,7 @@ def client() -> TestClient:
     app = FastAPI()
     install_http(app)
     verifier = JwtVerifier(issuer=ISS, audience="aegispulse", key_resolver=lambda _: KEY.public_key())
-    app.include_router(scan_router(verifier, ScanService()))
+    app.include_router(scan_router(verifier, ScanService(MODEL)))
     return TestClient(app)
 
 
@@ -57,9 +59,10 @@ def test_fr_cls_04_answers_the_contract_result_validated_by_pydantic() -> None:
     r = client().post("/internal/v1/scan", json=body(), headers=AUTH)
     assert r.status_code == 200
     result = ScanResult.model_validate(r.json()["data"])
-    assert (result.sensitivity.value, result.severity.value, result.confidence) == ("CONFIDENTIAL", "HIGH", 0.75)
+    assert (result.sensitivity.value, result.severity.value) == ("CONFIDENTIAL", "HIGH")
+    assert result.confidence >= 0.75  # two lexicon terms give 0.75; the classifier may be surer
     assert [c.value for c in result.categories] == ["MNPI", "REGULATORY"]
-    assert result.classifierVersion == "sensitivity-stub-v0"
+    assert result.classifierVersion == "sensitivity-clf-v1.0.0"
     assert [(s.field, s.start, s.end) for s in result.spans] == [("body", 14, 29), ("title", 0, 13)]
 
 

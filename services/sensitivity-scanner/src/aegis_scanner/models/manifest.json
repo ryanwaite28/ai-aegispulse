@@ -1,0 +1,21 @@
+{
+  "artifact": "sensitivity-clf-v1.0.0.json",
+  "corpus": {
+    "fragments": 2000,
+    "generator": "synth-events-v1",
+    "kinds": 14,
+    "mentions": 3000,
+    "pairs": 1200,
+    "plain": 2000,
+    "seed": 31,
+    "textsPerKind": 150
+  },
+  "parameters": {
+    "features": "idf of the unigrams and bigrams present, lowercase, not normalized",
+    "heads": "binary logistic regression: thresholds of sensitivity and severity, one per category, C=10",
+    "maxFeatures": 3000,
+    "scikitLearn": "1.9.1"
+  },
+  "sha256": "dccef3c50a3718b3e1144edad7ee8966778e6567b1be85e5f6662c767ce6fd30",
+  "version": "sensitivity-clf-v1.0.0"
+}

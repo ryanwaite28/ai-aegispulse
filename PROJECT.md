@@ -2976,7 +2976,7 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 | 9 | Kubernetes, IaC & Secrets (homelab dev + prod) | IN PROGRESS (2026-12-07): dev is deployed by the pipeline and passes dev verification (pipelines 163–167); prod is not deployed. The phase checklist has 27 open boxes and has **not been reconciled** against that evidence; open work known to be real includes the prod apply, backups and the restore drill, `env-sleep`, the cross-environment isolation test, 9c egress precision and third-party image mirroring | [phase-09a2](docs/evidence/phase-09a2.md), [phase-09a3](docs/evidence/phase-09a3.md), [phase-09b](docs/evidence/phase-09b.md), [node roles](docs/evidence/platform-node-roles.md) |
 | 10 | CI/CD & DevSecOps Gates | IN PROGRESS (2026-12-07, checklist reconciled): build, scan, sign, deploy-dev, verify-dev and the rollback drill RUNTIME-VERIFIED on dev (pipelines 163, 165, 166, 167 green without a retry). Left: slice 10h, the coverage gate, `deploy:prod`/`verify:prod`, guardrail assertions, custom SAST rules, SBOM attestation, runner cache, and the release to `main` (table in the phase) | [phase-10abd](docs/evidence/phase-10abd.md), [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md) |
 | 11 | Document ETL & Extraction | IN PROGRESS (2026-12-08): slice 11a (FR-DOC-01/05) unit- and integration-verified and proven on dev (pipeline 177: smoke 368 of 368 with its journey); slices 11b (FR-DOC-02), 11c1 (review saga) and 11c2 (FR-DOC-03/04/06) proven on dev (pipeline 180: smoke 370 of 370 with their three journeys; [evidence](docs/evidence/phase-11abc.md)); slice 11d (FR-TXN-02) proven on dev (pipeline 182: smoke 371 of 371 with its journey; [evidence](docs/evidence/phase-11d.md)); slice 11e1 (FR-FILE-11) unit- and integration-verified on the workstation; slice 11e2 (FR-WHK-06, ADR-0027) unit- and integration-verified on the workstation, MB-09 run again for dev, dev run open | — |
-| 12 | AI Scanner, Stage-2 Classification & ML Scoring | IN PROGRESS (2026-12-08): slice 12a (FR-CLS-03..06 with the lexicon stub `sensitivity-stub-v0`) unit- and integration-verified on the workstation, dev run open; 12b (trained classifier, adjudicator) and 12c (anomaly model) not started | — |
+| 12 | AI Scanner, Stage-2 Classification & ML Scoring | IN PROGRESS (2026-12-08): slice 12a (FR-CLS-03..06 with the lexicon stub `sensitivity-stub-v0`) unit- and integration-verified on the workstation, dev run open; slice 12b1 (trained classifier `sensitivity-clf-v1.0.0`, golden set) unit-verified on the workstation, dev run open; 12b2 (adjudicator) and 12c (anomaly model) not started | — |
 | 13 | Connectors | PENDING | — |
 | 14 | Cross-Domain Correlation & Notifications | PENDING | — |
 | 15 | Replay & Cold Tier | PENDING | — |
@@ -3607,6 +3607,7 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 - [ ] Optional `LlmAdjudicator` (Claude, `claude-haiku-5-5`) for confidence 0.40–0.60 behind `SCANNER_LLM_ENABLED`, budget counter, redacted input only, strict JSON output validated by Pydantic; disabled in CI
 - [ ] Tests: macro-F1 ≥ 0.80 on golden set; adjudicator disabled path deterministic
   - **Slice 12a, 2026-12-08:** the scan route and the deterministic stub `sensitivity-stub-v0` are implemented and unit-verified ([spec](docs/specs/FR-CLS-03-06-stage2-scan.md)). The trained classifier, its golden set and the adjudicator are slice 12b.
+  - **Slice 12b1, 2026-12-08, source-implemented and unit-verified on the workstation** (spec §2.1b): the scanner answers with `sensitivity-clf-v1.0.0` combined with the lexicon; the artifact is JSON with a hash manifest in the image, reproduced by `train_scanner.py --check`. Golden set `eval/golden/scanner/v1` (350 seeded synthetic events): sensitivity macro-F1 0.9246 for the classifier alone, 1.0000 for the scanner. Synthetic and template-based, so the figures show that the scanner works as built. Open on the first item: the object-store copy of the artifact (§7 defines no key for it) and the dev run. Open: the adjudicator (slice 12b2).
 
 #### FR-CLS-05 / FR-CLS-06 — Stage-2 patching & degradation
 - [ ] Consumer `events.classification.q` → `runAiScan` with breaker; revision-guarded patch; restricted move in transaction; N-02 notification
@@ -3619,7 +3620,7 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 - [ ] Tests: eval harness AUC ≥ 0.85 on labeled synthetic set; explainability factors present
 
 **Phase 12 exit evidence:** eval report JSON; event lineage showing RULES → AI_SCANNER transition with versions; chaos: scanner killed mid-run, no lost classifications.
-**Phase note:** status `IN PROGRESS` (2026-12-08). Slices: 12a scanner stub and Stage 2 in events (FR-CLS-03..06), 12b trained classifier and optional adjudicator (FR-CLS-04), 12c anomaly model (FR-TXN-04 part 2).
+**Phase note:** status `IN PROGRESS` (2026-12-08). Slices: 12a scanner stub and Stage 2 in events (FR-CLS-03..06), 12b1 trained classifier and 12b2 optional adjudicator (FR-CLS-04), 12c anomaly model (FR-TXN-04 part 2).
 
 ---
 

@@ -8,7 +8,9 @@ from dataclasses import dataclass
 
 from aegis_platform.errors import ErrorDetail, ValidationFailedError
 from aegis_platform.logging import get_logger
-from aegis_scanner.domain.lexicon import CLASSIFIER_VERSION, Scan, scan
+from aegis_scanner.domain import classifier
+from aegis_scanner.domain.classifier import SensitivityModel
+from aegis_scanner.domain.lexicon import Scan
 
 MAX_FIELDS = 16
 MAX_FIELD_NAME = 64
@@ -31,9 +33,12 @@ class ScanOutput:
 
 
 class ScanService:
+    def __init__(self, model: SensitivityModel) -> None:
+        self._model = model
+
     def scan(self, request: ScanInput) -> ScanOutput:
         self._check(request.fields)
-        result = scan(request.fields)
+        result = classifier.scan(request.fields, self._model)
         get_logger("scanner").info(
             "scan.completed",
             tenantId=request.tenant_id,
@@ -45,9 +50,9 @@ class ScanService:
             severity=result.severity.name,
             confidence=result.confidence,
             spans=len(result.spans),
-            classifierVersion=CLASSIFIER_VERSION,
+            classifierVersion=self._model.version,
         )
-        return ScanOutput(result, CLASSIFIER_VERSION)
+        return ScanOutput(result, self._model.version)
 
     @staticmethod
     def _check(fields: dict[str, str]) -> None:

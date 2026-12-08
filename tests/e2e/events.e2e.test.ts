@@ -83,7 +83,7 @@ describe("events archive over the gateway (FR-EVT-04/05, Phase 6 exit)", () => {
         final_severity: "MEDIUM",
         classification_source: "RULES", // the scanner found nothing in this text: its result is recorded, not applied
         rule_version: "rules-v1.0.0",
-        classifier_version: "sensitivity-stub-v0",
+        classifier_version: "sensitivity-clf-v1.0.0",
       },
     });
     expect(summary["payload"]).toBeUndefined(); // summaries never carry payloads
@@ -135,11 +135,11 @@ describe("events archive over the gateway (FR-EVT-04/05, Phase 6 exit)", () => {
       classification: {
         sensitivity: "CONFIDENTIAL",
         publisher_stated_severity: "LOW", // kept as the publisher said it
-        algorithm_severity: "CRITICAL", // rules MEDIUM, scanner CRITICAL at 0.65
+        algorithm_severity: "CRITICAL", // rules MEDIUM, scanner CRITICAL above 0.60
         final_severity: "CRITICAL",
         classification_source: "AI_SCANNER",
         rule_version: "rules-v1.0.0",
-        classifier_version: "sensitivity-stub-v0",
+        classifier_version: "sensitivity-clf-v1.0.0",
         revision: 2,
       },
     });
@@ -149,7 +149,7 @@ describe("events archive over the gateway (FR-EVT-04/05, Phase 6 exit)", () => {
     ).map((h) => [h.stage, h.severity, h.version]);
     expect(lineage).toEqual([
       ["RULES", "MEDIUM", "rules-v1.0.0"],
-      ["AI_SCANNER", "CRITICAL", "sensitivity-stub-v0"],
+      ["AI_SCANNER", "CRITICAL", "sensitivity-clf-v1.0.0"],
     ]);
   });
 
