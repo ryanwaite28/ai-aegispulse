@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 11 — Document ETL & Extraction (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/doc-extraction` (consumer adapter, service, domain, storage) |
-| Status | UNIT-VERIFIED (2026-12-08); first dev run in pipeline 176: 15 files extracted and recorded `PROCESSED`, 28 without an extractor left untouched, no error (service and Files logs). Not yet proven: the end-to-end test (its run met a ClamAV outage). Open: the integration test, and the runtime runs (compose could not be run on the workstation: Docker's 8 GB is shared with the local k3d cluster and the data stores did not stay up; dev verification through the pipeline is the first runtime proof) |
+| Status | UNIT-VERIFIED (2026-12-08); first dev run in pipeline 176: 15 files extracted and recorded `PROCESSED`, 28 without an extractor left untouched, no error (service and Files logs). The integration test passes locally (real RabbitMQ and object store). Not yet proven: the end-to-end test (its run met a ClamAV outage). Open: the runtime runs (compose could not be run on the workstation: Docker's 8 GB is shared with the local k3d cluster and the data stores did not stay up; dev verification through the pipeline is the first runtime proof) |
 | Related NFRs | NFR-02 (idempotency under redelivery and replay), NFR-07 (observability), NFR-11 (startup and shutdown) |
 | Related ADRs | ADR-0004 (outbox), ADR-0009 (pointers on the broker), ADR-0010 (SERVICE tokens), ADR-0017 (service secrets) |
 
@@ -73,7 +73,7 @@ Alternate and forbidden paths:
 | Unit | `test_fr_doc_01_process_file_calls_files_in_order` | markProcessing → download → artifacts → recordExtractionResult, with fakes |
 | Unit | `test_fr_doc_01_hash_mismatch_is_permanent` | a tampered download is recorded as a failure, no artifacts |
 | Unit | `test_fr_doc_05_budget_exceeded_is_retryable` | the deadline cancels the work and classifies it retryable |
-| Integration (Testcontainers) | `test_fr_doc_01_redelivery_writes_identical_artifacts` | RabbitMQ + object store: the same message twice, identical object bytes, one result recorded |
+| Integration (Testcontainers) | `test_fr_doc_01_redelivery_writes_identical_artifacts` | RabbitMQ + object store with the compose identities: the first attempt cannot record its result and is retried through the 5 s queue, both attempts write the same bytes under the same keys, one result is recorded, and the message sent again is a duplicate |
 | E2E / runtime | `FR-DOC-01: an uploaded text file reaches PROCESSED with artifacts` | compose stack: upload → validation → `doc.file.ready` → artifacts → the Files status and the archived completion event |
 
 ## 8. Acceptance (runtime evidence required)

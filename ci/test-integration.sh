@@ -80,7 +80,7 @@ case "$rt" in
     ;;
   python)
     uv sync --frozen --all-groups
-    uv run pytest -q -m integration packages/py-platform/tests/integration services/risk-scoring/tests/integration \
+    uv run pytest -q -m integration packages/py-platform/tests/integration services/risk-scoring/tests/integration services/doc-extraction/tests/integration \
       --junitxml=ci-out/junit/python/pytest-integration.xml -o junit_family=xunit2 \
       --cov --cov-report=xml:ci-out/coverage/python/coverage-integration.xml || rc=$?
     ;;
