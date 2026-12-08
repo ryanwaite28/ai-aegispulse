@@ -1,6 +1,8 @@
-// Transaction intake rules (FR-TXN-01). Pure: the shape is validated by the route (contract SubmitTransactionInput);
-// these are the rules that need the clock, the FX table or canonical hashing.
+// Transaction intake rules (FR-TXN-01). Pure: the shape (contract SubmitTransactionInput) and the rules that need the
+// clock, the FX table or canonical hashing. Both intakes use them: the route for one submission, the batch rows of
+// FR-TXN-02 one by one.
 import { createHash } from "node:crypto";
+import { z } from "zod";
 
 export type Channel = "WIRE" | "ACH" | "CARD" | "CRYPTO" | "INTERNAL";
 
@@ -17,6 +19,22 @@ export interface TransactionInput {
   readonly occurredAt: string;
   readonly metadata?: Readonly<Record<string, unknown>> | undefined;
 }
+
+/** The contract's SubmitTransactionInput. Messages name the rule, never the value. */
+export const transactionShape = z
+  .object({
+    idempotencyKey: z.string().min(1).max(128),
+    accountId: z.string().min(1).max(64),
+    counterpartyId: z.string().min(1).max(64),
+    counterpartyName: z.string().min(1).max(200),
+    amount: z.string().regex(/^(?=.*[1-9])[0-9]{1,18}\.[0-9]{2,4}$/, "decimal string > 0 with 2–4 decimals"),
+    currency: z.string().regex(/^[A-Z]{3}$/, "three upper-case letters (ISO 4217)"),
+    country: z.string().regex(/^[A-Z]{2}$/, "two upper-case letters (ISO 3166-1 alpha-2)"),
+    channel: z.enum(["WIRE", "ACH", "CARD", "CRYPTO", "INTERNAL"]),
+    occurredAt: z.iso.datetime({ offset: true }),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
 
 /** occurredAt more than this far in the future is rejected. */
 export const MAX_FUTURE_SKEW_MS = 24 * 60 * 60 * 1000;

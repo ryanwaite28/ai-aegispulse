@@ -215,6 +215,30 @@ describe("processing lifecycle for doc-extraction (FR-FILE-06)", () => {
     ]);
   });
 
+  it("FR-TXN-02 a batch result records the counts and emits no doc.extraction event", async () => {
+    const tenant = randomUUID();
+    const f = await seed(tenant, "VALIDATED", { purpose: "TRANSACTION_BATCH" });
+    await processing.markProcessing(docx, { fileId: f.fileId, extractorVersion: "extract-1.2.0" });
+    const base = `artifacts/${tenant}/${f.fileId}/extract-1.2.0`;
+    const batch = result(f.fileId, tenant, {
+      extractorVersion: "extract-1.2.0",
+      confidence: 1,
+      artifactKeys: { extractionKey: `${base}/extraction.json`, rowErrorsKey: `${base}/row-errors.csv` },
+      rowsAccepted: 498,
+      rowsRejected: 2,
+      summary: { eventTypeGuess: "OTHER", mentionedEntities: [], redFlags: [], textExcerpt: "" },
+    });
+    expect((await processing.recordExtractionResult(docx, batch)).status).toBe("PROCESSED");
+    expect((await processing.recordExtractionResult(docx, batch)).status).toBe("PROCESSED"); // redelivery
+    const ev = await outbox(f.fileId);
+    expect(ev.map((e) => e.type)).toEqual(["file.status.changed", "file.status.changed"]);
+    expect(ev.map((e) => e.payload["to"])).toEqual(["PROCESSING", "PROCESSED"]);
+    const detail = await queries.getFile(user(tenant), undefined, f.fileId);
+    expect(detail.artifacts).toEqual([
+      expect.objectContaining({ resultStatus: "COMPLETED", rowsAccepted: 498, rowsRejected: 2 }),
+    ]);
+  });
+
   it("REVIEW_REQUIRED, failures, illegal transitions and principals", async () => {
     const tenant = randomUUID();
     const r = await seed(tenant, "VALIDATED");

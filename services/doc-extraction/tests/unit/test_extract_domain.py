@@ -14,7 +14,9 @@ FILE = "22222222-2222-4222-8222-222222222222"
 def test_fr_doc_05_artifact_keys_are_deterministic() -> None:
     keys = artifacts.artifact_keys(TENANT, FILE, "extract-9.9.9")
     prefix = f"artifacts/{TENANT}/{FILE}/extract-9.9.9"
-    assert keys == artifacts.ArtifactKeys(f"{prefix}/text.txt", f"{prefix}/chunks.jsonl", f"{prefix}/extraction.json")
+    assert keys == artifacts.ArtifactKeys(
+        f"{prefix}/text.txt", f"{prefix}/chunks.jsonl", f"{prefix}/extraction.json", f"{prefix}/row-errors.csv"
+    )
     assert artifacts.artifact_keys(TENANT, FILE, "extract-9.9.9") == keys
 
 

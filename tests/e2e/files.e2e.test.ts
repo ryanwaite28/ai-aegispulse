@@ -399,4 +399,76 @@ describe("file uploads over the gateway (FR-FILE-01..04)", () => {
       (reviews.body.data as unknown as Record<string, unknown>[]).filter((c) => c["triggerFileId"] === data.fileId),
     ).toEqual([]);
   }, 120_000);
+
+  it("FR-TXN-02 a CSV batch with a bad row is PROCESSED with counts, a JSON batch too, and a wrong header fails the file", async () => {
+    const w = await world();
+    const token = w.a.users.ANALYST.token;
+    const upload = async (content: string, contentType: string, filename: string): Promise<Record<string, unknown>> => {
+      const bytes = Buffer.from(content);
+      const init = await call("POST", "/v1/files/uploads/init", {
+        token,
+        body: {
+          filename,
+          contentType,
+          sizeBytes: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          purpose: "TRANSACTION_BATCH",
+          allowDuplicate: true,
+        },
+      });
+      expect(init.status, JSON.stringify(init.body.error)).toBe(201);
+      const data = init.body.data as unknown as { fileId: string; upload: Upload };
+      expect((await fetch(data.upload.url, { method: "PUT", headers: data.upload.headers, body: bytes })).status).toBe(
+        200,
+      );
+      expect((await call("POST", `/v1/files/uploads/${data.fileId}/complete`, { token })).status).toBe(200);
+      let file: Record<string, unknown> = {};
+      for (let i = 0; i < 120 && file["status"] !== "PROCESSED" && file["status"] !== "FAILED"; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        file = (await call("GET", `/v1/files/${data.fileId}`, { token })).body.data ?? {};
+      }
+      return file;
+    };
+    const account = `acc-${randomUUID().slice(0, 8)}`;
+    const at = new Date().toISOString();
+    const header = "accountId,counterpartyId,counterpartyName,amount,currency,country,channel,occurredAt,metadata";
+    const csv =
+      `${header}\r\n` +
+      `${account},cp-1,"Batch, Counterparty",120.00,EUR,DE,ACH,${at},\r\n` +
+      `${account},cp-2,Batch Counterparty,75.50,XYZ,DE,ACH,${at},\r\n` + // not in the FX table
+      `${account},cp-3,Batch Counterparty,10.25,USD,US,CARD,${at},"{""desk"":""e2e""}"\r\n`;
+    const processed = await upload(csv, "text/csv", "payments.csv");
+    expect(processed["status"]).toBe("PROCESSED");
+    expect(processed["artifacts"]).toEqual([
+      expect.objectContaining({ resultStatus: "COMPLETED", confidence: 1, rowsAccepted: 2, rowsRejected: 1 }),
+    ]);
+
+    const rows = [1, 2].map((n) => ({
+      accountId: account,
+      counterpartyId: `cp-j${n}`,
+      counterpartyName: "Batch Counterparty",
+      amount: `${n}5.00`,
+      currency: "EUR",
+      country: "FR",
+      channel: "INTERNAL",
+      occurredAt: at,
+    }));
+    const json = await upload(JSON.stringify(rows), "application/json", "payments.json");
+    expect(json["status"]).toBe("PROCESSED");
+    expect(json["artifacts"]).toEqual([expect.objectContaining({ rowsAccepted: 2, rowsRejected: 0 })]);
+
+    const failed = await upload(`account,amount\r\n${account},1.00\r\n`, "text/csv", "wrong-header.csv");
+    expect(failed).toMatchObject({ status: "FAILED", failureReason: "BATCH_HEADER_INVALID" });
+    expect(failed["artifacts"]).toEqual([]);
+
+    // A batch is not a document: it asks for no extraction review.
+    await new Promise((r) => setTimeout(r, 3000));
+    const reviews = await call("GET", "/v1/cases?caseType=EXTRACTION_REVIEW&limit=100", { token });
+    const batchFiles = [processed["id"], json["id"], failed["id"]];
+    expect(
+      (reviews.body.data as unknown as Record<string, unknown>[]).filter((c) =>
+        batchFiles.includes(c["triggerFileId"]),
+      ),
+    ).toEqual([]);
+  }, 240_000);
 });

@@ -1,13 +1,16 @@
 """FR-DOC-01 / FR-DOC-05: the ``docExtraction.processFile`` use case (one call per ``doc.file.ready`` delivery).
 
-markProcessing → download through the Files service's presigned URL (hash-checked) → route by purpose → parse to
-text (FR-DOC-02) → extract and validate (FR-DOC-03/04) → artifacts under deterministic keys →
-recordExtractionResult. Files owns the file's state and the completion event; this service owns the artifacts.
+markProcessing → download through the Files service's presigned URL (hash-checked) → route by purpose:
+- a document: parse to text (FR-DOC-02) → extract and validate (FR-DOC-03/04) → artifacts under deterministic keys →
+  recordExtractionResult;
+- a transaction batch (FR-TXN-02): ``process_batch``.
+Files owns the file's state and the completion event; this service owns the artifacts.
 Everything is idempotent by ``(fileId, extractorVersion)``, so a redelivery or a replay repeats the same writes and
 Files records the result once.
 
 Failures:
-- no extractor for the file yet (transaction batches): skipped before anything is changed, the file stays VALIDATED;
+- a content type this version has no reader for: skipped before anything is changed, the file stays VALIDATED;
+- a batch file that cannot be read as a batch, or whose tenant is suspended: permanent, recorded on the file;
 - a document that cannot be parsed (too large for the parser, encrypted, damaged, parser crash): not a failure of the
   file; recorded as REVIEW_REQUIRED without text and with the reason;
 - the file is gone or no longer processable (Files answers 404/409 to markProcessing): skipped, nothing to do;
@@ -24,11 +27,12 @@ from typing import Any, Protocol
 
 from pydantic import ValidationError
 
-from aegis_extract.domain import artifacts, result, text
+from aegis_extract.domain import artifacts, batch, result, text
 from aegis_extract.domain.extraction_result import ExtractionResultV1
 from aegis_extract.domain.parsing import ParsedDocument, Parser, Skip, parser_for, spool_limit
 from aegis_extract.domain.result import Extracted, FileFacts
 from aegis_extract.domain.routing import Route, route
+from aegis_extract.service.process_batch import BatchFailedError, IngestionPort, ProcessBatchService
 from aegis_platform.errors import PermanentError, TransientError
 from aegis_platform.logging import get_logger
 
@@ -95,10 +99,12 @@ class ProcessFileService:
         store: ArtifactStorePort,
         parser: ParserPort,
         extraction: ExtractionPort,
+        ingestion: IngestionPort,
         *,
         extractor_version: str = artifacts.EXTRACTOR_VERSION,
         budget_seconds: float = BUDGET_SECONDS,
     ) -> None:
+        self._batches = ProcessBatchService(files, store, ingestion, extractor_version=extractor_version)
         self._files = files
         self._downloads = downloads
         self._store = store
@@ -117,9 +123,9 @@ class ProcessFileService:
     async def _process(self, job: FileJob) -> ProcessOutcome:
         destination = route(job.purpose, job.content_type)
         kind = parser_for(job.content_type)
-        if destination is not Route.DOCUMENT or kind is None:
-            # No reader for this file in this version (transaction batches: slice 11d). The file is left as it is,
-            # VALIDATED and downloadable: failing a valid file for a missing extractor would be wrong.
+        if destination is Route.UNSUPPORTED_CONTENT_TYPE:
+            # No reader for this file in this version. The file is left as it is, VALIDATED and downloadable:
+            # failing a valid file for a missing extractor would be wrong.
             log.info("no extractor for this file yet; left untouched", fileId=job.file_id, route=destination.value)
             return ProcessOutcome.SKIPPED
         try:
@@ -134,6 +140,10 @@ class ProcessFileService:
         owner = record.get("tenantId")
         if owner is not None and owner != job.tenant_id:
             return await self._fail(job, "TENANT_MISMATCH")
+        if destination is Route.BATCH:
+            return await self._process_batch(job)
+        if kind is None:  # not reachable: a document route has a parser
+            return ProcessOutcome.SKIPPED
         url = await self._files.internal_download_url(job.file_id)
         spool = spool_limit(kind)
         downloaded = await self._downloads.fetch(
@@ -146,6 +156,26 @@ class ProcessFileService:
         finally:
             if downloaded.path is not None:
                 downloaded.path.unlink(missing_ok=True)
+        return ProcessOutcome.PROCESSED
+
+    async def _process_batch(self, job: FileJob) -> ProcessOutcome:
+        try:
+            batch.batch_format(job.content_type)  # before the download: a PDF is not read to find it is not a batch
+            url = await self._files.internal_download_url(job.file_id)
+            downloaded = await self._downloads.fetch(url, keep_bytes=batch.MAX_BYTES, max_bytes=MAX_FILE_BYTES)
+            if downloaded.sha256 != job.sha256:
+                return await self._fail(job, "CONTENT_HASH_MISMATCH")
+            await self._batches.process(
+                tenant_id=job.tenant_id,
+                file_id=job.file_id,
+                content_type=job.content_type,
+                data=downloaded.head,
+                size=downloaded.size,
+            )
+        except batch.UnreadableBatchError as e:
+            return await self._fail(job, e.reason.value)
+        except BatchFailedError as e:
+            return await self._fail(job, e.reason)
         return ProcessOutcome.PROCESSED
 
     async def _parse(self, kind: Parser, downloaded: Downloaded) -> ParsedDocument:

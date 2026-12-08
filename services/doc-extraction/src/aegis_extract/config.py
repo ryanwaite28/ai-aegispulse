@@ -12,3 +12,4 @@ class Settings(PlatformSettings, AmqpSettings, ServiceCredentialsSettings, Objec
     """All variables this runtime reads."""
 
     FILES_URL: AnyHttpUrl
+    INGESTION_URL: AnyHttpUrl  # submitTransactionBatch (FR-TXN-02)

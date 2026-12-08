@@ -4,7 +4,7 @@ consumer adapter."""
 import asyncio
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,8 @@ import pytest
 from aegis_contracts.envelope.canonical_envelope_v1_schema import CanonicalEnvelope
 from aegis_contracts.topology import QueueName
 from aegis_extract.adapters.amqp.doc_extraction import doc_extraction_handler
+from aegis_extract.domain import batch
+from aegis_extract.domain.batch import ChunkVerdict, RowIssue
 from aegis_extract.domain.entities import Mention, Resolution
 from aegis_extract.domain.event_type import EventGuess, EventType, Source
 from aegis_extract.domain.parsing import ParsedDocument, Parser, Skip
@@ -106,10 +108,18 @@ class Extraction:
         return self.extracted
 
 
+class NoIngestion:
+    """Documents never reach Ingestion."""
+
+    async def submit_batch(self, tenant_id: str, file_id: str, start_row: int, rows: Any) -> Any:
+        raise AssertionError("a document must not be submitted as a batch")
+
+
 def service(files: Files, downloads: Downloads, store: "Store", **options: Any) -> ProcessFileService:
     parser = options.pop("parser", Parsers())
     extraction = options.pop("extraction", Extraction())
-    return ProcessFileService(files, downloads, store, parser, extraction, **options)
+    ingestion = options.pop("ingestion", NoIngestion())
+    return ProcessFileService(files, downloads, store, parser, extraction, ingestion, **options)
 
 
 def job(**changes: str) -> FileJob:
@@ -183,12 +193,10 @@ async def test_fr_doc_01_hash_mismatch_is_permanent_and_writes_nothing() -> None
     assert store.writes == 0
 
 
-@pytest.mark.parametrize(
-    "changes", [{"purpose": "TRANSACTION_BATCH", "content_type": "text/csv"}, {"content_type": "application/zip"}]
-)
-async def test_fr_doc_01_a_file_without_an_extractor_yet_is_left_untouched(changes: dict[str, str]) -> None:
+async def test_fr_doc_01_a_file_without_an_extractor_yet_is_left_untouched() -> None:
     files, downloads, store = Files(), Downloads(), Store()
-    assert await service(files, downloads, store).process_file(job(**changes)) is ProcessOutcome.SKIPPED
+    unsupported = job(content_type="application/zip")
+    assert await service(files, downloads, store).process_file(unsupported) is ProcessOutcome.SKIPPED
     assert (files.calls, downloads.urls, store.writes) == ([], [], 0)  # the file stays VALIDATED
 
 
@@ -546,3 +554,186 @@ async def test_fr_doc_01_a_message_that_is_not_a_valid_doc_file_ready_is_poison(
     message = envelope(**changes)
     with pytest.raises(PoisonMessageError):
         await handler(message, CONTEXT)
+
+
+# --- transaction batch files (FR-TXN-02) -----------------------------------------------------------------------------
+BATCH_HEADER = "accountId,counterpartyId,counterpartyName,amount,currency,country,channel,occurredAt,metadata"
+BATCH_LINE = 'acc-{n},cp-1,"Globex, Clearing",1250.50,EUR,DE,WIRE,2026-12-01T10:00:00Z,'
+PREFIX = f"artifacts/{TENANT}/{FILE}/extract-1.2.0"
+
+
+def csv_file(rows: int, header: str = BATCH_HEADER) -> bytes:
+    return (header + "\r\n" + "".join(BATCH_LINE.format(n=n) + "\r\n" for n in range(1, rows + 1))).encode()
+
+
+class Ingestion:
+    """Rejects the rows whose accountId is ``bad``; answers like the real action."""
+
+    def __init__(self, error: Exception | None = None, fail_from_call: int = 0) -> None:
+        self.calls: list[tuple[str, str, int, int]] = []
+        self.rows: list[Any] = []
+        self.error, self.fail_from_call = error, fail_from_call
+
+    async def submit_batch(self, tenant_id: str, file_id: str, start_row: int, rows: Sequence[Any]) -> ChunkVerdict:
+        self.calls.append((tenant_id, file_id, start_row, len(rows)))
+        if self.error is not None and len(self.calls) > self.fail_from_call:
+            raise self.error
+        self.rows.extend(rows)
+        issues = [
+            RowIssue(start_row + i, "accountId", "rejected by the fake")
+            for i, row in enumerate(rows)
+            if not isinstance(row, dict) or row.get("accountId") == "bad"
+        ]
+        return ChunkVerdict(len(rows) - len(issues), len(issues), issues)
+
+
+def batch_job(body: bytes, content_type: str = "text/csv") -> Any:
+    return job(purpose="TRANSACTION_BATCH", content_type=content_type, sha256=hashlib.sha256(body).hexdigest())
+
+
+async def test_fr_txn_02_a_batch_is_submitted_in_chunks_and_recorded_with_counts() -> None:
+    body = csv_file(1201).replace(b"acc-7,", b"bad,").replace(b"acc-900,", b"bad,")
+    files, store, ingestion = Files(), Store(), Ingestion()
+    downloads = Downloads(body=body)
+    outcome = await service(files, downloads, store, ingestion=ingestion).process_file(batch_job(body))
+
+    assert outcome is ProcessOutcome.PROCESSED
+    assert downloads.requests == [(batch.MAX_BYTES, 0)]  # read in memory, never spooled
+    assert ingestion.calls == [(TENANT, FILE, 1, 500), (TENANT, FILE, 501, 500), (TENANT, FILE, 1001, 201)]
+    assert [name for name, _ in files.calls] == ["mark", "url", "result"]
+    recorded = files.calls[-1][1]
+    assert recorded == {
+        "fileId": FILE,
+        "extractorVersion": "extract-1.2.0",
+        "status": "COMPLETED",
+        "confidence": 1.0,
+        "artifactKeys": {"extractionKey": f"{PREFIX}/extraction.json", "rowErrorsKey": f"{PREFIX}/row-errors.csv"},
+        "rowsAccepted": 1199,
+        "rowsRejected": 2,
+        "summary": {"eventTypeGuess": "OTHER", "mentionedEntities": [], "redFlags": [], "textExcerpt": ""},
+    }
+    assert sorted(store.objects) == [f"{PREFIX}/extraction.json", f"{PREFIX}/row-errors.csv"]  # no text, no chunks
+    assert store.objects[f"{PREFIX}/row-errors.csv"][0].decode() == (
+        "rowNumber,field,issue\n7,accountId,rejected by the fake\n900,accountId,rejected by the fake\n"
+    )
+    assert json.loads(store.objects[f"{PREFIX}/extraction.json"][0]) == {
+        "schemaVersion": "1",
+        "kind": "transaction-batch",
+        "fileId": FILE,
+        "extractorVersion": "extract-1.2.0",
+        "contentType": "text/csv",
+        "format": "csv",
+        "sourceBytes": len(body),
+        "rows": 1201,
+        "rowsAccepted": 1199,
+        "rowsRejected": 2,
+    }
+
+
+async def test_fr_txn_02_a_10000_row_csv_with_3_percent_invalid_rows_has_exact_counts_and_reprocesses_identically() -> (
+    None
+):
+    lines = [
+        BATCH_LINE.format(n=n).replace(f"acc-{n},", "bad,") if n % 100 < 3 else BATCH_LINE.format(n=n)
+        for n in range(1, 10_001)
+    ]
+    body = (BATCH_HEADER + "\n" + "\n".join(lines) + "\n").encode()
+    runs = []
+    for _ in range(2):  # the second run is a reprocessing of the same file
+        files, store, ingestion = Files(), Store(), Ingestion()
+        await service(files, Downloads(body=body), store, ingestion=ingestion).process_file(batch_job(body))
+        recorded = files.calls[-1][1]
+        assert (recorded["rowsAccepted"], recorded["rowsRejected"]) == (9_700, 300)
+        assert [(start, count) for _, _, start, count in ingestion.calls] == [(1 + 500 * i, 500) for i in range(20)]
+        runs.append((ingestion.calls, ingestion.rows, store.objects))
+    assert runs[0] == runs[1]  # the same chunks with the same rows under the same numbers, and the same artifacts
+    errors = runs[0][2][f"{PREFIX}/row-errors.csv"][0].decode().splitlines()
+    assert len(errors) == 301
+    assert errors[1:4] == [f"{n},accountId,rejected by the fake" for n in (1, 2, 100)]
+
+
+async def test_fr_txn_02_a_batch_without_rejected_rows_writes_no_row_error_artifact() -> None:
+    body = json.dumps([{"accountId": "a"}, {"accountId": "b"}]).encode()
+    files, store = Files(), Store()
+    job_ = batch_job(body, "application/json")
+    assert await service(files, Downloads(body=body), store, ingestion=Ingestion()).process_file(job_)
+    assert files.calls[-1][1]["artifactKeys"] == {"extractionKey": f"{PREFIX}/extraction.json"}
+    assert (files.calls[-1][1]["rowsAccepted"], files.calls[-1][1]["rowsRejected"]) == (2, 0)
+    assert list(store.objects) == [f"{PREFIX}/extraction.json"]
+
+
+async def test_fr_txn_02_a_redelivery_submits_the_same_chunks_and_writes_identical_artifacts() -> None:
+    body = csv_file(600).replace(b"acc-3,", b"bad,")
+    first, second = Store(), Store()
+    for store in (first, second):
+        ingestion = Ingestion()
+        await service(Files(), Downloads(body=body), store, ingestion=ingestion).process_file(batch_job(body))
+        assert ingestion.calls == [(TENANT, FILE, 1, 500), (TENANT, FILE, 501, 100)]
+    assert first.objects == second.objects
+
+
+@pytest.mark.parametrize(
+    ("body", "content_type", "reason"),
+    [
+        (b"%PDF-1.7", "application/pdf", "BATCH_CONTENT_TYPE_UNSUPPORTED"),
+        (b"a,b,c\n1,2,3\n", "text/csv", "BATCH_HEADER_INVALID"),
+        (b'{"not":"an array"}', "application/json", "BATCH_UNREADABLE"),
+        (b"[]", "application/json", "BATCH_EMPTY"),
+        (csv_file(batch.MAX_ROWS + 1), "text/csv", "BATCH_ROW_LIMIT_EXCEEDED"),
+        (BATCH_HEADER.encode() + b"\n" + b"x" * batch.MAX_BYTES, "text/csv", "BATCH_TOO_LARGE"),
+    ],
+)
+async def test_fr_txn_02_an_unreadable_batch_fails_the_file_and_submits_nothing(
+    body: bytes, content_type: str, reason: str
+) -> None:
+    files, store, ingestion = Files(), Store(), Ingestion()
+    downloads = Downloads(body=body)
+    outcome = await service(files, downloads, store, ingestion=ingestion).process_file(batch_job(body, content_type))
+    assert outcome is ProcessOutcome.FAILED
+    assert files.calls[-1] == ("failure", (FILE, reason, False))
+    assert (ingestion.calls, store.writes) == ([], 0)
+    if reason == "BATCH_CONTENT_TYPE_UNSUPPORTED":
+        assert downloads.urls == []  # not downloaded to find out
+
+
+async def test_fr_txn_02_a_batch_whose_hash_does_not_match_is_failed_before_it_is_read() -> None:
+    body = csv_file(3)
+    files, ingestion = Files(), Ingestion()
+    wrong = job(purpose="TRANSACTION_BATCH", content_type="text/csv", sha256="0" * 64)
+    assert await service(files, Downloads(body=body), Store(), ingestion=ingestion).process_file(wrong) is (
+        ProcessOutcome.FAILED
+    )
+    assert files.calls[-1] == ("failure", (FILE, "CONTENT_HASH_MISMATCH", False))
+    assert ingestion.calls == []
+
+
+async def test_fr_txn_02_a_suspended_tenant_fails_the_file() -> None:
+    body = csv_file(700)
+    files, store = Files(), Store()
+    ingestion = Ingestion(PermanentError("TENANT_SUSPENDED", "tenant is suspended or deactivated"), fail_from_call=1)
+    outcome = await service(files, Downloads(body=body), store, ingestion=ingestion).process_file(batch_job(body))
+    assert outcome is ProcessOutcome.FAILED
+    assert files.calls[-1] == ("failure", (FILE, "TENANT_SUSPENDED", False))
+    assert (len(ingestion.calls), store.writes) == (2, 0)  # the first chunk was taken before the suspension
+
+
+async def test_fr_txn_02_ingestion_down_is_transient_and_other_rejections_stay_permanent() -> None:
+    body = csv_file(3)
+    for error in (TransientError("DEPENDENCY_UNAVAILABLE", "ingestion is down"), PermanentError("FORBIDDEN", "no")):
+        files, store = Files(), Store()
+        with pytest.raises(type(error)):
+            await service(files, Downloads(body=body), store, ingestion=Ingestion(error)).process_file(batch_job(body))
+        assert [name for name, _ in files.calls] == ["mark", "url"]  # nothing recorded: the queue decides
+        assert store.writes == 0
+
+
+async def test_fr_txn_02_a_verdict_for_another_number_of_rows_is_not_recorded() -> None:
+    class Short(Ingestion):
+        async def submit_batch(self, tenant_id: str, file_id: str, start_row: int, rows: Sequence[Any]) -> ChunkVerdict:
+            return ChunkVerdict(len(rows) - 1, 0, [])
+
+    body = csv_file(3)
+    files = Files()
+    with pytest.raises(PermanentError, match="another number of rows"):
+        await service(files, Downloads(body=body), Store(), ingestion=Short()).process_file(batch_job(body))
+    assert [name for name, _ in files.calls] == ["mark", "url"]

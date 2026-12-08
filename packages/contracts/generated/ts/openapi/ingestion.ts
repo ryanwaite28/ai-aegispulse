@@ -510,9 +510,11 @@ export type components = {
         RunDueConnectorsInput: Record<string, never>;
         SubmitTransactionBatchInput: {
             fileId: components["schemas"]["Uuid"];
-            rows: components["schemas"]["SubmitTransactionInput"][];
+            rows: unknown[];
             /** @description Row number of rows[0]; row idempotency key = {fileId}:{rowNumber}. */
             startRow: number;
+            /** @description The tenant that owns the file (a SERVICE token names no tenant). */
+            tenantId: components["schemas"]["Uuid"];
         };
         /** @description occurredAt more than 24 h in the future is rejected (422). */
         SubmitTransactionInput: {

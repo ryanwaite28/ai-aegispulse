@@ -1560,12 +1560,16 @@ components:
       type: object
       additionalProperties: false
       properties:
+        tenantId:
+          allOf:
+            - $ref: ./components/common.yaml#/components/schemas/Uuid
+          description: The tenant that owns the file (a SERVICE token names no tenant).
         fileId:
           $ref: ./components/common.yaml#/components/schemas/Uuid
         rows:
           type: array
           items:
-            $ref: "#/components/schemas/SubmitTransactionInput"
+            description: One row as read from the file (the FR-TXN-01 fields; a row's own idempotencyKey is ignored). Validated per row. An invalid row is answered in rowErrors and does not fail the chunk.
           minItems: 1
           maxItems: 500
         startRow:
@@ -1573,6 +1577,7 @@ components:
           minimum: 1
           description: Row number of rows[0]; row idempotency key = {fileId}:{rowNumber}.
       required:
+        - tenantId
         - fileId
         - rows
         - startRow

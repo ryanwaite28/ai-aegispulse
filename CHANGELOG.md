@@ -13,6 +13,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **FR-TXN-02 transaction batch files (Phase 11 slice 11d, [spec](docs/specs/FR-TXN-02-transaction-batch-files.md)).** A file uploaded with purpose `TRANSACTION_BATCH` (CSV with a header, or a JSON array, at most 50,000 rows and 32 MiB) now becomes transactions.
+  - **Doc-extraction** reads the rows and sends them to Ingestion in chunks of 500. It does not judge a row.
+  - **Ingestion `submitTransactionBatch`** judges every row by the same shape and rules as `POST /v1/transactions`, keys it `{fileId}:{rowNumber}`, and commits the valid rows of a chunk with their `txn.submitted` events in one transaction. A repeated chunk inserts nothing and answers the same counts. Only the extraction service may call it.
+  - **Result:** the file is `PROCESSED` with `rowsAccepted` and `rowsRejected`; rejected rows are listed in `row-errors.csv` (row number, field, rule; never a cell's value). A file that is not a batch (wrong header, unreadable, empty, over a limit) is `FAILED` with a stable reason and no row is taken.
+  - **Files** emits no `doc.extraction.*` event for a batch file: its rows are transactions, each with its own event.
+  - **Verified on the workstation:** Ingestion against real PostgreSQL: 10,000 rows with 3% invalid give 9,700 accepted and 300 rejected, and the same again on reprocessing with no new row or event (both passes in 8.8 s). Files and doc-extraction suites green. Open: the pipeline's integration jobs and the dev journey.
+  - **Not built:** a public route to download `row-errors.csv` (needs an FR; the counts are in `GET /v1/files/{id}`).
 - **FR-DOC-03 / FR-DOC-04 / FR-DOC-06 extraction, validation and confidence (Phase 11 slice 11c2, [spec](docs/specs/FR-DOC-03-04-06-extraction-validation.md)).**
   - **Entities and tickers:** spaCy `en_core_web_sm` for organisations, people and places, with regulators labelled as agencies. A ticker candidate counts only when the Registry confirms it exactly.
   - **Event type:** rules first (`event-rules-v1`), then the classifier `event-type-lr-v1`. The classifier is a JSON artifact with a hash manifest, trained by `eval/runner/train_event_type.py`; the service refuses to start if the artifact does not match its manifest, and neither pickle nor scikit-learn is in the image.
@@ -40,6 +47,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **Python platform kit: calls to other services' internal actions (`aegis_platform.service_client`, §6.5, FR-TEN-07).** SERVICE tokens from the registry, correlation id and trace context on every call, a per-attempt timeout, retries only for calls marked idempotent, and failure classification for the consumer kit (5xx, 408, 429, timeouts: transient; other 4xx: permanent, with the dependency's error code and never its body). No redirect is followed. doc-extraction is its first user.
 
 ### Docs
+- **PROJECT.md §6.2, §10.4 (FR-TXN-02 clarifications).** The `submitTransactionBatch` payload carries `tenantId` (a SERVICE token names no tenant, and Ingestion cannot read a file's owner) and free-form `rows` that Ingestion validates one by one; `INGESTION_URL` is also read by doc-extraction. Contract: `SubmitTransactionBatchInput`.
 - **Release policy (owner decision 2026-12-08, §9.8 rule 2).** The merge to `main` waits until the full implementation works in dev and exists for the prod deployment. Phases end at `COMPLETE (dev)`; the prod steps of Phase 10 (first `deploy:prod`, prod smoke, rollback, first tag) move to that final release and do not block Phase 11.
 
 ### Status

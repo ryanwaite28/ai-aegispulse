@@ -203,6 +203,11 @@ class NoExtraction:
         return Extracted.nothing(None)
 
 
+class NoIngestion:
+    async def submit_batch(self, tenant_id: str, file_id: str, start_row: int, rows: Any) -> Any:
+        raise AssertionError("no batch file in this suite")
+
+
 class CountingStore:
     """The real artifact store, counting the writes that reach it."""
 
@@ -263,7 +268,9 @@ async def test_fr_doc_01_redelivery_writes_identical_artifacts(broker: Broker, o
     store = CountingStore(S3ArtifactStore(object_store.client("DOC_EXTRACTION"), artifact_bucket))
     downloads = PresignedDownloader(urlsplit(object_store.endpoint).netloc)
     # Extraction itself is covered by the unit and golden suites; here nothing is extracted, so no Registry is needed.
-    handle = doc_extraction_handler(ProcessFileService(files, downloads, store, SubprocessParser(), NoExtraction()))
+    handle = doc_extraction_handler(
+        ProcessFileService(files, downloads, store, SubprocessParser(), NoExtraction(), NoIngestion())
+    )
     outcomes: list[Outcome | None] = []
 
     async def recording(envelope: CanonicalEnvelope, context: DeliveryContext) -> Outcome | None:

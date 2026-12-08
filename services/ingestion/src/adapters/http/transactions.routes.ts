@@ -1,29 +1,31 @@
-// Internal transaction actions (§6.2 ingestion.submitTransaction / getTransaction; gateway with the user or
-// integration token). Transport only: authenticate → validate shape (contract SubmitTransactionInput) → one service
-// call → §8.2 envelope. 202 for a new submission and for an idempotent repeat (same original response, FR-TXN-01).
+// Internal transaction actions (§6.2 ingestion.submitTransaction / getTransaction: gateway with the user or
+// integration token; submitTransactionBatch: doc-extraction with its SERVICE token, FR-TXN-02). Transport only:
+// authenticate → validate shape → one service call → §8.2 envelope. 202 for a new submission and for an idempotent
+// repeat (same original response, FR-TXN-01). A batch chunk answers 200 with the row verdicts: its rows are not
+// validated here, an invalid row is a result, not a request error.
 import type { JwtVerifier, Principal } from "@aegispulse/ts-platform/auth";
 import { DomainError } from "@aegispulse/ts-platform/errors";
 import type { HttpServer } from "@aegispulse/ts-platform/http";
 import { getContext } from "@aegispulse/ts-platform/logging";
 import { z } from "zod";
 import type { TransactionRecord } from "../../db/transactions.repository.js";
+import { transactionShape } from "../../domain/transaction.js";
+import { MAX_BATCH_ROWS } from "../../domain/transaction-batch.js";
+import type { TransactionBatchService } from "../../service/transaction-batch.service.js";
 import type { TransactionService } from "../../service/transaction.service.js";
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-const submit = z
+const submit = transactionShape;
+const submitBatch = z
   .object({
-    idempotencyKey: z.string().min(1).max(128),
-    accountId: z.string().min(1).max(64),
-    counterpartyId: z.string().min(1).max(64),
-    counterpartyName: z.string().min(1).max(200),
-    amount: z.string().regex(/^(?=.*[1-9])[0-9]{1,18}\.[0-9]{2,4}$/, "decimal string > 0 with 2–4 decimals"),
-    currency: z.string().regex(/^[A-Z]{3}$/),
-    country: z.string().regex(/^[A-Z]{2}$/),
-    channel: z.enum(["WIRE", "ACH", "CARD", "CRYPTO", "INTERNAL"]),
-    occurredAt: z.iso.datetime({ offset: true }),
-    metadata: z.record(z.string(), z.unknown()).optional(),
+    tenantId: uuid,
+    fileId: uuid,
+    startRow: z.number().int().min(1),
+    rows: z.array(z.unknown()).min(1).max(MAX_BATCH_ROWS),
   })
   .strict();
+/** 500 rows of at most 8 KiB each (doc-extraction withholds a larger row). */
+const BATCH_BODY_LIMIT = 6 * 1024 * 1024;
 const getOne = z.object({ transactionId: uuid }).strict();
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -69,7 +71,12 @@ export function transactionView(t: TransactionRecord): Record<string, unknown> {
   };
 }
 
-export function registerTransactionRoutes(app: HttpServer, verifier: JwtVerifier, service: TransactionService): void {
+export function registerTransactionRoutes(
+  app: HttpServer,
+  verifier: JwtVerifier,
+  service: TransactionService,
+  batches: TransactionBatchService,
+): void {
   const auth = (headers: Record<string, unknown>, action: string): Promise<Principal> =>
     verifier.authorizeInternal(header(headers, "authorization"), `ingestion.${action}`);
 
@@ -77,6 +84,11 @@ export function registerTransactionRoutes(app: HttpServer, verifier: JwtVerifier
     const principal = await auth(req.headers, "submitTransaction");
     const { result } = await service.submit(principal, header(req.headers, "x-aegis-tenant"), parse(submit, req.body));
     return reply.code(202).send({ data: result, meta: meta() });
+  });
+
+  app.post("/internal/v1/submitTransactionBatch", { bodyLimit: BATCH_BODY_LIMIT }, async (req) => {
+    const principal = await auth(req.headers, "submitTransactionBatch");
+    return { data: await batches.submitBatch(principal, parse(submitBatch, req.body)), meta: meta() };
   });
 
   app.post("/internal/v1/getTransaction", async (req) => {

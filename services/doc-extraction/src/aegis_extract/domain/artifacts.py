@@ -18,6 +18,7 @@ class ArtifactKeys:
     text: str
     chunks: str
     extraction: str
+    row_errors: str  # transaction batch files only (FR-TXN-02)
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +34,9 @@ def artifact_keys(tenant_id: str, file_id: str, extractor_version: str) -> Artif
     if not _VERSION.fullmatch(extractor_version):
         raise ValueError("malformed extractor version")
     prefix = f"artifacts/{tenant_id}/{file_id}/{extractor_version}"
-    return ArtifactKeys(f"{prefix}/text.txt", f"{prefix}/chunks.jsonl", f"{prefix}/extraction.json")
+    return ArtifactKeys(
+        f"{prefix}/text.txt", f"{prefix}/chunks.jsonl", f"{prefix}/extraction.json", f"{prefix}/row-errors.csv"
+    )
 
 
 def _dump(value: Any) -> str:

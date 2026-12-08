@@ -25,6 +25,7 @@ from aegis_extract.service.process_file import ProcessFileService
 from aegis_extract.storage.artifact_store import S3ArtifactStore
 from aegis_extract.storage.download import PresignedDownloader
 from aegis_extract.storage.files_client import FilesClient
+from aegis_extract.storage.ingestion_client import IngestionClient
 from aegis_extract.storage.registry_client import RegistryClient
 from aegis_platform.amqp import AmqpClient
 from aegis_platform.build_info import build_version
@@ -36,6 +37,7 @@ from aegis_platform.telemetry import start_telemetry
 
 FILES_TIMEOUT_S = 5.0  # per attempt; the whole use case has a 120 s budget (FR-DOC-05)
 REGISTRY_TIMEOUT_S = 5.0
+INGESTION_TIMEOUT_S = 15.0  # one chunk of 500 rows, inserted with their events in one transaction
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -94,7 +96,13 @@ async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycl
     # Both loads fail the start when the artifact is missing or does not match its manifest (FR-DOC-03): a service
     # without its models must not consume.
     extraction = ExtractionService(SpacyNer(), RegistryClient(registry_http), load_event_type_model())
-    service = ProcessFileService(FilesClient(files_http), downloads, store, SubprocessParser(), extraction)
+    ingestion_http = InternalServiceClient(
+        "ingestion", str(settings.INGESTION_URL), timeout_s=INGESTION_TIMEOUT_S, token=tokens.token
+    )
+    lifecycle.on_shutdown(Stage.POOLS, "ingestion-client", ingestion_http.close)
+    service = ProcessFileService(
+        FilesClient(files_http), downloads, store, SubprocessParser(), extraction, IngestionClient(ingestion_http)
+    )
 
     amqp = AmqpClient(
         settings.AMQP_URL.get_secret_value(),

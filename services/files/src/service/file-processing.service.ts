@@ -135,6 +135,9 @@ export class FileProcessingService {
       if (input.artifactKeys.chunksKey !== undefined) keys["chunksKey"] = input.artifactKeys.chunksKey;
       if (input.artifactKeys.rowErrorsKey !== undefined) keys["rowErrorsKey"] = input.artifactKeys.rowErrorsKey;
       await this.deps.outbox.enqueue(tx, fileStatusChanged(this.deps.version, next, "PROCESSING", null));
+      // A transaction batch is not a document (FR-TXN-02): its rows are transactions, each with its own
+      // txn.submitted. A document event without text would be archived and classified as an empty market signal.
+      if (file.purpose === "TRANSACTION_BATCH") return { file: next, changed: true };
       await this.deps.outbox.enqueue(
         tx,
         docExtraction(this.deps.version, next, {

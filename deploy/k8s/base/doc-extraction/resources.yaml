@@ -27,6 +27,7 @@ metadata:
 data:
   REGISTRY_URL: http://aegispulse-registry:8084
   FILES_URL: http://aegispulse-files:8082
+  INGESTION_URL: http://aegispulse-ingestion:8081
   SERVICE_CLIENT_ID: svc-doc-extraction
 
 ---

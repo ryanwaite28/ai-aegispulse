@@ -21,6 +21,7 @@ import { startTelemetry } from "@aegispulse/ts-platform/telemetry";
 import { registerMaintenanceRoutes } from "./adapters/http/maintenance.routes.js";
 import { registerTransactionRoutes } from "./adapters/http/transactions.routes.js";
 import { TransactionRepository } from "./db/transactions.repository.js";
+import { TransactionBatchService } from "./service/transaction-batch.service.js";
 import { TransactionService } from "./service/transaction.service.js";
 import { fxCurrencies } from "./storage/fx-table.js";
 import { registerWebhookDeliveryRoutes } from "./adapters/http/webhook-delivery.routes.js";
@@ -124,18 +125,20 @@ async function main(): Promise<void> {
   registerWebhookSourceRoutes(app, verifier, sources);
   registerWebhookDeliveryRoutes(app, verifier, ingest);
   registerMaintenanceRoutes(app, verifier, maintenance);
+  const transactionDeps = {
+    pool: pg,
+    transactions: new TransactionRepository(),
+    outbox,
+    tenants: tenantStatus,
+    currencies: fxCurrencies(),
+    version,
+    logger,
+  };
   registerTransactionRoutes(
     app,
     verifier,
-    new TransactionService({
-      pool: pg,
-      transactions: new TransactionRepository(),
-      outbox,
-      tenants: tenantStatus,
-      currencies: fxCurrencies(),
-      version,
-      logger,
-    }),
+    new TransactionService(transactionDeps),
+    new TransactionBatchService(transactionDeps),
   );
   await app.listen({ host: "0.0.0.0", port: PORT });
   lifecycle

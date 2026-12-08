@@ -12,6 +12,7 @@ VALID = {
     "AMQP_URL": "amqp://u:p@rabbitmq:5672/aegispulse-local",
     "REGISTRY_URL": "http://registry:8084",
     "FILES_URL": "http://files:8082",
+    "INGESTION_URL": "http://ingestion:8081",
     "SERVICE_CLIENT_ID": "svc-doc-extraction",
     "SERVICE_CLIENT_SECRET": "x" * 32,
     "S3_ENDPOINT": "http://objectstore:8333",

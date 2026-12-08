@@ -608,6 +608,7 @@ services:
       AMQP_URL: amqp://svc_doc_extraction:${RABBITMQ_PASSWORD_DOC_EXTRACTION:?run make env}@rabbitmq:5672/aegispulse-local
       REGISTRY_URL: http://registry:8084
       FILES_URL: http://files:8082
+      INGESTION_URL: http://ingestion:8081
       SERVICE_CLIENT_ID: svc-doc-extraction
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SECRET_DOC_EXTRACTION:-}
       S3_ENDPOINT: http://objectstore:8333

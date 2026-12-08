@@ -71,6 +71,8 @@ export function txnSubmitted(args: {
     occurredAt: Date;
     metadata: Record<string, unknown>;
   };
+  /** Envelope origin; a batch row names its file (FR-TXN-02). */
+  source?: string;
 }): OutboxMessage {
   const now = new Date().toISOString();
   const t = args.transaction;
@@ -81,7 +83,7 @@ export function txnSubmitted(args: {
     tenantId: args.tenantId,
     schemaVersion: "1.0.0",
     eventType: "txn.submitted",
-    source: "api:/v1/transactions",
+    source: args.source ?? "api:/v1/transactions",
     producer: producer(args.version),
     occurredAt: t.occurredAt.toISOString(),
     ingestedAt: now,
