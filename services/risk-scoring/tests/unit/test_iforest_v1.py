@@ -18,6 +18,8 @@ from aegis_risk.models import load_anomaly_model
 MODEL = load_anomaly_model()
 VERSION = "risk-iforest-v1.0.0"
 GOLDEN = Path(__file__).resolve().parents[4] / "eval" / "golden" / "transactions" / "v1" / "transactions.jsonl"
+INCONSISTENT = "inconsistent anomaly model"
+BAD_TREE = "a tree"
 ANOMALY_NAMES = ["anomaly_score", *(f"anomaly_{name}" for name in FEATURES)]
 
 
@@ -96,21 +98,21 @@ def test_fr_txn_04_an_inconsistent_model_is_refused() -> None:
     baseline = (0.0,) * len(FEATURES)
     assert AnomalyModel("v", (leaf,), 256, points, baseline).version == "v"
     # A split whose child is itself: a walk would never end.
-    with pytest.raises(ValueError, match="a tree"):
+    with pytest.raises(ValueError, match=BAD_TREE):
         Tree((0, LEAF, LEAF), (0.5, 0.0, 0.0), (0, 0, 0), (2, 0, 0), (0, 1, 1))
-    with pytest.raises(ValueError, match="a tree"):
+    with pytest.raises(ValueError, match=BAD_TREE):
         Tree((0, LEAF), (0.5, 0.0), (1, 0), (5, 0), (0, 1))
     with pytest.raises(ValueError, match="a feature index"):
         Tree((len(FEATURES), LEAF, LEAF), (0.5, 0.0, 0.0), (1, 0, 0), (2, 0, 0), (0, 1, 1))
     falling = ((0.6, 0.0), (0.5, 0.4), (1.0, 1.0))
-    with pytest.raises(ValueError, match="inconsistent anomaly model"):
+    with pytest.raises(ValueError, match=INCONSISTENT):
         AnomalyModel("v", (leaf,), 256, falling, baseline)
-    with pytest.raises(ValueError, match="inconsistent anomaly model"):
+    with pytest.raises(ValueError, match=INCONSISTENT):
         AnomalyModel("v", (), 256, points, baseline)
-    with pytest.raises(ValueError, match="inconsistent anomaly model"):
+    with pytest.raises(ValueError, match=INCONSISTENT):
         AnomalyModel("v", (leaf,), 256, points, (0.0,))
     open_ended = ((0.4, 0.0), (0.9, 0.7))
-    with pytest.raises(ValueError, match="inconsistent anomaly model"):
+    with pytest.raises(ValueError, match=INCONSISTENT):
         AnomalyModel("v", (leaf,), 256, open_ended, baseline)
 
 

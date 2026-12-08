@@ -29,6 +29,8 @@ from aegis_scanner.service.scan import ScanInput, ScanService
 
 MODEL = load_sensitivity_model()
 HAIKU = "claude-haiku-5-5"
+#: Not a credential: no request in this file leaves the process.
+TEST_KEY = "test-key-not-a-secret"
 #: The classifier proposes CONFIDENTIAL / CRITICAL / REGULATORY for this at 0.4454: inside the band.
 UNSURE = "Prosecutors filed charges against two former executives."
 SURE = "Its license was revoked by the agency."
@@ -231,7 +233,7 @@ def answer_body(text: str, stop_reason: str = "end_turn", input_tokens: int = 70
 
 def adjudicator(handler: Any) -> ClaudeAdjudicator:
     client = anthropic.AsyncAnthropic(
-        api_key="test-key-not-a-secret",
+        api_key=TEST_KEY,
         timeout=TIMEOUT_SECONDS,
         max_retries=0,
         http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
@@ -319,12 +321,12 @@ def test_nfr_03_the_worst_case_bounds_any_question_and_the_client_does_not_retry
     worst = llm.worst_case_usd(text)
     assert worst >= adjudication.cost_usd(HAIKU, 2 * adjudication.MAX_EXCERPT_CHARS, MAX_OUTPUT_TOKENS)
     assert worst < 0.005  # so USD 5 allows at least a thousand questions of the largest size
-    client = claude_client("test-key-not-a-secret")
+    client = claude_client(TEST_KEY)
     assert (client.max_retries, client.timeout) == (0, TIMEOUT_SECONDS)
 
 
 def test_nfr_03_a_model_without_a_price_is_refused() -> None:
-    client = claude_client("test-key-not-a-secret")
+    client = claude_client(TEST_KEY)
     with pytest.raises(ValueError, match="no price"):
         ClaudeAdjudicator(client, "some-other-model")
 

@@ -47,6 +47,7 @@ for name in "${images[@]}"; do
   ref="$CI_REGISTRY_IMAGE/$name@$digest"
   rc=0
   trivy image --skip-db-update --quiet --severity CRITICAL,HIGH --ignore-unfixed --ignorefile .trivyignore \
+    --secret-config ci/trivy-secret.yaml \
     --format json --output "ci-out/scan/$name.trivy.json" --exit-code 1 "$ref" || rc=$?
   summary="$(python3 -c '
 import json, sys, collections
