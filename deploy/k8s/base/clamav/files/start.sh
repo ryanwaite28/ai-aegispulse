@@ -23,11 +23,17 @@ MaxFileSize 520M
 MaxScanSize 520M
 ConcurrentDatabaseReload no
 CONF
-grep -vE '^(UpdateLogFile|DatabaseOwner|NotifyClamd|PidFile|Foreground)[[:space:]]' \
+# TestDatabases no: freshclam otherwise loads each downloaded database into its own memory to test it, next to the
+# one clamd already holds (~970Mi), in the same container. Dev 2026-12-08: OOM-killed at "Testing database" of the
+# daily update, clamd down ~2 min, Files unready (pipeline 176). ClamAV's documentation recommends this setting when
+# clamd runs during updates on limited memory. Downloads keep their signature check; clamd keeps the database it has
+# loaded when a reload fails.
+grep -vE '^(UpdateLogFile|DatabaseOwner|NotifyClamd|PidFile|Foreground|TestDatabases)[[:space:]]' \
   /etc/clamav/freshclam.conf > "$conf/freshclam.conf"
 cat >> "$conf/freshclam.conf" <<CONF
 NotifyClamd $conf/clamd.conf
 PidFile /tmp/clamav/freshclam.pid
+TestDatabases no
 CONF
 if [ ! -f /var/lib/clamav/main.cvd ] && [ ! -f /var/lib/clamav/main.cld ]; then
   echo "clamav: downloading the initial signature database"

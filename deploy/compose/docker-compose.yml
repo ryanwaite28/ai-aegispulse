@@ -167,6 +167,7 @@ services:
       CLAMD_CONF_MaxFileSize: 520M
       CLAMD_CONF_MaxScanSize: 520M
       CLAMD_CONF_ConcurrentDatabaseReload: "no" # one database in memory during reloads (same as k8s start.sh)
+      FRESHCLAM_CONF_TestDatabases: "no" # freshclam does not load a second copy to test it (same as k8s start.sh)
     ports: ["3310:3310"]
     volumes:
       - clamdb:/var/lib/clamav

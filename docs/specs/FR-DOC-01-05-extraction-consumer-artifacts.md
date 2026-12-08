@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 11 — Document ETL & Extraction (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/doc-extraction` (consumer adapter, service, domain, storage) |
-| Status | UNIT-VERIFIED (2026-12-08). Open: the integration test, and the runtime runs (compose could not be run on the workstation: Docker's 8 GB is shared with the local k3d cluster and the data stores did not stay up; dev verification through the pipeline is the first runtime proof) |
+| Status | UNIT-VERIFIED (2026-12-08); first dev run in pipeline 176: 15 files extracted and recorded `PROCESSED`, 28 without an extractor left untouched, no error (service and Files logs). Not yet proven: the end-to-end test (its run met a ClamAV outage). Open: the integration test, and the runtime runs (compose could not be run on the workstation: Docker's 8 GB is shared with the local k3d cluster and the data stores did not stay up; dev verification through the pipeline is the first runtime proof) |
 | Related NFRs | NFR-02 (idempotency under redelivery and replay), NFR-07 (observability), NFR-11 (startup and shutdown) |
 | Related ADRs | ADR-0004 (outbox), ADR-0009 (pointers on the broker), ADR-0010 (SERVICE tokens), ADR-0017 (service secrets) |
 
