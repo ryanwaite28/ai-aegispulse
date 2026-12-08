@@ -597,6 +597,7 @@ services:
         SERVICE: doc-extraction
         MODULE: aegis_extract.main:app
         PORT: 8088
+        OCR: "1" # Tesseract for scanned PDFs (FR-DOC-02)
         GIT_SHA: ${GIT_SHA:-dev}
     environment:
       AEGIS_ENV: local

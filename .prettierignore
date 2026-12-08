@@ -15,3 +15,5 @@ deploy/k8s/bootstrap/store-init/files/
 .import_linter_cache/
 # deliberately bad code: fixtures of the project SAST rules (ci/scan-sast-custom.sh)
 ci/semgrep/tests/
+# golden documents: their bytes are test inputs (FR-DOC-02 text hashes)
+services/doc-extraction/tests/fixtures/

@@ -1,8 +1,15 @@
 """Download of a raw object through the presigned URL the Files service issued (FR-DOC-01: no bucket credentials
 here). The body is streamed: its SHA-256 covers every byte, only the leading ``keep_bytes`` stay in memory, and a
-body larger than ``max_bytes`` is refused. The URL is a secret and never appears in errors or logs."""
+body larger than ``max_bytes`` is refused. With ``spool_bytes`` the body is also written to a file under the
+temporary directory for a parser (FR-DOC-02); a body larger than that is hashed to the end but its file is dropped.
+The URL is a secret and never appears in errors or logs."""
 
+import asyncio
 import hashlib
+import os
+import tempfile
+from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import urlsplit
 
 import httpx
@@ -21,9 +28,32 @@ class PresignedDownloader:
     async def close(self) -> None:
         await self._http.aclose()
 
-    async def fetch(self, url: str, *, keep_bytes: int, max_bytes: int) -> Downloaded:
+    async def fetch(self, url: str, *, keep_bytes: int, max_bytes: int, spool_bytes: int = 0) -> Downloaded:
         if urlsplit(url).netloc != self._allowed_host:
             raise PermanentError("DOWNLOAD_HOST_NOT_ALLOWED", "the download URL does not point at the object store")
+        spool: BinaryIO | None = None
+        path: Path | None = None
+        if spool_bytes > 0:
+            handle, name = tempfile.mkstemp(prefix="aegis-doc-")
+            spool, path = os.fdopen(handle, "wb"), Path(name)
+        try:
+            head, size, sha256, complete = await self._stream(url, keep_bytes, max_bytes, spool_bytes, spool)
+        except BaseException:
+            if spool is not None:
+                spool.close()
+            if path is not None:
+                path.unlink(missing_ok=True)
+            raise
+        if spool is not None:
+            spool.close()
+        if path is not None and not complete:
+            path.unlink(missing_ok=True)
+            path = None
+        return Downloaded(head, size, sha256, path)
+
+    async def _stream(
+        self, url: str, keep_bytes: int, max_bytes: int, spool_bytes: int, spool: BinaryIO | None
+    ) -> tuple[bytes, int, str, bool]:
         digest = hashlib.sha256()
         head = bytearray()
         size = 0
@@ -40,8 +70,10 @@ class PresignedDownloader:
                     digest.update(part)
                     if len(head) < keep_bytes:
                         head += part[: keep_bytes - len(head)]
+                    if spool is not None and size <= spool_bytes:
+                        await asyncio.to_thread(spool.write, part)
         except httpx.TimeoutException as e:
             raise TransientError("OBJECT_STORE_UNAVAILABLE", "download timed out") from e
         except httpx.TransportError as e:
             raise TransientError("OBJECT_STORE_UNAVAILABLE", "object store unreachable") from e
-        return Downloaded(bytes(head), size, digest.hexdigest())
+        return bytes(head), size, digest.hexdigest(), spool is not None and size <= spool_bytes

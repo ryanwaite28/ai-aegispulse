@@ -11,7 +11,7 @@ registry	deploy/docker/java-service.Dockerfile	SERVICE=registry
 cases	deploy/docker/java-service.Dockerfile	SERVICE=cases
 risk-scoring	deploy/docker/python-service.Dockerfile	SERVICE=risk-scoring,MODULE=aegis_risk.main:app,PORT=8086
 scanner	deploy/docker/python-service.Dockerfile	SERVICE=sensitivity-scanner,MODULE=aegis_scanner.main:app,PORT=8087
-doc-extraction	deploy/docker/python-service.Dockerfile	SERVICE=doc-extraction,MODULE=aegis_extract.main:app,PORT=8088
+doc-extraction	deploy/docker/python-service.Dockerfile	SERVICE=doc-extraction,MODULE=aegis_extract.main:app,PORT=8088,OCR=1
 data-intel	deploy/docker/python-service.Dockerfile	SERVICE=data-intel,MODULE=aegis_intel.main:app,PORT=8089
 console	deploy/docker/console.Dockerfile	-
 migrate	deploy/docker/migrate.Dockerfile	-

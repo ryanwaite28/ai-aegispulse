@@ -1,13 +1,14 @@
 """FR-DOC-01 / FR-DOC-05: the ``docExtraction.processFile`` use case (one call per ``doc.file.ready`` delivery).
 
-markProcessing → download through the Files service's presigned URL (hash-checked) → route by purpose → text →
-artifacts under deterministic keys → recordExtractionResult. Files owns the file's state and the completion event;
-this service owns the artifacts. Everything is idempotent by ``(fileId, extractorVersion)``, so a redelivery or a
-replay repeats the same writes and Files records the result once.
+markProcessing → download through the Files service's presigned URL (hash-checked) → route by purpose → parse to
+text (FR-DOC-02) → artifacts under deterministic keys → recordExtractionResult. Files owns the file's state and the
+completion event; this service owns the artifacts. Everything is idempotent by ``(fileId, extractorVersion)``, so a
+redelivery or a replay repeats the same writes and Files records the result once.
 
 Failures:
-- no extractor for the file yet (transaction batches, PDF, HTML): skipped before anything is changed, the file stays
-  VALIDATED;
+- no extractor for the file yet (transaction batches): skipped before anything is changed, the file stays VALIDATED;
+- a document that cannot be parsed (too large for the parser, encrypted, damaged, parser crash): not a failure of the
+  file; recorded as REVIEW_REQUIRED without text and with the reason;
 - the file is gone or no longer processable (Files answers 404/409 to markProcessing): skipped, nothing to do;
 - hash mismatch or tenant mismatch: permanent, recorded on the file;
 - a dependency that is down or the 120 s budget exceeded: transient, the queue's retry tiers apply.
@@ -17,9 +18,11 @@ import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, Protocol
 
 from aegis_extract.domain import artifacts, result, text
+from aegis_extract.domain.parsing import ParsedDocument, Parser, Skip, parser_for, spool_limit
 from aegis_extract.domain.routing import Route, route
 from aegis_platform.errors import PermanentError, TransientError
 from aegis_platform.logging import get_logger
@@ -53,6 +56,7 @@ class Downloaded:
     head: bytes  # at most the requested number of leading bytes
     size: int
     sha256: str  # of the whole object
+    path: Path | None = None  # the whole object in a temporary file, when a spool was asked for and it fitted
 
 
 class FilesPort(Protocol):
@@ -63,7 +67,11 @@ class FilesPort(Protocol):
 
 
 class DownloadPort(Protocol):
-    async def fetch(self, url: str, *, keep_bytes: int, max_bytes: int) -> Downloaded: ...
+    async def fetch(self, url: str, *, keep_bytes: int, max_bytes: int, spool_bytes: int = 0) -> Downloaded: ...
+
+
+class ParserPort(Protocol):
+    async def parse(self, parser: Parser, source: Path) -> ParsedDocument: ...
 
 
 class ArtifactStorePort(Protocol):
@@ -76,6 +84,7 @@ class ProcessFileService:
         files: FilesPort,
         downloads: DownloadPort,
         store: ArtifactStorePort,
+        parser: ParserPort,
         *,
         extractor_version: str = artifacts.EXTRACTOR_VERSION,
         budget_seconds: float = BUDGET_SECONDS,
@@ -83,6 +92,7 @@ class ProcessFileService:
         self._files = files
         self._downloads = downloads
         self._store = store
+        self._parser = parser
         self._version = extractor_version
         self._budget = budget_seconds
 
@@ -95,9 +105,10 @@ class ProcessFileService:
 
     async def _process(self, job: FileJob) -> ProcessOutcome:
         destination = route(job.purpose, job.content_type)
-        if destination is not Route.TEXT:
-            # No reader for this file in this version (batches: slice 11d; PDF and HTML: slice 11b). The file is left
-            # as it is, VALIDATED and downloadable: failing a valid file for a missing extractor would be wrong.
+        kind = parser_for(job.content_type)
+        if destination is not Route.DOCUMENT or kind is None:
+            # No reader for this file in this version (transaction batches: slice 11d). The file is left as it is,
+            # VALIDATED and downloadable: failing a valid file for a missing extractor would be wrong.
             log.info("no extractor for this file yet; left untouched", fileId=job.file_id, route=destination.value)
             return ProcessOutcome.SKIPPED
         try:
@@ -113,21 +124,33 @@ class ProcessFileService:
         if owner is not None and owner != job.tenant_id:
             return await self._fail(job, "TENANT_MISMATCH")
         url = await self._files.internal_download_url(job.file_id)
-        downloaded = await self._downloads.fetch(url, keep_bytes=MAX_TEXT_BYTES, max_bytes=MAX_FILE_BYTES)
-        if downloaded.sha256 != job.sha256:
-            return await self._fail(job, "CONTENT_HASH_MISMATCH")
-        await self._extract(job, downloaded)
+        spool = spool_limit(kind)
+        downloaded = await self._downloads.fetch(
+            url, keep_bytes=0 if spool else MAX_TEXT_BYTES, max_bytes=MAX_FILE_BYTES, spool_bytes=spool
+        )
+        try:
+            if downloaded.sha256 != job.sha256:
+                return await self._fail(job, "CONTENT_HASH_MISMATCH")
+            await self._extract(job, downloaded, await self._parse(kind, downloaded))
+        finally:
+            if downloaded.path is not None:
+                downloaded.path.unlink(missing_ok=True)
         return ProcessOutcome.PROCESSED
 
-    async def _extract(self, job: FileJob, downloaded: Downloaded) -> None:
-        raw = (
-            text.json_preview(downloaded.head)
-            if job.content_type == "application/json"
-            else text.decode(downloaded.head)
-        )
-        body = text.normalize(raw)
+    async def _parse(self, kind: Parser, downloaded: Downloaded) -> ParsedDocument:
+        if kind is Parser.JSON:
+            return ParsedDocument(kind, text.json_preview(downloaded.head))
+        if kind is Parser.TEXT:
+            return ParsedDocument(kind, text.decode(downloaded.head))
+        if downloaded.path is None:
+            return ParsedDocument.without_text(kind, Skip.DOCUMENT_TOO_LARGE)
+        return await self._parser.parse(kind, downloaded.path)
+
+    async def _extract(self, job: FileJob, downloaded: Downloaded, parsed: ParsedDocument) -> None:
+        body, cut = text.limit(text.normalize(parsed.text), MAX_TEXT_BYTES)
         chunks = text.chunk(job.file_id, body)
-        extraction = result.text_only_extraction(body)
+        extraction = result.text_only_extraction(body, parsed.quality)
+        in_memory = parsed.parser in (Parser.TEXT, Parser.JSON)
         keys = artifacts.artifact_keys(job.tenant_id, job.file_id, self._version)
         document = {
             "fileId": job.file_id,
@@ -135,7 +158,8 @@ class ProcessFileService:
             "contentType": job.content_type,
             "purpose": job.purpose,
             "sourceBytes": downloaded.size,
-            "truncated": downloaded.size > len(downloaded.head),
+            "truncated": cut or (in_memory and downloaded.size > len(downloaded.head)),
+            "parse": parsed.summary(),
             "chunkCount": len(chunks),
             "status": extraction.status,
             "confidence": extraction.confidence,
@@ -162,6 +186,10 @@ class ProcessFileService:
             sourceBytes=downloaded.size,
             chunks=len(chunks),
             status=extraction.status,
+            parser=parsed.parser.value,
+            pages=parsed.pages,
+            ocrPages=parsed.ocr_pages,
+            parseSkipped=None if parsed.skipped is None else parsed.skipped.value,
         )
 
     async def _fail(self, job: FileJob, reason: str) -> ProcessOutcome:

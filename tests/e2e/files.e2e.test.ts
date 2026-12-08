@@ -1,6 +1,8 @@
 // FR-FILE-01..04 through the gateway against the compose stack: init → presigned PUT straight to the object store
 // (PUBLIC_OBJECTS_URL) → complete → UPLOADED; dedup; complete without a PUT; abort; tenant isolation.
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { call, world } from "./support/world.js";
 
@@ -135,7 +137,10 @@ describe("file uploads over the gateway (FR-FILE-01..04)", () => {
       throw new Error(`file ${id} still UPLOADED after 30 s`);
     };
     const [clean, malware, mismatch] = await Promise.all(ids.map(settled));
-    expect(clean).toMatchObject({ status: "VALIDATED", detectedType: "application/pdf", artifacts: [] });
+    // Validation passed. From there doc-extraction may already have picked the file up (FR-DOC-01), so any of the
+    // three states after validation is right; QUARANTINED or FAILED is not.
+    expect(clean).toMatchObject({ detectedType: "application/pdf" });
+    expect(["VALIDATED", "PROCESSING", "PROCESSED"]).toContain(clean?.["status"]);
     expect(malware).toMatchObject({
       status: "QUARANTINED",
       failureReason: expect.stringMatching(/^MALWARE:/) as unknown,
@@ -264,4 +269,58 @@ describe("file uploads over the gateway (FR-FILE-01..04)", () => {
       summary: { eventTypeGuess: "OTHER", entityCount: 0, redFlags: [] },
     });
   });
+
+  it("FR-DOC-02 a text PDF, a scanned PDF (OCR), an HTML page and a damaged PDF all reach PROCESSED", async () => {
+    const w = await world();
+    const token = w.a.users.ANALYST.token;
+    const golden = (name: string): Buffer =>
+      readFileSync(
+        fileURLToPath(new URL(`../../services/doc-extraction/tests/fixtures/golden/${name}`, import.meta.url)),
+      );
+    // Confidence is 0.2 x parse quality until entities and event types are extracted (FR-DOC-04): 0.2 means every
+    // page produced text. The scanned PDF has no text layer, so it reaches 0.2 only through OCR.
+    const documents: [string, string, Buffer, number][] = [
+      ["filing-text.pdf", "application/pdf", golden("filing-text.pdf"), 0.2],
+      ["filing-scanned.pdf", "application/pdf", golden("filing-scanned.pdf"), 0.2],
+      ["notice.html", "text/html", golden("notice.html"), 0.2],
+      ["damaged.pdf", "application/pdf", Buffer.from(`%PDF-1.7 not a document ${randomUUID()}`), 0],
+    ];
+    const ids: string[] = [];
+    for (const [filename, contentType, body] of documents) {
+      const init = await call("POST", "/v1/files/uploads/init", {
+        token,
+        body: {
+          filename,
+          contentType,
+          sizeBytes: body.length,
+          sha256: createHash("sha256").update(body).digest("hex"),
+          purpose: "FILING",
+          allowDuplicate: true,
+        },
+      });
+      expect(init.status).toBe(201);
+      const data = init.body.data as unknown as { fileId: string; upload: Upload };
+      expect((await fetch(data.upload.url, { method: "PUT", headers: data.upload.headers, body })).status).toBe(200);
+      expect((await call("POST", `/v1/files/uploads/${data.fileId}/complete`, { token })).status).toBe(200);
+      ids.push(data.fileId);
+    }
+    const processed = async (id: string): Promise<Record<string, unknown>> => {
+      let file: Record<string, unknown> = {};
+      for (let i = 0; i < 180 && file["status"] !== "PROCESSED"; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        file = (await call("GET", `/v1/files/${id}`, { token })).body.data ?? {};
+        expect(["UPLOADED", "VALIDATED", "PROCESSING", "PROCESSED"]).toContain(file["status"]); // never FAILED
+      }
+      return file;
+    };
+    const files = await Promise.all(ids.map(processed));
+    for (const [i, file] of files.entries()) {
+      const [filename, , , confidence] = documents[i] as [string, string, Buffer, number];
+      expect(file["status"], filename).toBe("PROCESSED");
+      const artifacts = file["artifacts"] as Record<string, unknown>[];
+      expect(artifacts, filename).toHaveLength(1);
+      // A document the parser cannot read is not failed: it is recorded for review with confidence 0.
+      expect(artifacts[0], filename).toMatchObject({ resultStatus: "REVIEW_REQUIRED", confidence });
+    }
+  }, 150_000);
 });

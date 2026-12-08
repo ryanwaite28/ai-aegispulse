@@ -3,7 +3,16 @@
 name = "doc-extraction"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["aegis-platform", "aegis-contracts", "uvicorn==0.54.0", "boto3==1.44.9"]
+dependencies = [
+  "aegis-platform",
+  "aegis-contracts",
+  "uvicorn==0.54.0",
+  "boto3==1.44.9",
+  # FR-DOC-02 (slice 11b). pdfplumber pins pdfminer.six and brings pypdfium2 (page rendering for OCR) and Pillow.
+  "pdfplumber==0.11.11",
+  "pytesseract==0.3.13",
+  "selectolax==1.0.2",
+]
 
 [tool.uv.sources]
 aegis-platform = { workspace = true }

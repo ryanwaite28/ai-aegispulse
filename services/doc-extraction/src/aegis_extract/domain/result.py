@@ -41,6 +41,6 @@ def status_for(value: float) -> str:
     return "COMPLETED" if value >= REVIEW_THRESHOLD else "REVIEW_REQUIRED"
 
 
-def text_only_extraction(text: str) -> Extraction:
-    value = confidence(0.0, 0.0, 1.0 if text else 0.0)
+def text_only_extraction(text: str, parse_quality: float) -> Extraction:
+    value = confidence(0.0, 0.0, parse_quality)
     return Extraction(status_for(value), value, "OTHER", (), text[:EXCERPT_CHARS])

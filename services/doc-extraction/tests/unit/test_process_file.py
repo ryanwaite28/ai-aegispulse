@@ -1,9 +1,11 @@
-"""FR-DOC-01 / FR-DOC-05: the processFile use case with in-memory ports, the downloader and the consumer adapter."""
+"""FR-DOC-01 / FR-DOC-02 / FR-DOC-05: the processFile use case with in-memory ports, the downloader and the
+consumer adapter."""
 
 import asyncio
 import hashlib
 import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -12,6 +14,7 @@ import pytest
 from aegis_contracts.envelope.canonical_envelope_v1_schema import CanonicalEnvelope
 from aegis_contracts.topology import QueueName
 from aegis_extract.adapters.amqp.doc_extraction import doc_extraction_handler
+from aegis_extract.domain.parsing import ParsedDocument, Parser, Skip
 from aegis_extract.service.process_file import Downloaded, FileJob, ProcessFileService, ProcessOutcome
 from aegis_extract.storage.artifact_store import S3ArtifactStore
 from aegis_extract.storage.download import PresignedDownloader
@@ -49,13 +52,20 @@ class Files:
 
 
 class Downloads:
-    def __init__(self, body: bytes = BODY, delay: float = 0.0) -> None:
-        self.body, self.delay, self.urls = body, delay, []  # type: ignore[var-annotated]
+    def __init__(self, body: bytes = BODY, delay: float = 0.0, spool_dir: Path | None = None) -> None:
+        self.body, self.delay, self.spool_dir = body, delay, spool_dir
+        self.urls: list[str] = []
+        self.requests: list[tuple[int, int]] = []
 
-    async def fetch(self, url: str, *, keep_bytes: int, max_bytes: int) -> Downloaded:
+    async def fetch(self, url: str, *, keep_bytes: int, max_bytes: int, spool_bytes: int = 0) -> Downloaded:
         self.urls.append(url)
+        self.requests.append((keep_bytes, spool_bytes))
         await asyncio.sleep(self.delay)
-        return Downloaded(self.body[:keep_bytes], len(self.body), hashlib.sha256(self.body).hexdigest())
+        path = None
+        if self.spool_dir is not None and 0 < len(self.body) <= spool_bytes:
+            path = self.spool_dir / "spooled"
+            path.write_bytes(self.body)
+        return Downloaded(self.body[:keep_bytes], len(self.body), hashlib.sha256(self.body).hexdigest(), path)
 
 
 class Store:
@@ -68,6 +78,23 @@ class Store:
         self.objects[key] = (data, content_type)
 
 
+class Parsers:
+    """Stands in for the child process: returns what it is told to, and records what it was asked to read."""
+
+    def __init__(self, result: ParsedDocument | None = None, delay: float = 0.0) -> None:
+        self.result, self.delay = result, delay
+        self.seen: list[tuple[Parser, bytes]] = []
+
+    async def parse(self, parser: Parser, source: Path) -> ParsedDocument:
+        self.seen.append((parser, source.read_bytes()))
+        await asyncio.sleep(self.delay)
+        return self.result or ParsedDocument(parser, "parsed text")
+
+
+def service(files: Files, downloads: Downloads, store: "Store", **options: Any) -> ProcessFileService:
+    return ProcessFileService(files, downloads, store, options.pop("parser", Parsers()), **options)
+
+
 def job(**changes: str) -> FileJob:
     fields = {"tenant_id": TENANT, "file_id": FILE, "sha256": SHA, "content_type": "text/plain", "purpose": "FILING"}
     return FileJob(**(fields | changes))
@@ -75,10 +102,10 @@ def job(**changes: str) -> FileJob:
 
 async def test_fr_doc_01_process_file_calls_files_in_order_and_writes_the_three_artifacts() -> None:
     files, store = Files(), Store()
-    outcome = await ProcessFileService(files, Downloads(), store, extractor_version="extract-1.0.0").process_file(job())
+    outcome = await service(files, Downloads(), store, extractor_version="extract-9.9.9").process_file(job())
     assert outcome is ProcessOutcome.PROCESSED
     assert [name for name, _ in files.calls] == ["mark", "url", "result"]
-    prefix = f"artifacts/{TENANT}/{FILE}/extract-1.0.0"
+    prefix = f"artifacts/{TENANT}/{FILE}/extract-9.9.9"
     assert sorted(store.objects) == [f"{prefix}/chunks.jsonl", f"{prefix}/extraction.json", f"{prefix}/text.txt"]
     assert store.objects[f"{prefix}/text.txt"][0].decode() == "Quarterly filing\nAcme Corp announces results."
     recorded = files.calls[-1][1]
@@ -91,19 +118,20 @@ async def test_fr_doc_01_process_file_calls_files_in_order_and_writes_the_three_
     assert recorded["summary"]["eventTypeGuess"] == "OTHER"
     document = json.loads(store.objects[f"{prefix}/extraction.json"][0])
     assert (document["sourceBytes"], document["truncated"], document["chunkCount"]) == (len(BODY), False, 1)
+    assert document["parse"] == {"parser": "text", "pages": 0, "ocrPages": 0, "ocrPagesSkipped": 0, "quality": 1.0}
 
 
 async def test_fr_doc_05_a_redelivery_writes_identical_artifacts() -> None:
     first, second = Store(), Store()
-    await ProcessFileService(Files(), Downloads(), first).process_file(job())
-    await ProcessFileService(Files(), Downloads(), second).process_file(job())
+    await service(Files(), Downloads(), first).process_file(job())
+    await service(Files(), Downloads(), second).process_file(job())
     assert first.objects == second.objects
     assert first.writes == 3
 
 
 async def test_fr_doc_01_a_file_files_already_holds_a_result_for_is_a_duplicate() -> None:
     files, downloads, store = Files(status="PROCESSED"), Downloads(), Store()
-    assert await ProcessFileService(files, downloads, store).process_file(job()) is ProcessOutcome.DUPLICATE
+    assert await service(files, downloads, store).process_file(job()) is ProcessOutcome.DUPLICATE
     assert ([name for name, _ in files.calls], downloads.urls, store.writes) == (["mark"], [], 0)
 
 
@@ -111,13 +139,13 @@ async def test_fr_doc_01_a_file_files_already_holds_a_result_for_is_a_duplicate(
 async def test_fr_doc_01_a_file_that_is_gone_or_not_processable_is_skipped(status: int) -> None:
     files = Files(mark_error=DependencyStatusError("files", "markProcessing", status, "FILE_STATE_CONFLICT"))
     store = Store()
-    assert await ProcessFileService(files, Downloads(), store).process_file(job()) is ProcessOutcome.SKIPPED
+    assert await service(files, Downloads(), store).process_file(job()) is ProcessOutcome.SKIPPED
     assert store.writes == 0
 
 
 async def test_fr_doc_01_other_rejections_by_files_stay_permanent() -> None:
     files = Files(mark_error=DependencyStatusError("files", "markProcessing", 403, "FORBIDDEN"))
-    subject = ProcessFileService(files, Downloads(), Store())
+    subject = service(files, Downloads(), Store())
     the_job = job()
     with pytest.raises(PermanentError):
         await subject.process_file(the_job)
@@ -125,35 +153,35 @@ async def test_fr_doc_01_other_rejections_by_files_stay_permanent() -> None:
 
 async def test_fr_doc_01_hash_mismatch_is_permanent_and_writes_nothing() -> None:
     files, store = Files(), Store()
-    outcome = await ProcessFileService(files, Downloads(body=b"tampered"), store).process_file(job())
+    outcome = await service(files, Downloads(body=b"tampered"), store).process_file(job())
     assert outcome is ProcessOutcome.FAILED
     assert files.calls[-1] == ("failure", (FILE, "CONTENT_HASH_MISMATCH", False))
     assert store.writes == 0
 
 
 @pytest.mark.parametrize(
-    "changes", [{"purpose": "TRANSACTION_BATCH", "content_type": "text/csv"}, {"content_type": "application/pdf"}]
+    "changes", [{"purpose": "TRANSACTION_BATCH", "content_type": "text/csv"}, {"content_type": "application/zip"}]
 )
 async def test_fr_doc_01_a_file_without_an_extractor_yet_is_left_untouched(changes: dict[str, str]) -> None:
     files, downloads, store = Files(), Downloads(), Store()
-    assert await ProcessFileService(files, downloads, store).process_file(job(**changes)) is ProcessOutcome.SKIPPED
+    assert await service(files, downloads, store).process_file(job(**changes)) is ProcessOutcome.SKIPPED
     assert (files.calls, downloads.urls, store.writes) == ([], [], 0)  # the file stays VALIDATED
 
 
 async def test_fr_doc_01_a_file_of_another_tenant_fails_permanently_without_a_download() -> None:
     files, downloads, store = Files(), Downloads(), Store()
     foreign = job(tenant_id="33333333-3333-4333-8333-333333333333")
-    assert await ProcessFileService(files, downloads, store).process_file(foreign) is ProcessOutcome.FAILED
+    assert await service(files, downloads, store).process_file(foreign) is ProcessOutcome.FAILED
     assert files.calls[-1] == ("failure", (FILE, "TENANT_MISMATCH", False))
     assert (downloads.urls, store.writes) == ([], 0)
 
 
 async def test_fr_doc_05_budget_exceeded_is_retryable() -> None:
     files, store = Files(), Store()
-    service = ProcessFileService(files, Downloads(delay=0.2), store, budget_seconds=0.02)
+    subject = service(files, Downloads(delay=0.2), store, budget_seconds=0.02)
     the_job = job()
     with pytest.raises(TransientError) as raised:
-        await service.process_file(the_job)
+        await subject.process_file(the_job)
     assert raised.value.code == "EXTRACTION_TIMEOUT"
     assert "failure" not in [name for name, _ in files.calls]  # the queue retries; the file is not failed
     assert store.writes == 0
@@ -162,9 +190,7 @@ async def test_fr_doc_05_budget_exceeded_is_retryable() -> None:
 async def test_fr_doc_01_only_the_leading_text_is_kept_but_the_whole_object_is_hashed() -> None:
     big = b"word " * 4_000_000  # 20 MB
     files, store = Files(), Store()
-    await ProcessFileService(files, Downloads(body=big), store).process_file(
-        job(sha256=hashlib.sha256(big).hexdigest())
-    )
+    await service(files, Downloads(body=big), store).process_file(job(sha256=hashlib.sha256(big).hexdigest()))
     document = json.loads(next(v[0] for k, v in store.objects.items() if k.endswith("extraction.json")))
     assert (document["sourceBytes"], document["truncated"]) == (len(big), True)
 
@@ -210,6 +236,37 @@ async def test_fr_doc_01_download_limits_and_classification() -> None:
         await subject.fetch(URL, keep_bytes=1, max_bytes=10)
 
 
+async def test_fr_doc_02_download_spools_the_object_for_a_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    subject = downloader(lambda _: httpx.Response(200, content=BODY))
+    got = await subject.fetch(URL, keep_bytes=0, max_bytes=1000, spool_bytes=len(BODY))
+    assert got.path is not None
+    assert (got.head, got.size, got.sha256, got.path.read_bytes()) == (b"", len(BODY), SHA, BODY)
+    assert got.path.parent == tmp_path
+    assert oct(got.path.stat().st_mode & 0o777) == "0o600"  # readable by this service's user only
+    got.path.unlink()
+
+    # One byte too many for the parser: hashed to the end, but no file is kept.
+    over = await subject.fetch(URL, keep_bytes=0, max_bytes=1000, spool_bytes=len(BODY) - 1)
+    assert (over.path, over.size, over.sha256) == (None, len(BODY), SHA)
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_fr_doc_02_a_failed_download_leaves_no_spool_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    unavailable = downloader(lambda _: httpx.Response(503))
+    with pytest.raises(TransientError):
+        await unavailable.fetch(URL, keep_bytes=0, max_bytes=1000, spool_bytes=1000)
+    too_large = downloader(lambda _: httpx.Response(200, content=BODY))
+    with pytest.raises(PermanentError):
+        await too_large.fetch(URL, keep_bytes=0, max_bytes=10, spool_bytes=1000)
+    assert list(tmp_path.iterdir()) == []
+
+
 async def test_fr_doc_05_the_artifact_store_writes_only_under_its_prefix() -> None:
     class S3:
         def __init__(self) -> None:
@@ -231,6 +288,93 @@ async def test_fr_doc_05_the_artifact_store_writes_only_under_its_prefix() -> No
     ]
     with pytest.raises(ValueError, match="artifacts/"):
         await store.put("raw/t/f", b"x", "text/plain")
+
+
+# --- FR-DOC-02: documents that go through a parser --------------------------------------------------------------------
+def stored_document(store: Store) -> dict[str, Any]:
+    loaded: dict[str, Any] = json.loads(next(v[0] for k, v in store.objects.items() if k.endswith("extraction.json")))
+    return loaded
+
+
+@pytest.mark.parametrize(
+    ("content_type", "parser", "spool"),
+    [("application/pdf", Parser.PDF, 64 * 1024 * 1024), ("text/html", Parser.HTML, 8 * 1024 * 1024)],
+)
+async def test_fr_doc_02_a_pdf_or_html_file_is_spooled_parsed_and_its_file_removed(
+    tmp_path: Path, content_type: str, parser: Parser, spool: int
+) -> None:
+    files, store, downloads = Files(), Store(), Downloads(spool_dir=tmp_path)
+    parsed = ParsedDocument(parser, "Annual re-\nport\n\n\n\nSecond  page", 2, 2, 1, 0)
+    parsers = Parsers(parsed)
+    outcome = await service(files, downloads, store, parser=parsers).process_file(job(content_type=content_type))
+    assert outcome is ProcessOutcome.PROCESSED
+    assert downloads.requests == [(0, spool)]  # nothing kept in memory; the whole object goes to the spool file
+    assert parsers.seen == [(parser, BODY)]
+    assert list(tmp_path.iterdir()) == []  # the spool file is removed
+    text_key = next(k for k in store.objects if k.endswith("text.txt"))
+    assert store.objects[text_key][0].decode() == "Annual report\n\nSecond page"
+    document = stored_document(store)
+    assert document["parse"] == {
+        "parser": parser.value,
+        "pages": 2,
+        "ocrPages": 1,
+        "ocrPagesSkipped": 0,
+        "quality": 1.0,
+    }
+    assert (document["truncated"], document["status"], document["confidence"]) == (False, "REVIEW_REQUIRED", 0.2)
+
+
+@pytest.mark.parametrize(
+    "reason", [Skip.DOCUMENT_ENCRYPTED, Skip.DOCUMENT_UNREADABLE, Skip.PARSER_FAILED, Skip.DOCUMENT_TOO_LARGE]
+)
+async def test_fr_doc_02_an_unparseable_document_goes_to_review(tmp_path: Path, reason: Skip) -> None:
+    files, store = Files(), Store()
+    too_large = reason is Skip.DOCUMENT_TOO_LARGE
+    downloads = Downloads(spool_dir=None if too_large else tmp_path)  # too large: the downloader kept no file
+    parsers = Parsers(ParsedDocument.without_text(Parser.PDF, reason))
+    outcome = await service(files, downloads, store, parser=parsers).process_file(job(content_type="application/pdf"))
+    assert outcome is ProcessOutcome.PROCESSED
+    assert [name for name, _ in files.calls] == ["mark", "url", "result"]  # recorded as a result, never as a failure
+    recorded = files.calls[-1][1]
+    assert (recorded["status"], recorded["confidence"]) == ("REVIEW_REQUIRED", 0.0)
+    document = stored_document(store)
+    assert (document["parse"]["skipped"], document["parse"]["quality"], document["chunkCount"]) == (
+        reason.value,
+        0.0,
+        0,
+    )
+    assert len(parsers.seen) == (0 if too_large else 1)
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_fr_doc_02_the_spool_file_is_removed_when_the_hash_does_not_match(tmp_path: Path) -> None:
+    files, store, parsers = Files(), Store(), Parsers()
+    downloads = Downloads(body=b"tampered", spool_dir=tmp_path)
+    outcome = await service(files, downloads, store, parser=parsers).process_file(job(content_type="application/pdf"))
+    assert outcome is ProcessOutcome.FAILED
+    assert (parsers.seen, store.writes, list(tmp_path.iterdir())) == ([], 0, [])  # a tampered object is never parsed
+
+
+async def test_fr_doc_05_a_parser_over_budget_is_retryable_and_leaves_no_file(tmp_path: Path) -> None:
+    files, store = Files(), Store()
+    subject = service(files, Downloads(spool_dir=tmp_path), store, parser=Parsers(delay=0.5), budget_seconds=0.05)
+    the_job = job(content_type="application/pdf")
+    with pytest.raises(TransientError) as raised:
+        await subject.process_file(the_job)
+    assert raised.value.code == "EXTRACTION_TIMEOUT"
+    assert (store.writes, list(tmp_path.iterdir())) == (0, [])
+    assert "failure" not in [name for name, _ in files.calls]
+
+
+async def test_fr_doc_02_parsed_text_beyond_the_limit_is_cut_and_flagged(tmp_path: Path) -> None:
+    files, store = Files(), Store()
+    parsers = Parsers(ParsedDocument(Parser.PDF, "word " * 2_000_000, 1, 1))  # 10 MB of text from a small PDF
+    await service(files, Downloads(spool_dir=tmp_path), store, parser=parsers).process_file(
+        job(content_type="application/pdf")
+    )
+    text_key = next(k for k in store.objects if k.endswith("text.txt"))
+    assert len(store.objects[text_key][0]) <= 8 * 1024 * 1024
+    assert stored_document(store)["truncated"] is True
 
 
 # --- consumer adapter ------------------------------------------------------------------------------------------------
@@ -260,11 +404,11 @@ CONTEXT = DeliveryContext(QueueName.DOC_EXTRACTION_Q, 0, 0, None, False)
 
 async def test_fr_doc_01_the_consumer_maps_the_payload_to_one_service_call() -> None:
     files, store = Files(), Store()
-    handler = doc_extraction_handler(ProcessFileService(files, Downloads(), store))
+    handler = doc_extraction_handler(service(files, Downloads(), store))
     assert await handler(envelope(), CONTEXT) is Outcome.PROCESSED
     assert files.calls[0][0] == "mark"
     assert store.writes == 3
-    duplicate = doc_extraction_handler(ProcessFileService(Files(status="PROCESSED"), Downloads(), Store()))
+    duplicate = doc_extraction_handler(service(Files(status="PROCESSED"), Downloads(), Store()))
     assert await duplicate(envelope(), CONTEXT) is Outcome.DUPLICATE
 
 
@@ -278,7 +422,7 @@ async def test_fr_doc_01_the_consumer_maps_the_payload_to_one_service_call() -> 
     ],
 )
 async def test_fr_doc_01_a_message_that_is_not_a_valid_doc_file_ready_is_poison(changes: dict[str, Any]) -> None:
-    handler = doc_extraction_handler(ProcessFileService(Files(), Downloads(), Store()))
+    handler = doc_extraction_handler(service(Files(), Downloads(), Store()))
     message = envelope(**changes)
     with pytest.raises(PoisonMessageError):
         await handler(message, CONTEXT)

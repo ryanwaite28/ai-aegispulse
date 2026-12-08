@@ -18,6 +18,12 @@ FROM python:3.13.18-slim-trixie
 # fixable HIGH findings. The service runs from its own venv (/app/.venv, no pip), so they are removed.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
  && python -m pip uninstall -y pip setuptools wheel
+# OCR=1 (doc-extraction only, FR-DOC-02): Tesseract 5 with the English model, from Debian. Other services skip it.
+ARG OCR=0
+RUN if [ "${OCR}" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
+      && rm -rf /var/lib/apt/lists/* && tesseract --version; \
+    fi
 RUN groupadd --system --gid 10001 aegis && useradd --system --uid 10001 --gid aegis --no-create-home aegis
 COPY --from=build /app /app
 ARG MODULE

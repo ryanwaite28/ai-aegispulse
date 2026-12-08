@@ -1,6 +1,6 @@
-"""Text for the content types slice 11a handles (plain text, CSV and JSON previews), normalization and chunking
-(FR-DOC-02: NFKC, whitespace collapsing, 1,000-token windows with a 100-token overlap, chunk ids ``{fileId}:{n}``).
-PDF, OCR, HTML and de-hyphenation arrive with slice 11b."""
+"""Text rules of FR-DOC-02: CSV and JSON previews, normalization (NFKC, whitespace collapsing, de-hyphenation), the
+text limit, and chunking (1,000-token windows with a 100-token overlap, chunk ids ``{fileId}:{n}``).
+Reading PDF and HTML is the parsing adapters' work; what they return goes through ``normalize`` like any other text."""
 
 import json
 import re
@@ -12,6 +12,7 @@ CHUNK_TOKENS = 1000
 CHUNK_OVERLAP = 100
 _SPACES = re.compile(r"[^\S\n]+")
 _BLANK_LINES = re.compile(r"\n{3,}")
+_BROKEN_WORD = re.compile(r"([^\W\d_])-\n([^\W\d_])")
 
 
 def decode(data: bytes) -> str:
@@ -22,7 +23,22 @@ def decode(data: bytes) -> str:
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).replace("\r\n", "\n").replace("\r", "\n")
     lines = [_SPACES.sub(" ", line).strip() for line in text.split("\n")]
-    return _BLANK_LINES.sub("\n\n", "\n".join(lines)).strip()
+    return _BLANK_LINES.sub("\n\n", dehyphenate("\n".join(lines))).strip()
+
+
+def dehyphenate(text: str) -> str:
+    """Joins a word broken across a line end: ``exam-`` / ``ple`` becomes ``example``. Only when a letter precedes
+    the hyphen and the next line starts with a lower-case letter, so ``well-`` / ``Known`` and ``2026-`` / ``12``
+    stay as they are."""
+    return _BROKEN_WORD.sub(lambda m: m[1] + m[2] if m[2].islower() else m[0], text)
+
+
+def limit(text: str, max_bytes: int) -> tuple[str, bool]:
+    """The text cut to at most ``max_bytes`` of UTF-8 (never inside a character), and whether it was cut."""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text, False
+    return encoded[:max_bytes].decode("utf-8", errors="ignore"), True
 
 
 def json_preview(data: bytes) -> str:

@@ -74,11 +74,12 @@ def test_fr_doc_02_chunks_are_windows_with_overlap_and_file_scoped_ids() -> None
     ("purpose", "content_type", "expected"),
     [
         ("TRANSACTION_BATCH", "text/csv", Route.BATCH),
-        ("FILING", "text/plain", Route.TEXT),
-        ("OTHER", "text/csv", Route.TEXT),
-        ("REGULATORY_DOCUMENT", "application/json", Route.TEXT),
-        ("FILING", "application/pdf", Route.UNSUPPORTED_CONTENT_TYPE),
-        ("FILING", "text/html", Route.UNSUPPORTED_CONTENT_TYPE),
+        ("FILING", "text/plain", Route.DOCUMENT),
+        ("OTHER", "text/csv", Route.DOCUMENT),
+        ("REGULATORY_DOCUMENT", "application/json", Route.DOCUMENT),
+        ("FILING", "application/pdf", Route.DOCUMENT),
+        ("FILING", "text/html", Route.DOCUMENT),
+        ("FILING", "application/zip", Route.UNSUPPORTED_CONTENT_TYPE),
     ],
 )
 def test_fr_doc_01_routes_by_purpose_and_content_type(purpose: str, content_type: str, expected: Route) -> None:
@@ -95,9 +96,10 @@ def test_fr_doc_04_confidence_is_the_weighted_mean_and_routes_at_0_70() -> None:
 
 
 def test_fr_doc_04_a_text_only_result_never_claims_a_completed_extraction() -> None:
-    extraction = result.text_only_extraction("x" * 5000)
+    extraction = result.text_only_extraction("x" * 5000, 1.0)
     assert (extraction.status, extraction.confidence, extraction.event_type_guess) == ("REVIEW_REQUIRED", 0.2, "OTHER")
     summary = extraction.summary()
     assert len(summary["textExcerpt"]) == 2000  # FR-DOC-06: an excerpt, never the full text
     assert (summary["mentionedEntities"], summary["redFlags"]) == ([], [])
-    assert result.text_only_extraction("").confidence == 0.0
+    assert result.text_only_extraction("", 0.0).confidence == 0.0
+    assert result.text_only_extraction("partly read", 0.5).confidence == 0.1

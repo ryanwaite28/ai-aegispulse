@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from aegis_contracts.topology import QueueName
 from aegis_extract.adapters.amqp.doc_extraction import doc_extraction_handler
 from aegis_extract.config import PORT, SERVICE, Settings
+from aegis_extract.parsing.runner import SubprocessParser
 from aegis_extract.service.process_file import ProcessFileService
 from aegis_extract.storage.artifact_store import S3ArtifactStore
 from aegis_extract.storage.download import PresignedDownloader
@@ -81,7 +82,7 @@ async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycl
     lifecycle.on_shutdown(Stage.POOLS, "files-client", files_http.close)
     lifecycle.on_shutdown(Stage.POOLS, "downloads", downloads.close)
     lifecycle.on_shutdown(Stage.POOLS, "service-tokens", tokens.close)
-    service = ProcessFileService(FilesClient(files_http), downloads, store)
+    service = ProcessFileService(FilesClient(files_http), downloads, store, SubprocessParser())
 
     amqp = AmqpClient(
         settings.AMQP_URL.get_secret_value(),

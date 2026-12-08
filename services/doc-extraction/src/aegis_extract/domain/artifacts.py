@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-EXTRACTOR_VERSION = "extract-1.0.0"  # part of every artifact key; bump when the output for the same input changes
+EXTRACTOR_VERSION = "extract-1.1.0"  # part of every artifact key; bump when the output for the same input changes
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _VERSION = re.compile(r"[a-z0-9][a-z0-9.-]{0,63}")

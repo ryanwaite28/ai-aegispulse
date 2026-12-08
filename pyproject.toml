@@ -82,7 +82,7 @@ module = ["aegis_contracts.*"]
 follow_imports = "silent"
 
 [[tool.mypy.overrides]]
-module = ["boto3", "botocore.*", "requests"]
+module = ["boto3", "botocore.*", "requests", "pytesseract"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
