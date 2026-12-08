@@ -203,9 +203,17 @@ def test_fr_doc_03_the_classifier_artifact_matches_its_manifest(monkeypatch: pyt
 def test_fr_doc_03_the_committed_classifier_is_reproduced_by_training() -> None:
     from eval.runner import train_event_type
 
+    # Same vocabulary, numbers within the trainer's tolerance: the optimizer's last digits differ between processors,
+    # so the committed bytes are pinned by the manifest hash (above) and the model by this comparison.
     artifact, manifest = train_event_type.train()
-    assert train_event_type.ARTIFACT.read_text() == artifact
-    assert json.loads(train_event_type.MANIFEST.read_text()) == manifest
+    assert train_event_type.same_model(train_event_type.ARTIFACT.read_text(), artifact)
+    assert train_event_type.same_manifest(json.loads(train_event_type.MANIFEST.read_text()), manifest)
+    drifted = json.loads(artifact)
+    drifted["intercepts"][0] += 10 * train_event_type.TOLERANCE
+    assert not train_event_type.same_model(artifact, json.dumps(drifted))
+    renamed = json.loads(artifact)
+    renamed["vocabulary"]["zzz unseen"] = renamed["vocabulary"].pop(next(iter(renamed["vocabulary"])))
+    assert not train_event_type.same_model(artifact, json.dumps(renamed))
 
 
 # --- the extraction use case -----------------------------------------------------------------------------------------

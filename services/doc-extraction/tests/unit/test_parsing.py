@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ import pytest
 
 from aegis_extract.domain import text
 from aegis_extract.domain.parsing import MAX_OCR_PAGES, ParsedDocument, Parser, Skip, needs_ocr, parser_for, spool_limit
+from aegis_extract.parsing import worker
 from aegis_extract.parsing.html import html_text
 from aegis_extract.parsing.pdf import parse_pdf
 from aegis_extract.parsing.runner import SubprocessParser
@@ -232,15 +234,30 @@ def test_fr_doc_02_the_scanned_golden_pdf_has_no_text_layer() -> None:
 
 
 # --- the child process -----------------------------------------------------------------------------------------------
-def test_fr_doc_02_the_worker_writes_one_result_file(tmp_path: Path) -> None:
+def test_fr_doc_02_the_worker_writes_one_result_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The limit is replaced here: applied in this process it would bind every later test (it cannot be raised again).
+    limited: list[bool] = []
+    monkeypatch.setattr(worker, "_limit_memory", lambda: limited.append(True))
     source, output = tmp_path / "notice.html", tmp_path / "out.json"
     source.write_bytes(b"<p>Final rule</p><script>x()</script>")
     assert worker_main(["html", str(source), str(output)]) == 0
+    assert limited == [True]  # before the document is read
     assert ParsedDocument.from_json(json.loads(output.read_text())).text.strip() == "Final rule"
     assert worker_main(["html", str(source)]) == 2  # usage
+    assert limited == [True]
     not_a_child_parser = ["text", str(source), str(output)]
     with pytest.raises(ValueError, match="no child parser"):
         worker_main(not_a_child_parser)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="RLIMIT_AS is enforced on Linux (the container), not on macOS")
+def test_fr_doc_02_the_worker_limits_its_own_address_space() -> None:
+    code = (
+        "import resource; from aegis_extract.parsing import worker; worker._limit_memory();"
+        "print(resource.getrlimit(resource.RLIMIT_AS)[0])"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60)  # noqa: S603
+    assert int(done.stdout) == worker.ADDRESS_SPACE_BYTES
 
 
 async def test_fr_doc_02_the_runner_parses_in_a_child_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
