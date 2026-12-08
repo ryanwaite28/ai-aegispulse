@@ -115,17 +115,15 @@ def load(text: str) -> dict[str, Any]:
 
 
 # --- GitLab rules:if expressions (the subset this pipeline uses) ------------------------------------------------------
-_TOKEN = re.compile(
-    r"""\s*(?:
-        (?P<var>\$\w+)
-      | "(?P<dq>[^"]*)"
-      | '(?P<sq>[^']*)'
-      | /(?P<re>(?:\\.|[^/\\])+)/
-      | (?P<op>==|!=|=~|!~|&&|\|\||\(|\))
-      | (?P<null>null)
-    )""",
-    re.VERBOSE,
-)
+# one small pattern per kind of token, tried in order (group 1 is the token's text)
+_TOKENS = [
+    ("var", re.compile(r"(\$\w+)")),
+    ("dq", re.compile(r'"([^"]*)"')),
+    ("sq", re.compile(r"'([^']*)'")),
+    ("re", re.compile(r"/((?:\\.|[^/\\])+)/")),
+    ("op", re.compile(r"(==|!=|=~|!~|&&|\|\||\(|\))")),
+    ("null", re.compile(r"(null)")),
+]
 
 
 class _Pattern:
@@ -140,14 +138,15 @@ def _tokens(expression: str) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     position = 0
     while position < len(expression):
-        if expression[position:].strip() == "":
-            break
-        match = _TOKEN.match(expression, position)
-        if match is None:
+        if expression[position].isspace():
+            position += 1
+            continue
+        found = next(((kind, m) for kind, regex in _TOKENS if (m := regex.match(expression, position))), None)
+        if found is None:
             raise RulesError(f"cannot read the rule {expression!r} at column {position}")
+        kind, match = found
         position = match.end()
-        kind = match.lastgroup or ""
-        out.append((kind, match.group(kind)))
+        out.append((kind, match.group(1)))
     return out
 
 

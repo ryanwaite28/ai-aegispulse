@@ -34,7 +34,7 @@ ci/lib/k8s-pull-secret.sh create "$ns" "$secret"
 # --node-selector: test pods run on the app-compute worker (ADR-0015), never on the control-plane node. The one
 #   RabbitMQ pod that landed there lost its log stream 5 s after start (pipeline 170); every pod on the worker was fine.
 "$kubedock" server --namespace "$ns" --listen-addr 127.0.0.1:2475 --reverse-proxy --pre-archive --disable-dind \
-  --image-pull-secrets "$secret" --timeout 5m --reapmax 30m --request-cpu 250m --request-memory 256Mi \
+  --image-pull-secrets "$secret" --timeout 5m --reapmax 30m --request-cpu 100m --request-memory 256Mi \
   --node-selector node-role.kubernetes.io/worker=true \
   --label "aegispulse.io/ci-job=$CI_JOB_ID" > "ci-out/kubedock/$rt.log" 2>&1 &
 kd_pid=$!

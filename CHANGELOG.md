@@ -12,6 +12,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Status
+- **Pipeline 172 (first run of the promotion path's dev side):** `check:guardrails` (rule check and the signing self-tests with a real cosign), `sast:custom`, all 15 `scan:images` with the runner cache (MB-26 verified), `sign:images` (15 SBOM attestations) and `test:integration:node` (17 files, 135 tests) passed. SonarQube overall coverage 82.6%. The pipeline failed at the SonarQube gate on one new issue, so the deploy, dev verification and `record:dev:release` did not run.
+
 ### Security
 - **Prod deploys only what dev verified, proven by a signature (ADR-0026, Phase 10).**
   - **Record:** `record:dev:release` runs after `verify:dev:smoke`, `:netpol` and `:zap` have all passed for a commit. It writes the commit's digest set, signs it with the project key (`cosign sign-blob`) and stores record and signature per commit in the project's generic package registry. It then reads both back and checks them the way a prod deploy will.
@@ -29,6 +32,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **The pipeline's own rules are a guardrail (`ci/lib/pipeline_rules.py`, in `check:guardrails`; §9.8).** It evaluates the workflow and job rules for eleven kinds of pipeline and fails when a dev job could run outside `feature/project`/`hotfix/*`, a prod job outside `main`/`v*` tags, an image build on the release line, or a pipeline GitLab would refuse.
 
 ### Fixed
+- **Integration test pods could not be scheduled when the three integration jobs ran together (pipeline 172).** Events in `aegispulse-ci-it`: `FailedScheduling ... Insufficient cpu` on `optiplex`, the only node the pods may use since they were pinned to the worker role; each pod requested 250m. The Python job lost its PostgreSQL pod and then timed out against kubedock. Pod requests are now 100m. Not yet proven: the three jobs green in one pipeline.
+- **SonarQube gate, pipeline 172:** one new issue in the new rule checker (a token pattern rated too complex, `python:S5843`); the tokenizer now uses one small pattern per token kind.
 - **A pipeline on `main` could not be created.** Since slice 10h the integration jobs needed `plan:images`, which did not run on `main`, on tags or on other branches. GitLab refuses such a pipeline as a whole, so the first release would have failed at the merge. Found by the new rule check and confirmed with GitLab's dry run (read-only). `plan:images` now runs on `main` and tags in reuse-only mode (`PLAN_REUSE_ONLY=1`: fails if an image of the commit is missing, never builds), and the integration jobs' path rules apply to `feature/project` and `hotfix/*` only.
 - **A push to `feature/project` that changed no deployable input would have been refused**, because `drill:dev:rollback` needed `deploy:dev` without sharing its rules. No such push had happened. The drill now has the deploy's rules.
 
