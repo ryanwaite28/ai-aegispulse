@@ -2970,7 +2970,7 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 | 8 | Transactions, Scoring & Risk Cases (MVP slice) | COMPLETE (gate met: all four exit demos and E2E 367/367 on a clean-state stack, reviews + re-review addressed, pipeline #51 green on `feature/project` at `6f6c1da`); carried: Phase 9 MB-09/MB-16 + anchoring, Phase 14 enrichment timer, Phase 17 `FAILED` + L-3 | [phase-08](docs/evidence/phase-08.md) (slices [08a](docs/evidence/phase-08a.md)–[08g](docs/evidence/phase-08g.md)) |
 | 9 | Kubernetes, IaC & Secrets (homelab dev + prod) | IN PROGRESS (2026-12-07): dev is deployed by the pipeline and passes dev verification (pipelines 163–167); prod is not deployed. The phase checklist has 27 open boxes and has **not been reconciled** against that evidence; open work known to be real includes the prod apply, backups and the restore drill, `env-sleep`, the cross-environment isolation test, 9c egress precision and third-party image mirroring | [phase-09a2](docs/evidence/phase-09a2.md), [phase-09a3](docs/evidence/phase-09a3.md), [phase-09b](docs/evidence/phase-09b.md), [node roles](docs/evidence/platform-node-roles.md) |
 | 10 | CI/CD & DevSecOps Gates | IN PROGRESS (2026-12-07, checklist reconciled): build, scan, sign, deploy-dev, verify-dev and the rollback drill RUNTIME-VERIFIED on dev (pipelines 163, 165, 166, 167 green without a retry). Left: slice 10h, the coverage gate, `deploy:prod`/`verify:prod`, guardrail assertions, custom SAST rules, SBOM attestation, runner cache, and the release to `main` (table in the phase) | [phase-10abd](docs/evidence/phase-10abd.md), [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md) |
-| 11 | Document ETL & Extraction | IN PROGRESS (2026-12-08): slice 11a (FR-DOC-01/05) unit- and integration-verified, first dev run in pipeline 176 (15 files extracted, no error; its end-to-end test not yet run to the end); slice 11b (FR-DOC-02) source-implemented, unit- and image-verified, dev run open | — |
+| 11 | Document ETL & Extraction | IN PROGRESS (2026-12-08): slice 11a (FR-DOC-01/05) unit- and integration-verified, first dev run in pipeline 176 (15 files extracted, no error; its end-to-end test not yet run to the end); slice 11b (FR-DOC-02) source-implemented, unit- and image-verified, dev run open; slice 11c1 (review saga) unit-verified, dev run open | — |
 | 12 | AI Scanner, Stage-2 Classification & ML Scoring | PENDING | — |
 | 13 | Connectors | PENDING | — |
 | 14 | Cross-Domain Correlation & Notifications | PENDING | — |
@@ -3565,6 +3565,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] spaCy NER, ticker regex + `resolveEntities`, event-type rules + classifier, `clauses-v1` red flags with offsets
 - [ ] `ExtractionResultV1` Pydantic (`extra="forbid"`), confidence formula, review routing
 - [ ] Orchestrator `ExtractionReviewSaga` (`orchestrator.review.q`) → `cases.openCase(EXTRACTION_REVIEW)`
+  - **Slice 11c1, 2026-12-08, source-implemented and unit-verified** ([spec](docs/specs/FR-DOC-04-extraction-review-saga.md)): the case opens `LOW`, idempotent by `extraction-review:{fileId}:{extractorVersion}`; a tenant that is not active gets no case. Open: the dev run.
 - [ ] Tests: golden extraction precision ≥ 0.85 (eval harness); malformed model output → REVIEW_REQUIRED, never silent
 
 #### FR-TXN-02 — Transaction batch files
@@ -3578,7 +3579,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 - [ ] Tests: SSRF suite (localhost, decimal IP, DNS rebinding fixture, redirect to private IP) all blocked
 
 **Phase 11 exit evidence:** PDF filing upload → PROCESSED with artifacts + `doc.extraction.completed` archived/classified; batch CSV results; SSRF suite report.
-**Phase note:** status `IN PROGRESS` (2026-12-08). Slices: 11a consumer and artifacts (FR-DOC-01/05), 11b parsing and OCR (FR-DOC-02), 11c extraction, validation and review routing (FR-DOC-03/04/06), 11d transaction batch files (FR-TXN-02), 11e remote attachments with the SSRF guard (FR-WHK-06, FR-FILE-11).
+**Phase note:** status `IN PROGRESS` (2026-12-08). Slices: 11a consumer and artifacts (FR-DOC-01/05), 11b parsing and OCR (FR-DOC-02), 11c extraction, validation and review routing (FR-DOC-03/04/06; 11c1 the review saga, 11c2 the extraction), 11d transaction batch files (FR-TXN-02), 11e remote attachments with the SSRF guard (FR-WHK-06, FR-FILE-11).
 
 ---
 

@@ -232,7 +232,7 @@ describe("file uploads over the gateway (FR-FILE-01..04)", () => {
     },
   );
 
-  it("FR-DOC-01 / FR-DOC-05 a text file is extracted: VALIDATED → PROCESSED with one artifact record", async () => {
+  it("FR-DOC-01 / FR-DOC-04 / FR-DOC-05 a text file is extracted: VALIDATED → PROCESSED with one artifact record and one review case", async () => {
     const w = await world();
     const token = w.a.users.ANALYST.token;
     const body = Buffer.from(`Quarterly  filing ${randomUUID()}\r\nAcme Corp announces results.\n`);
@@ -268,7 +268,20 @@ describe("file uploads over the gateway (FR-FILE-01..04)", () => {
       confidence: 0.2,
       summary: { eventTypeGuess: "OTHER", entityCount: 0, redFlags: [] },
     });
-  });
+
+    // FR-DOC-04 / FR-CASE-01: the review request opens one EXTRACTION_REVIEW case that points at the file.
+    let reviews: Record<string, unknown>[] = [];
+    for (let i = 0; i < 60 && reviews.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const listed = await call("GET", "/v1/cases?caseType=EXTRACTION_REVIEW&limit=100", { token });
+      expect(listed.status).toBe(200);
+      reviews = (listed.body.data as unknown as Record<string, unknown>[]).filter(
+        (c) => c["triggerFileId"] === data.fileId,
+      );
+    }
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]).toMatchObject({ caseType: "EXTRACTION_REVIEW", triggerFileId: data.fileId });
+  }, 120_000);
 
   it("FR-DOC-02 a text PDF, a scanned PDF (OCR), an HTML page and a damaged PDF all reach PROCESSED", async () => {
     const w = await world();

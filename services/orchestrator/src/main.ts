@@ -9,8 +9,10 @@ import { createLogger } from "@aegispulse/ts-platform/logging";
 import { startTelemetry } from "@aegispulse/ts-platform/telemetry";
 import { configSchema, PORT, SERVICE } from "./config.js";
 
+import { consumeExtractionReviews } from "./adapters/amqp/review.consumer.js";
 import { consumeTransactions } from "./adapters/amqp/txn.consumer.js";
 import { SagaClients } from "./clients/saga-clients.js";
+import { ExtractionReviewSaga } from "./service/orchestrators/extraction-review.saga.js";
 import { ScoreTransactionSaga } from "./service/orchestrators/score-transaction.saga.js";
 import { InternalServiceClient, registryAccess } from "@aegispulse/ts-platform/http-client";
 import { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
@@ -63,11 +65,9 @@ async function main(): Promise<void> {
   lifecycle.onShutdown("pools", "clients", async () => {
     await Promise.all([registry.close(), tokens.close(), scoring.close(), cases.close()]);
   });
-  const saga = new ScoreTransactionSaga(
-    new SagaClients(TenantSettingsCache.forRegistry(registry), registry, scoring, cases),
-    logger,
-  );
-  consumeTransactions(amqp, logger, saga);
+  const clients = new SagaClients(TenantSettingsCache.forRegistry(registry), registry, scoring, cases);
+  consumeTransactions(amqp, logger, new ScoreTransactionSaga(clients, logger));
+  consumeExtractionReviews(amqp, logger, new ExtractionReviewSaga(clients, logger));
 
   const app = createHttpServer({ logger });
   registerHealthRoutes(app, health);

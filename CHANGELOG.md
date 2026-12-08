@@ -13,6 +13,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **FR-DOC-04 review routing: `ExtractionReviewSaga` (Phase 11 slice 11c1, [spec](docs/specs/FR-DOC-04-extraction-review-saga.md)).** The orchestrator now consumes `orchestrator.review.q` and opens one `EXTRACTION_REVIEW` case per file and extractor version (`LOW`, pointing at the file; no document content is copied). A tenant that is not active gets no case. Until now the review requests of slices 11a and 11b had no consumer and collected on the queue; on dev the backlog will open cases in the test tenants when this deploys. Verified by 12 unit tests; the end-to-end journey now also expects the case.
 - **FR-DOC-02 parsing and normalization (Phase 11 slice 11b, [spec](docs/specs/FR-DOC-02-parsing-normalization.md)).**
   - **PDF and HTML are read.** PDF text with pdfplumber, page by page; a page with fewer than 50 characters is rendered and read by Tesseract (at most 50 pages per document). HTML with selectolax, without scripts, styles or markup. All text is normalized, now including de-hyphenation across line ends.
   - **Parsing runs in a child process per file.** It has an address-space limit and none of the service's credentials, and it is killed together with Tesseract when the 120 s budget ends. A thread could not be stopped.
