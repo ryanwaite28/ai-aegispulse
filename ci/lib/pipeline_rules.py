@@ -288,10 +288,9 @@ def touches_dev(name: str, job: Mapping[str, Any]) -> bool:
     return environment_name(job) == "dev" or name.startswith(("sign:", "record:dev"))
 
 
-def check(doc: Mapping[str, Any]) -> list[str]:
-    jobs = jobs_of(doc)
-    problems: list[str] = []
-    defined = set(jobs)
+def _definition_problems(jobs: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """What is wrong whatever the kind of pipeline: prod stages and the prod environment belong together."""
+    problems = []
     for name, job in jobs.items():
         if job.get("stage") in PROD_STAGES and environment_name(job) != "prod":
             problems.append(f"{name}: a job of stage {job['stage']} must declare the prod environment")
@@ -299,42 +298,65 @@ def check(doc: Mapping[str, Any]) -> list[str]:
             problems.append(f"{name}: the prod environment belongs to the prod stages only")
     if "deploy:prod" not in jobs or "deploy:dev" not in jobs:
         problems.append("deploy:dev and deploy:prod must both be defined")
+    return problems
 
-    seen_dev: set[str] = set()
-    seen_prod: set[str] = set()
-    for kind, variables in SCENARIOS.items():
+
+def _job_problems(
+    kind: str, name: str, job: Mapping[str, Any], included: Mapping[str, str], defined: set[str]
+) -> list[str]:
+    """What is wrong with one job being part of one kind of pipeline."""
+    problems = [
+        f"{name} needs {need}, which is not in the pipeline"
+        for need in required_needs(job)
+        if need in defined and need not in included
+    ]
+    environment = environment_name(job)
+    if touches_dev(name, job) and kind not in DEV_KINDS:
+        problems.append(f"{name} touches dev outside feature/project and hotfix/*")
+    if environment == "prod" and kind not in PROD_KINDS:
+        problems.append(f"{name} touches prod outside main and v* tags")
+    if name.startswith("build:") and kind in PROD_KINDS:
+        problems.append(f"{name} builds an image on the release line")
+    if environment is not None and kind in NO_ENVIRONMENT_KINDS:
+        problems.append(f"{name} has an environment")
+    return problems
+
+
+def _deploy_prod_problems(kind: str, included: Mapping[str, str]) -> list[str]:
+    if kind not in PROD_KINDS:
+        return []
+    when = included.get("deploy:prod")
+    if when is None:
+        return ["deploy:prod is missing"]
+    if kind != "tag" and when != "manual":
+        return [f"deploy:prod must be manual on main (it is {when})"]
+    return []
+
+
+def _pipeline_problems(doc: Mapping[str, Any], kind: str, changes_match: bool) -> list[str]:
+    jobs = jobs_of(doc)
+    label = f"{kind} ({'every' if changes_match else 'no'} path rule matching)"
+    included = pipeline(doc, SCENARIOS[kind], changes_match)
+    if included is None:
+        return [f"{label}: the workflow rules create no pipeline"]
+    problems = []
+    for name in included:
+        problems += _job_problems(kind, name, jobs[name], included, set(jobs))
+    if "deploy:prod" in jobs:
+        problems += _deploy_prod_problems(kind, included)
+    return [f"{label}: {problem}" for problem in problems]
+
+
+def check(doc: Mapping[str, Any]) -> list[str]:
+    jobs = jobs_of(doc)
+    problems = _definition_problems(jobs)
+    for kind in SCENARIOS:
         for changes_match in (True, False):
-            label = f"{kind} ({'every' if changes_match else 'no'} path rule matching)"
-            included = pipeline(doc, variables, changes_match)
-            if included is None:
-                problems.append(f"{label}: the workflow rules create no pipeline")
-                continue
-            for name in included:
-                job = jobs[name]
-                for need in required_needs(job):
-                    if need in defined and need not in included:
-                        problems.append(f"{label}: {name} needs {need}, which is not in the pipeline")
-                if touches_dev(name, job):
-                    seen_dev.add(kind)
-                    if kind not in DEV_KINDS:
-                        problems.append(f"{label}: {name} touches dev outside feature/project and hotfix/*")
-                if environment_name(job) == "prod":
-                    seen_prod.add(kind)
-                    if kind not in PROD_KINDS:
-                        problems.append(f"{label}: {name} touches prod outside main and v* tags")
-                if name.startswith("build:") and kind in PROD_KINDS:
-                    problems.append(f"{label}: {name} builds an image on the release line")
-                if environment_name(job) is not None and kind in NO_ENVIRONMENT_KINDS:
-                    problems.append(f"{label}: {name} has an environment")
-            if kind in PROD_KINDS and "deploy:prod" in jobs:
-                when = included.get("deploy:prod")
-                if when is None:
-                    problems.append(f"{label}: deploy:prod is missing")
-                elif kind != "tag" and when != "manual":
-                    problems.append(f"{label}: deploy:prod must be manual on main (it is {when})")
-    # the classes must not be empty, or the checks above prove nothing
+            problems += _pipeline_problems(doc, kind, changes_match)
+    # the dev class must not be empty, or the checks above prove nothing
     for kind in ("feature push", "hotfix push"):
-        if kind not in seen_dev:
+        included = pipeline(doc, SCENARIOS[kind], changes_match=True) or {}
+        if not any(touches_dev(name, jobs[name]) for name in included):
             problems.append(f"{kind}: no job touches dev (deploy:dev lost its rule?)")
     return sorted(set(problems))
 
