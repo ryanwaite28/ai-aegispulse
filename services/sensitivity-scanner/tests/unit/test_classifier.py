@@ -48,17 +48,16 @@ def test_fr_cls_04_the_model_loads_only_when_it_matches_its_manifest(monkeypatch
 
 def test_fr_cls_04_an_inconsistent_artifact_is_refused() -> None:
     head = Head((0.0,), 0.0)
+    sensitivity = dict.fromkeys(MODEL.sensitivity, head)
+    severity = dict.fromkeys(MODEL.severity, head)
+    categories = dict.fromkeys(MODEL.categories, head)
+    # A scale without one of its thresholds, and no category head.
     with pytest.raises(ValueError, match="inconsistent"):
-        SensitivityModel("v", {"a": 0}, (1.0,), {Sensitivity.CONFIDENTIAL: head}, dict(MODEL.severity), {})
+        SensitivityModel("v", {"a": 0}, (1.0,), {Sensitivity.CONFIDENTIAL: head}, severity, {})
+    # A vocabulary index outside the idf.
     with pytest.raises(ValueError, match="inconsistent"):
-        SensitivityModel(
-            "v",
-            {"a": 3},  # an index outside the idf
-            (1.0,),
-            dict.fromkeys(MODEL.sensitivity, head),
-            dict.fromkeys(MODEL.severity, head),
-            dict.fromkeys(MODEL.categories, head),
-        )
+        SensitivityModel("v", {"a": 3}, (1.0,), sensitivity, severity, categories)
+    assert SensitivityModel("v", {"a": 0}, (1.0,), sensitivity, severity, categories).version == "v"
 
 
 def test_fr_cls_04_the_features_are_scikit_learns() -> None:
