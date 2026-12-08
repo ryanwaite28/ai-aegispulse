@@ -28,6 +28,7 @@ class Skip(StrEnum):
     PARSER_FAILED = "PARSER_FAILED"
 
 
+_UNEXPECTED = "unexpected parser result"
 _BY_CONTENT_TYPE = {
     "text/plain": Parser.TEXT,
     "text/csv": Parser.TEXT,
@@ -103,14 +104,14 @@ class ParsedDocument:
     def from_json(cls, data: Any) -> "ParsedDocument":
         """Strict: the result file is written by this service's own child process, and anything else is rejected."""
         if not isinstance(data, dict) or set(data) != set(_FIELDS):
-            raise ValueError("unexpected parser result")
+            raise ValueError(_UNEXPECTED)
         if not isinstance(data["text"], str):
-            raise ValueError("unexpected parser result")
+            raise ValueError(_UNEXPECTED)
         pages, with_text, ocr, ocr_skipped = (
             data[name] for name in ("pages", "pagesWithText", "ocrPages", "ocrPagesSkipped")
         )
         if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in (pages, with_text, ocr, ocr_skipped)):
-            raise ValueError("unexpected parser result")
+            raise ValueError(_UNEXPECTED)
         skipped = None if data["skipped"] is None else Skip(data["skipped"])
         return cls(Parser(data["parser"]), data["text"], pages, with_text, ocr, ocr_skipped, skipped)
 

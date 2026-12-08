@@ -18,6 +18,19 @@ from aegis_extract.service.process_file import Downloaded
 from aegis_platform.errors import PermanentError, TransientError
 
 
+def _open_spool() -> tuple[BinaryIO, Path]:
+    """A new file only this service's user can read (mkstemp: mode 0600), under the temporary directory."""
+    handle, name = tempfile.mkstemp(prefix="aegis-doc-")
+    return os.fdopen(handle, "wb"), Path(name)
+
+
+def _close_spool(spool: BinaryIO | None, path: Path | None, keep: bool) -> None:
+    if spool is not None:
+        spool.close()
+    if path is not None and not keep:
+        path.unlink(missing_ok=True)
+
+
 class PresignedDownloader:
     def __init__(
         self, allowed_host: str, *, timeout_s: float = 60.0, transport: httpx.AsyncBaseTransport | None = None
@@ -31,25 +44,14 @@ class PresignedDownloader:
     async def fetch(self, url: str, *, keep_bytes: int, max_bytes: int, spool_bytes: int = 0) -> Downloaded:
         if urlsplit(url).netloc != self._allowed_host:
             raise PermanentError("DOWNLOAD_HOST_NOT_ALLOWED", "the download URL does not point at the object store")
-        spool: BinaryIO | None = None
-        path: Path | None = None
-        if spool_bytes > 0:
-            handle, name = tempfile.mkstemp(prefix="aegis-doc-")
-            spool, path = os.fdopen(handle, "wb"), Path(name)
+        spool, path = await asyncio.to_thread(_open_spool) if spool_bytes > 0 else (None, None)
         try:
             head, size, sha256, complete = await self._stream(url, keep_bytes, max_bytes, spool_bytes, spool)
         except BaseException:
-            if spool is not None:
-                spool.close()
-            if path is not None:
-                path.unlink(missing_ok=True)
+            await asyncio.to_thread(_close_spool, spool, path, False)
             raise
-        if spool is not None:
-            spool.close()
-        if path is not None and not complete:
-            path.unlink(missing_ok=True)
-            path = None
-        return Downloaded(head, size, sha256, path)
+        await asyncio.to_thread(_close_spool, spool, path, complete)
+        return Downloaded(head, size, sha256, path if complete else None)
 
     async def _stream(
         self, url: str, keep_bytes: int, max_bytes: int, spool_bytes: int, spool: BinaryIO | None

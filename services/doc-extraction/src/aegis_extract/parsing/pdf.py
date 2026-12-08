@@ -38,9 +38,10 @@ def _renderable(page: Any) -> bool:
 
 
 def _page_text(page: Any) -> str:
+    # A page pdfminer cannot read is a page without text, not a failed document: whatever it raises is caught.
     try:
         return page.extract_text() or ""
-    except Exception:  # noqa: BLE001 - a page pdfminer cannot read is a page without text, not a failed document
+    except Exception:  # noqa: BLE001
         return ""
 
 

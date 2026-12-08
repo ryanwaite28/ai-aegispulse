@@ -249,7 +249,8 @@ def make_document(rng: random.Random, event_type: str, doc_id: str, *, holdout: 
 
 
 def corpus(seed: int, counts: dict[str, int], *, holdout: bool, prefix: str) -> list[Document]:
-    rng = random.Random(seed)  # noqa: S311 - a seeded generator of test data, not a security decision
+    # A seeded generator of test data, not a security decision.
+    rng = random.Random(seed)  # noqa: S311
     documents = [
         make_document(rng, event_type, f"{prefix}-{event_type.lower()}-{i:03d}", holdout=holdout)
         for event_type, count in counts.items()
