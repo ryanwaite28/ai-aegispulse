@@ -13,7 +13,9 @@ import { FileMaintenanceService } from "./service/file-maintenance.service.js";
 import { FileProcessingService } from "./service/file-processing.service.js";
 import { FileQueryService } from "./service/file-query.service.js";
 import { FilesRepository } from "./db/files.repository.js";
+import { FileRemoteService } from "./service/file-remote.service.js";
 import { FileUploadService } from "./service/file-upload.service.js";
+import { GuardedRemoteFetcher } from "./storage/remote-fetcher.js";
 import {
   RedisDedupIndex,
   RedisFileStatusCache,
@@ -23,6 +25,7 @@ import {
   RegistryTenantStatus,
   S3DownloadSigner,
   S3MaintenanceStore,
+  S3RemoteObjectStore,
   S3UploadStore,
 } from "./storage/upload-infra.js";
 import { buildVersion } from "@aegispulse/ts-platform/build-info";
@@ -125,6 +128,18 @@ async function main(): Promise<void> {
     version,
     logger,
   });
+  const remotes = new FileRemoteService({
+    pool: pg,
+    files: new FilesRepository(),
+    outbox,
+    idempotency: new IdempotencyRepository("files"),
+    // No options: real DNS, the public-address policy and TLS with certificate verification (FR-FILE-11).
+    fetcher: new GuardedRemoteFetcher(),
+    objects: new S3RemoteObjectStore(s3, bucketName(config)),
+    tenants: new RegistryTenantStatus(tenantSettings),
+    version,
+    logger,
+  });
   const validation = new FileValidationService({
     pool: pg,
     files: new FilesRepository(),
@@ -182,7 +197,7 @@ async function main(): Promise<void> {
 
   const app = createHttpServer({ logger });
   registerHealthRoutes(app, health);
-  registerUploadRoutes(app, verifier, uploads);
+  registerUploadRoutes(app, verifier, uploads, remotes);
   registerFileRoutes(app, verifier, queries, processing);
   registerMaintenanceRoutes(app, verifier, maintenance);
   await app.listen({ host: "0.0.0.0", port: PORT });

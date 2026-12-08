@@ -13,6 +13,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **FR-FILE-11 remote files with the SSRF guard (Phase 11 slice 11e1, [spec](docs/specs/FR-WHK-06-FR-FILE-11-remote-attachments.md)).** `files.registerRemoteFile` fetches an attachment or connector document and stores it at `UPLOADED`, from where validation and extraction treat it like an upload.
+  - **The guard:** `https` on port 443 only, no credentials in the URL, the host by name and on the caller's allowlist. Every address the name resolves to must be public (IPv4 and IPv6; loopback, private, link-local with the metadata address, carrier NAT, unique-local, mapped and tunnelled forms are refused). The connection is pinned to the checked address and the peer is checked again once connected.
+  - **Limits:** at most three redirects, each held to the same rules; one 30 s deadline; 64 MiB; a fixed set of request headers, so no credential or cookie is forwarded.
+  - **Storing:** the query is dropped from the stored source URL; an `Idempotency-Key` registers one file; at most two fetches run at once.
+  - **Verified on the workstation:** 16 unit tests (the SSRF suite: localhost, decimal and other numeric addresses, a rebinding fixture, redirects to private targets) and 4 integration tests against real PostgreSQL and the object store.
+  - **Open (slice 11e2, FR-WHK-06):** how Ingestion starts the fetch without making the webhook wait. PROJECT.md defines no asynchronous path for it; the options are in the spec, §9, for the owner.
 - **FR-TXN-02 transaction batch files (Phase 11 slice 11d, [spec](docs/specs/FR-TXN-02-transaction-batch-files.md)).** A file uploaded with purpose `TRANSACTION_BATCH` (CSV with a header, or a JSON array, at most 50,000 rows and 32 MiB) now becomes transactions.
   - **Doc-extraction** reads the rows and sends them to Ingestion in chunks of 500. It does not judge a row.
   - **Ingestion `submitTransactionBatch`** judges every row by the same shape and rules as `POST /v1/transactions`, keys it `{fileId}:{rowNumber}`, and commits the valid rows of a chunk with their `txn.submitted` events in one transaction. A repeated chunk inserts nothing and answers the same counts. Only the extraction service may call it.

@@ -428,7 +428,7 @@ function notFound(): DomainError {
   return new DomainError("NOT_FOUND", "file not found");
 }
 
-function correlationId(): string {
+export function correlationId(): string {
   const current = getContext().correlationId;
   return current !== undefined && current.startsWith("corr-") ? current : `corr-${randomUUID()}`;
 }

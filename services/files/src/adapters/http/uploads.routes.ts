@@ -7,6 +7,7 @@ import { getContext } from "@aegispulse/ts-platform/logging";
 import { z } from "zod";
 import { CONTENT_TYPES, isAcceptableFilename, PURPOSES } from "../../domain/file.js";
 import type { FileRecord } from "../../db/files.repository.js";
+import type { FileRemoteService } from "../../service/file-remote.service.js";
 import type { FileUploadService } from "../../service/file-upload.service.js";
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
@@ -40,6 +41,23 @@ const complete = z
       .min(1)
       .max(32)
       .optional(),
+  })
+  .strict();
+
+/** Contract RegisterRemoteFileInput. The SSRF rules themselves are the service's (FR-FILE-11); this is the shape. */
+const remote = z
+  .object({
+    tenantId: uuid,
+    url: z.string().max(2048).startsWith("https://"),
+    sourceType: z.enum(["WEBHOOK_ATTACHMENT", "CONNECTOR_FETCH"]),
+    allowedHosts: z.array(z.string().min(1).max(253)).min(1).max(50),
+    filename: z
+      .string()
+      .min(1)
+      .max(255)
+      .refine(isAcceptableFilename, "no path separators, control characters or leading dot")
+      .optional(),
+    contentType: z.enum(CONTENT_TYPES).optional(),
   })
   .strict();
 
@@ -90,9 +108,24 @@ export function toFileView(f: FileRecord): Record<string, unknown> {
   };
 }
 
-export function registerUploadRoutes(app: HttpServer, verifier: JwtVerifier, uploads: FileUploadService): void {
+export function registerUploadRoutes(
+  app: HttpServer,
+  verifier: JwtVerifier,
+  uploads: FileUploadService,
+  remotes: FileRemoteService,
+): void {
   const auth = (headers: Record<string, unknown>, action: string): Promise<Principal> =>
     verifier.authorizeInternal(header(headers, "authorization"), `files.${action}`);
+
+  app.post("/internal/v1/registerRemoteFile", async (req, reply) => {
+    const principal = await auth(req.headers, "registerRemoteFile");
+    const file = await remotes.registerRemoteFile(
+      principal,
+      header(req.headers, "idempotency-key"),
+      parse(remote, req.body),
+    );
+    return reply.code(201).send({ data: toFileView(file), meta: meta() });
+  });
 
   app.post("/internal/v1/initUpload", async (req, reply) => {
     const principal = await auth(req.headers, "initUpload");

@@ -17,10 +17,12 @@ import { DomainError } from "@aegispulse/ts-platform/errors";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
 import type { Redis } from "ioredis";
+import { createReadStream } from "node:fs";
 import type { ContentType } from "../domain/file.js";
 import { attachmentDisposition, INITS_PER_MINUTE } from "../domain/file.js";
 import type { DownloadSigner } from "../service/file-processing.service.js";
 import type { DownloadUrl, FileDetail, FileReadCache } from "../service/file-query.service.js";
+import type { RemoteObjectStore } from "../service/file-remote.service.js";
 import type {
   DownloadUrlInvalidator,
   MaintenanceObjectStore,
@@ -246,6 +248,30 @@ export class S3DownloadSigner implements DownloadSigner {
  * signed host is the one clients reach. Checksum query parameters are off for presigning (WHEN_REQUIRED), or a plain
  * PUT would have to send a matching checksum header.
  */
+/** The raw bucket for remote files (FR-FILE-11): a spooled file goes up with its exact length. */
+export class S3RemoteObjectStore implements RemoteObjectStore {
+  constructor(
+    private readonly s3: S3Client,
+    readonly bucket: string,
+  ) {}
+
+  async putFile(key: string, path: string, sizeBytes: number, contentType: ContentType): Promise<void> {
+    await this.s3.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: createReadStream(path),
+        ContentLength: sizeBytes,
+        ContentType: contentType,
+      }),
+    );
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+}
+
 export class S3UploadStore implements UploadObjectStore {
   constructor(
     private readonly internal: S3Client,

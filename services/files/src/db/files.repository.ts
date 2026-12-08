@@ -101,6 +101,8 @@ export interface NewFile {
   readonly relatedEntityIds: readonly string[];
   readonly correlationId: string;
   readonly multipartUploadId?: string | null;
+  /** Remote fetches only (FR-FILE-11): scheme, host and path, never the query. */
+  readonly sourceUrl?: string | null;
 }
 
 export interface Transition {
@@ -159,8 +161,8 @@ export class FilesRepository {
     const r = await tx.query<Row>(
       `INSERT INTO files.files (id, tenant_id, uploaded_by, original_filename, storage_bucket, storage_key, content_type,
                                 size_bytes, sha256_checksum, source_type, purpose, related_entity_ids, status, correlation_id,
-                                multipart_upload_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'INITIATED', $13, $14) RETURNING *`,
+                                multipart_upload_id, source_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'INITIATED', $13, $14, $15) RETURNING *`,
       [
         f.id,
         f.tenantId,
@@ -176,6 +178,7 @@ export class FilesRepository {
         f.relatedEntityIds,
         f.correlationId,
         f.multipartUploadId ?? null,
+        f.sourceUrl ?? null,
       ],
     );
     await this.history(tx, {
