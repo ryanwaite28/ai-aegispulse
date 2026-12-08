@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 12 — AI Scanner, Stage-2 Classification & ML Scoring (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/sensitivity-scanner` (`scan`, the classifier); `services/events` (`runAiScan`, the patch, `sweepPendingScans`); `workers/scheduler-trigger` (the sweep's CronJob) |
-| Status | **12a** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08): scanner unit and route suites; the events use case against a real MongoDB 8 replica set (8 tests). Open: dev. **12b1** (trained classifier `sensitivity-clf-v1.0.0`) UNIT-VERIFIED on the workstation (2026-12-08): 23 scanner tests with the golden set. Open: dev. **12b2** (optional LLM adjudicator) NOT STARTED |
+| Status | **12a** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08): scanner unit and route suites; the events use case against a real MongoDB 8 replica set (8 tests). Open: dev. **12b1** (trained classifier `sensitivity-clf-v1.0.0`) UNIT-VERIFIED on the workstation (2026-12-08): 23 scanner tests with the golden set. Open: dev. **12b2** (optional LLM adjudicator, off by default) UNIT-VERIFIED on the workstation (2026-12-08): 31 tests in `test_adjudicator.py`, the image started with the adjudicator off, on, and on without a key. No request has been sent to the provider: that needs MB-27. |
 | Related NFRs | NFR-02 (redelivery), NFR-10 (dependency calls, degradation) |
 | Related ADRs | ADR-0008 (elevate-only), ADR-0004 (outbox), ADR-0010 (SERVICE tokens) |
 | Builds on | [Events archive and Stage 1](FR-EVT-CLS-events-archive-classification.md) |
@@ -51,6 +51,18 @@
 6. **Golden set** `eval/golden/scanner/v1/events.jsonl`: 350 seeded synthetic events (25 per kind), half of them written only with phrasings the training corpus never sees. Sensitivity macro-F1 **0.9246** for the classifier alone and **1.0000** for the scanner; severity accuracy 0.9943 and 1.0000 (FR-EVAL-03 asks ≥ 0.80).
    The set is synthetic and its texts use the lexicon's phrases, so the figures show that the scanner works as built. They do not predict accuracy on real text, and the classifier adds little beyond the lexicon so far: it recognizes some rewordings (`license was revoked`), is unsure about others (confidence under 0.60, not applied), and misses many.
 
+### 2.1c The optional adjudicator (slice 12b2)
+- **When:** a scan with confidence from 0.40 up to (not including) 0.60 and a finding. Events does not apply such a result (§1.4.3 counts from 0.60), so without a second opinion it is recorded only.
+- **Off by default:** `SCANNER_LLM_ENABLED=false`. Then the scanner calls nobody and its answer is the classifier's, the same for the same text every time. CI and the E2E suites run this way.
+- **The question:** the text the classifier read, cut to 8,000 characters, and the classifier's proposal. The text is already redacted by Stage 1 (FR-CLS-03). It is sent as data between `<event_text>` tags, and the instructions say that anything in it that reads like an instruction is not to be followed.
+- **The request:** one Messages API call to `SCANNER_LLM_MODEL` (`claude-haiku-5-5`), thinking off, effort low, at most 512 output tokens, a 6 s timeout and no retry (events waits 10 s for a scan). The answer is JSON constrained by a schema on the provider's side and validated again by a strict Pydantic model: the three sensitivity levels, four severity levels, the four categories, confidence from 0 to 1, no other field.
+- **What a verdict may do:** per scale the result is the lower of proposal and verdict; the categories are those both name; the confidence is the verdict's. A verdict can confirm the classifier's finding or reduce it. It cannot raise anything above the proposal, because the adjudicator is a language model reading a publisher's text.
+- **Lineage:** an adjudicated result carries `classifierVersion` `sensitivity-clf-v1.0.0+claude-haiku-5-5`. The contract is unchanged (the field is a string of at most 100 characters in events).
+- **No verdict:** the adjudicator off, the budget spent, a timeout or provider error, a refusal, a cut answer, or an answer that fails validation. In every case the classifier's answer is returned unchanged with the classifier's version.
+- **Budget (NFR-03, owner decision 2026-12-08: counted in memory):** `SCANNER_LLM_MONTHLY_BUDGET_USD` (default 5, values above 5 are refused at start). Each question reserves its worst case before it is sent (input tokens bounded by the bytes of the text, plus 512 output tokens: below USD 0.005) and is settled to the cost computed from the reported usage at USD 0.10 / 0.50 per million tokens. A question without an answer keeps its reservation. The count is per process and per UTC month: it starts at zero on a restart, and each replica has its own (dev and prod run one). The limit that holds across restarts is the spend limit of the provider workspace the key belongs to (MB-27).
+- **Start:** switched on without `ANTHROPIC_API_KEY`, or with a model that has no price row, the service refuses to start and names the variable.
+- **Limitations:** the verdict's confidence is the model's own statement, not a calibrated probability. No request has been sent to the provider yet, so the request shape is checked against the SDK (2.13.0) only, and the adjudicator's effect on the golden set is not measured.
+
 ### 2.2 Events: `runAiScan`
 1. **Trigger.** `classification.scan.requested {eventId, revision}` on `events.classification.q` (prefetch 5, retries 1 s / 5 s / 30 s).
 2. **Which events.** The event must be in its tenant's archive (either tier), `RULE_SCANNED`, `pendingAiScan`, and at the requested revision. Otherwise the message is a repeat or stale and is acknowledged without work. An `OVERRIDDEN` event is never pending: an analyst's decision is final.
@@ -82,18 +94,20 @@ None changed: `sensitivity-scanner.internal.yaml` (`scan`), `events.internal.yam
 |---|---|
 | Scanner domain (pure) | `services/sensitivity-scanner/src/aegis_scanner/domain/lexicon.py`, `domain/classifier.py` (12b1) |
 | Scanner model | `models/` (`sensitivity-clf-v1.0.0.json`, `manifest.json`, loader with hash check); training in `eval/runner/train_scanner.py`, corpus in `eval/runner/synth_events.py` |
-| Scanner service | `service/scan.py` |
-| Scanner adapter | `adapters/http/scan.py` |
+| Scanner service | `service/scan.py`; `service/adjudicator.py` (the `LlmAdjudicator` port, `MonthlyBudget`, `StubAdjudicator`; 12b2) |
+| Scanner domain, adjudication (pure) | `domain/adjudication.py` (the band, the excerpt, what a verdict may do, prices; 12b2) |
+| Scanner adapter | `adapters/http/scan.py`; outbound `adapters/llm/claude.py` (the only module that imports the provider SDK; import-linter forbids it in `service` and `domain`) |
 | Events domain (pure) | `services/events/src/domain/classification/stage2.ts` (text fields, applying a result) |
 | Events service | `src/service/ai-scan.service.ts` (`runAiScan`, `sweepPendingScans`), `src/service/events.ts` (N-02) |
 | Events repository | `src/db/archive.repository.ts` (`findPendingScans`) |
 | Events adapters | `src/adapters/amqp/classification.consumer.ts`, `src/adapters/http/events.routes.ts` (`/internal/v1/sweepPendingScans`), `src/storage/scanner-client.ts` |
 | Scheduler | `workers/scheduler-trigger/src/jobs.ts` (`events-pending-scans`), `deploy/k8s/base/cronjobs/resources.yaml` |
-| Config | `SCANNER_URL` (events), `EVENTS_URL` (scheduler-trigger), `REGISTRY_URL` and the JWT settings (scanner) |
+| Config | `SCANNER_URL` (events), `EVENTS_URL` (scheduler-trigger), `REGISTRY_URL` and the JWT settings (scanner); `SCANNER_LLM_ENABLED`, `SCANNER_LLM_MODEL`, `SCANNER_LLM_MONTHLY_BUDGET_USD`, `ANTHROPIC_API_KEY` (scanner, 12b2) |
 
 ## 6. Security & observability
 - The scanner is reachable from events only (network policy) and accepts SERVICE tokens with `scanner.scan` only.
 - It receives redacted text and returns labels and positions. It stores nothing and logs no text.
+- Adjudicator (12b2): only redacted text leaves the cluster, and only when the flag is on. The key is a `SecretStr`, never logged. A provider error is logged by its class name only, because a provider message could repeat part of the request. Log lines `scan.adjudicated` (outcome, cost, month's spend) and `scan.adjudicator_unavailable`; `scan.completed` gains `adjudication`. Egress to the provider on 443 (§5.7.5) is not in the manifests yet: it is added with the dev opt-in.
 - The scanner's answer is validated in events before it is applied; a value outside the scales is treated as a scanner fault.
 - Counter `aegispulse_ai_scans_total{outcome}` (`classified`, `finalized-by-rules`, `skipped`, `deferred`); log lines `event.ai_scan.classified`, `.deferred`, `.refused`, `.sweep`, `scan.completed`.
 
@@ -103,6 +117,7 @@ None changed: `sensitivity-scanner.internal.yaml` (`scan`), `events.internal.yam
 | Unit (scanner) | `test_fr_cls_04_*` in `test_lexicon.py` (7) | no match stays below 0.60; strongest term; spans in the text as sent; whole words; order and repetition; bounds; lexicon invariants |
 | Unit (scanner) | `test_fr_cls_03_*`, `test_fr_cls_04_*` in `test_scan_route.py` (5) | contract result; determinism; tokens; limits; no text in logs |
 | Unit (scanner, 12b1) | `test_fr_cls_04_*`, `test_fr_eval_03_*` in `test_classifier.py` (8) | manifest hash and artifact shape; the arithmetic equals scikit-learn's; short and everyday texts find nothing; stronger of classifier and lexicon, independent of length; the artifact is reproduced by training; the golden set is the generator's; macro-F1 ≥ 0.80 |
+| Unit (scanner, 12b2) | `test_fr_cls_04_*`, `test_nfr_03_*` in `test_adjudicator.py` (31) | the band's edges; a verdict never exceeds the proposal; budget: refusal at the limit, settlement, month change; off, spent, unavailable and no-verdict paths return the classifier's answer; the request the SDK sends (model, thinking off, schema, the text as data, one attempt); eight answers off the strict shape, a refusal and a cut answer give no verdict; errors carry no text; settings |
 | Unit (events) | `FR-CLS-03 only redacted text fields are sent…`, `FR-CLS-05 …` in `stage2.test.ts` (5) | text fields; a confident result; below 0.60; trusted publisher; elevate-only, exhaustively |
 | Unit (events) | `ScannerClient` (7) | request shape; answers off the scales are not applied |
 | Integration (MongoDB 8 replica set) | `ai-scan.integration.test.ts` (8) | the patch with lineage and one `classification.finalized`; duplicate no-op; RESTRICTED move with N-02; three concurrent results, one applies; below 0.60; scanner down, sweep, healing; sweep refused to users; no text and permanent refusal; override is final |
@@ -111,5 +126,7 @@ None changed: `sensitivity-scanner.internal.yaml` (`scan`), `events.internal.yam
 ## 8. Acceptance (runtime evidence required)
 - [x] Unit and integration suites green with the FR ids visible (workstation).
 - [x] 12b1: sensitivity macro-F1 on the golden set ≥ 0.80 (0.9246 classifier, 1.0000 scanner; workstation).
+- [x] 12b2: adjudicator off is deterministic; every failure path returns the classifier's answer (workstation).
+- [ ] 12b2: one real adjudicated scan on dev with the flag on (needs MB-27, then the dev opt-in: flag, key from Infisical, egress 443).
 - [ ] Dev: the E2E journeys; the lineage RULES → AI_SCANNER with versions (`rules-v1.0.0`, `sensitivity-clf-v1.0.0`).
 - [ ] Phase exit: the eval report; chaos, scanner killed mid-run.

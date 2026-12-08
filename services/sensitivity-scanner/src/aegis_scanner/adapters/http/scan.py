@@ -33,7 +33,7 @@ def scan_router(verifier: JwtVerifier, service: ScanService) -> APIRouter:
         if not isinstance(principal, ServicePrincipal):
             raise ForbiddenError("FORBIDDEN", "scans are requested by services only")
         body = parse_model(ScanRequest, raw)
-        out = service.scan(
+        out = await service.scan(
             ScanInput(
                 tenant_id=str(body.tenantId.root),
                 event_id=str(body.eventId.root),

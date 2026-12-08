@@ -3,7 +3,7 @@
 name = "sensitivity-scanner"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["aegis-platform", "aegis-contracts", "uvicorn==0.54.0"]
+dependencies = ["aegis-platform", "aegis-contracts", "anthropic==2.13.0", "uvicorn==0.54.0"]
 
 [tool.uv.sources]
 aegis-platform = { workspace = true }

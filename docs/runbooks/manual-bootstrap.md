@@ -42,6 +42,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-24 | NetworkPolicy enforcement on node `optiplex`: `verify:dev:netpol` (pipeline 120) showed ingress policies are not enforced for pods on `optiplex` (every runtime there accepted an unknown pod; the data stores on `optiplex-tower` refused it). Check and restore the k3s network-policy controller on that node | NFR-07 isolation of the dev (and later prod) runtimes; `verify:dev:netpol` | cluster admin (node sudo) | **DONE** 2026-12-06 (owner: `systemctl restart k3s-agent` on optiplex, `KUBE-POD-FW` 0 → 749, nf_tables on both nodes). Confirmed by `verify:dev:netpol`: PASS with 18 forbidden connections refused in pipelines 154–164 while all dev runtimes ran on `optiplex` (the failing case of pipeline 120), and in 165–167 after they moved to `optiplex-tower` (probe on `optiplex`, so enforcement across nodes). Not covered by a test: a probe on the same node as the runtimes since the move, and the policies of namespace `aegispulse-ci-it` |
 | MB-25 | CI integration namespace (ADR-0025): apply `deploy/bootstrap/ci-integration/resources.yaml` and upgrade the `gitlab-runner-build` release with `service_account_overwrite_allowed` | Phase 10 slice 10h (`test:integration:*` jobs, integration coverage in SonarQube) | cluster admin | **DONE** 2026-12-07: applied by the owner; verified read-only (the ServiceAccount can create pods, exec, services and secrets in `aegispulse-ci-it`; cannot list secrets there, create pods or read secrets in `gitlab-runner`, read anything in `aegispulse-dev`, create pods in `aegispulse`, or list nodes); runner release revision 2 carries `service_account_overwrite_allowed` and stayed `privileged = false`; pipeline 167 continued across the runner restart |
 | MB-26 | Job cache for the `aegis-build` runner (ADR-0015 addendum 2026-12-07): apply `deploy/bootstrap/gitlab-runner-build/cache.yaml` (a 40 Gi local-path PVC and a weekly prune CronJob in `gitlab-runner`), then upgrade the `gitlab-runner-build` release (`cache_dir` and the PVC mount) | Phase 10: pipeline duration, the Trivy scan reuse of slice 10e | cluster admin | **DONE** 2026-12-08: applied by the owner (PVC, prune CronJob, runner revisions 3 and 4 with `helper_memory_limit = "2Gi"`); verified in pipeline 172 (`Successfully extracted cache`, 15 scans green, scan results reused) |
+| MB-27 | Anthropic API key for the optional adjudicator: a workspace with a monthly spend limit, its key in Infisical AegisPulse Dev as `ANTHROPIC_API_KEY` | Phase 12 slice 12b2, dev opt-in only (nothing else waits for it) | Anthropic Console owner, Infisical admin | **OPEN** (optional) |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -138,6 +139,20 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-27 — Anthropic API key for the adjudicator (Phase 12 slice 12b2, optional)
+**Why:**
+- The scanner's adjudicator is off everywhere by default. Dev may switch it on (PROJECT.md NFR-18: opt-in, budget USD 2). It then needs an API key, which the agent never holds.
+- The scanner counts its spend in memory, so the count starts again when the pod restarts. The spend limit of the provider workspace is the limit that always holds.
+
+**Steps:**
+1. In the Claude Console, create a workspace for AegisPulse dev and set its monthly spend limit to USD 2.
+2. Create an API key in that workspace.
+3. In Infisical, project AegisPulse Dev, add the secret `ANTHROPIC_API_KEY` with that key in the folder the scanner's secrets are read from.
+
+**Report back:** "MB-27 done", the workspace's name and the spend limit you set. Never the key.
+
+**After it:** the agent adds the dev opt-in in one slice (the flag and `SCANNER_LLM_MONTHLY_BUDGET_USD=2` in the dev overlay, the key from the Infisical-managed Secret, egress to the provider on 443 for the scanner only) and verifies one adjudicated scan on dev.
 
 ## MB-26 — Job cache for the `aegis-build` runner (Phase 10, ADR-0015 addendum 2026-12-07)
 **Why:**

@@ -40,7 +40,8 @@ branch = true
 package = false
 # Release-age rule (docs/steering/tech.md: nothing younger than 14 days). spaCy's transitive dependencies had newer
 # releases on 2026-12-08; these bounds keep the versions that were old enough. Remove a bound when raising the package.
-constraint-dependencies = ["preshed<=3.0.15", "smart-open<=10.0.0", "typer<=0.29.2"]
+# httpx2 (the anthropic SDK's HTTP client, slice 12b2) had 2.17.0 to 2.18.1 inside the 14 days on the same date.
+constraint-dependencies = ["httpx2<=2.16.2", "preshed<=3.0.15", "smart-open<=10.0.0", "typer<=0.29.2"]
 
 [tool.uv.sources]
 aegis-contracts = { workspace = true }
@@ -137,7 +138,7 @@ source_modules = [
   "aegis_extract.service", "aegis_extract.domain",
   "aegis_intel.service", "aegis_intel.domain",
 ]
-forbidden_modules = ["fastapi", "starlette", "aio_pika", "psycopg", "psycopg_pool", "redis", "boto3"]
+forbidden_modules = ["fastapi", "starlette", "aio_pika", "psycopg", "psycopg_pool", "redis", "boto3", "anthropic", "httpx2"]
 
 [[tool.importlinter.contracts]]
 name = "domain layers do not depend on adapters or service wiring (NFR-09)"

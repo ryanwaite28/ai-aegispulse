@@ -19,8 +19,10 @@ from aegis_platform.logging import configure_logging, get_logger
 from aegis_platform.telemetry import start_telemetry
 from aegis_platform.web import install_http
 from aegis_scanner.adapters.http.scan import scan_router
+from aegis_scanner.adapters.llm.claude import ClaudeAdjudicator, claude_client
 from aegis_scanner.config import PORT, SERVICE, Settings
 from aegis_scanner.models import load_sensitivity_model
+from aegis_scanner.service.adjudicator import LlmAdjudicator, MonthlyBudget
 from aegis_scanner.service.scan import ScanService
 
 
@@ -39,7 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             namespace=loaded.OTEL_SERVICE_NAMESPACE,
         )
         configure_logging(service=SERVICE, version=version, env=loaded.AEGIS_ENV, level=loaded.LOG_LEVEL)
-        _start(loaded, app)
+        _start(loaded, app, lifecycle)
         lifecycle.on_shutdown(Stage.TELEMETRY, "otel", lambda: asyncio.to_thread(telemetry.shutdown))
         health.phase = Phase.RUNNING
         get_logger(SERVICE).info("sensitivity-scanner ready", port=PORT)
@@ -52,14 +54,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-def _start(settings: Settings, app: FastAPI) -> None:
+def _start(settings: Settings, app: FastAPI, lifecycle: Lifecycle) -> None:
     verifier = JwtVerifier(
         issuer=settings.JWT_ISSUER,
         audience=settings.JWT_AUDIENCE,
         jwks_url=f"{str(settings.REGISTRY_URL).rstrip('/')}/.well-known/jwks.json",
     )
-    # Loaded once, and only when the artifact matches its manifest: a start with a changed model fails.
-    app.include_router(scan_router(verifier, ScanService(load_sensitivity_model())))
+    adjudicator: LlmAdjudicator | None = None
+    if settings.SCANNER_LLM_ENABLED and settings.ANTHROPIC_API_KEY is not None:
+        client = claude_client(settings.ANTHROPIC_API_KEY.get_secret_value())
+        adjudicator = ClaudeAdjudicator(client, settings.SCANNER_LLM_MODEL)
+        lifecycle.on_shutdown(Stage.POOLS, "llm", client.close)
+    get_logger(SERVICE).info(
+        "adjudicator configured",
+        enabled=adjudicator is not None,
+        monthlyBudgetUsd=settings.SCANNER_LLM_MONTHLY_BUDGET_USD,
+    )
+    # The model is loaded once, and only when the artifact matches its manifest: a start with a changed model fails.
+    service = ScanService(load_sensitivity_model(), adjudicator, MonthlyBudget(settings.SCANNER_LLM_MONTHLY_BUDGET_USD))
+    app.include_router(scan_router(verifier, service))
 
 
 def _app() -> FastAPI:
