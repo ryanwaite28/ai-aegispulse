@@ -2891,7 +2891,7 @@ SCANNER_LLM_MONTHLY_BUDGET_USD=5                   # at most 5; counted in memor
 EXTRACTION_CONFIDENCE_THRESHOLD=0.70
 
 # ── notifications ─────────────────────────────────────────────────────
-NTFY_URL=https://ntfy.example.invalid               # set per env
+NTFY_URL=https://ntfy.example.invalid               # set per env; unset or a host under .invalid: nothing is sent
 NTFY_TOPIC=aegispulse-alerts-local                # aegispulse-alerts-dev (dev), aegispulse-alerts (prod)
 NTFY_TOKEN=<secret>                                 # [secret]
 
@@ -2980,7 +2980,7 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 | 11 | Document ETL & Extraction | IN PROGRESS (2026-12-08): slice 11a (FR-DOC-01/05) unit- and integration-verified and proven on dev (pipeline 177: smoke 368 of 368 with its journey); slices 11b (FR-DOC-02), 11c1 (review saga) and 11c2 (FR-DOC-03/04/06) proven on dev (pipeline 180: smoke 370 of 370 with their three journeys; [evidence](docs/evidence/phase-11abc.md)); slice 11d (FR-TXN-02) proven on dev (pipeline 182: smoke 371 of 371 with its journey; [evidence](docs/evidence/phase-11d.md)); slice 11e1 (FR-FILE-11) unit- and integration-verified on the workstation; slice 11e2 (FR-WHK-06, ADR-0027) unit- and integration-verified on the workstation, MB-09 run again for dev, dev run open | — |
 | 12 | AI Scanner, Stage-2 Classification & ML Scoring | IN PROGRESS (2026-12-08): slice 12a (FR-CLS-03..06 with the lexicon stub `sensitivity-stub-v0`) unit- and integration-verified on the workstation, dev run open; slice 12b1 (trained classifier `sensitivity-clf-v1.0.0`, golden set) unit-verified on the workstation, dev run open; 12b2 (optional adjudicator, off by default) and 12c (anomaly model `risk-iforest-v1.0.0`, not switched on) unit-verified on the workstation | — |
 | 13 | Connectors | COMPLETE (local) (2026-12-08): FR-CON-01..04 unit- and integration-verified on the workstation, journeys on the compose stack. Open for the dev stage: a successful fetch of a real public feed and the auto-pause demo on it | [spec](docs/specs/FR-CON-01-04-connectors.md) |
-| 14 | Cross-Domain Correlation & Notifications | PENDING | — |
+| 14 | Cross-Domain Correlation & Notifications | IN PROGRESS (2026-12-08): slice 14a (notification dispatch) unit- and integration-verified on the workstation | — |
 | 15 | Replay & Cold Tier | PENDING | — |
 | 16 | Data Intelligence & Evaluation | PENDING | — |
 | 17 | Gateway Completion & SSE | PENDING | — |
@@ -3671,11 +3671,12 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 - [ ] Tests: acquisition webhook mentioning watchlisted entity → DOCUMENT_RISK case; open TRANSACTION_RISK case re-evaluated to ESCALATED
 
 #### FR-NOTIF-01 / FR-NOTIF-02 — Notification dispatch
-- [ ] `NotificationDispatch` (orchestrator) rendering templates N-01…N-07 from `services/orchestrator/src/templates/`, ntfy client, dedup key, priority mapping, PII lint on templates
-- [ ] Tests: template snapshot tests; duplicate requests within 10 min → one push (against a local ntfy container)
+- [x] `NotificationDispatch` (orchestrator) rendering templates N-01…N-07 from `services/orchestrator/src/templates/`, ntfy client, dedup key, priority mapping, PII lint on templates
+- [x] Tests: template snapshot tests; duplicate requests within 10 min → one push (against a local ntfy container)
+  - **Slice 14a, 2026-12-08, source-implemented, unit- and integration-verified on the workstation** ([spec](docs/specs/FR-NOTIF-01-02-notification-dispatch.md)): against ntfy 2.38.1 in a container. Decisions: the 10-minute window is in memory (the orchestrator has no datastore) and the UUIDv5 of the key travels as ntfy's `sequence_id`; the console link comes from `PUBLIC_CONSOLE_URL`, never from a request; without a configured server requests are acknowledged and counted. Open for the dev stage: the server, topic and token (MB-28), the orchestrator's egress, and a real push.
 
 **Phase 14 exit evidence:** end-to-end cross-domain scenario from FR-DEMO-01 producing both correlation directions; ntfy push screenshots.
-**Phase note:** status `PENDING`.
+**Phase note:** status `IN PROGRESS` (2026-12-08). Slices: 14a notification dispatch (FR-NOTIF-01/02), 14b case correlation saga (FR-COR-01), 14c classified signal saga and `reevaluateOpenCases` (FR-COR-02/03).
 
 ---
 

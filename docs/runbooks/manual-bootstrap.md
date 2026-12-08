@@ -43,6 +43,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-25 | CI integration namespace (ADR-0025): apply `deploy/bootstrap/ci-integration/resources.yaml` and upgrade the `gitlab-runner-build` release with `service_account_overwrite_allowed` | Phase 10 slice 10h (`test:integration:*` jobs, integration coverage in SonarQube) | cluster admin | **DONE** 2026-12-07: applied by the owner; verified read-only (the ServiceAccount can create pods, exec, services and secrets in `aegispulse-ci-it`; cannot list secrets there, create pods or read secrets in `gitlab-runner`, read anything in `aegispulse-dev`, create pods in `aegispulse`, or list nodes); runner release revision 2 carries `service_account_overwrite_allowed` and stayed `privileged = false`; pipeline 167 continued across the runner restart |
 | MB-26 | Job cache for the `aegis-build` runner (ADR-0015 addendum 2026-12-07): apply `deploy/bootstrap/gitlab-runner-build/cache.yaml` (a 40 Gi local-path PVC and a weekly prune CronJob in `gitlab-runner`), then upgrade the `gitlab-runner-build` release (`cache_dir` and the PVC mount) | Phase 10: pipeline duration, the Trivy scan reuse of slice 10e | cluster admin | **DONE** 2026-12-08: applied by the owner (PVC, prune CronJob, runner revisions 3 and 4 with `helper_memory_limit = "2Gi"`); verified in pipeline 172 (`Successfully extracted cache`, 15 scans green, scan results reused) |
 | MB-27 | Anthropic API key for the optional adjudicator: a workspace with a monthly spend limit, its key in Infisical AegisPulse Dev as `ANTHROPIC_API_KEY` | Phase 12 slice 12b2, dev opt-in only (nothing else waits for it) | Anthropic Console owner, Infisical admin | **OPEN** (optional) |
+| MB-28 | ntfy for notifications: a topic per environment with an access token, entered in Infisical as `NTFY_TOKEN`; the server's URL and topic name reported back | Phase 14 slice 14a at the dev stage (FR-NOTIF-01); Phase 18 installs ntfy if the cluster has none | ntfy admin, Infisical admin | **OPEN** (dev stage) |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -139,6 +140,19 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-28 — ntfy topic and token for notifications (Phase 14, dev stage)
+**Why:**
+- The orchestrator pushes notifications (case escalations, restricted events, paused connectors) to ntfy. It needs the server's URL, a topic and an access token; the agent never holds the token.
+- Until this is done the orchestrator acknowledges notification requests and sends nothing.
+
+**Steps (per environment, dev first):**
+1. On the ntfy server create the topic's access: a user or token that may publish to `aegispulse-alerts-dev` (prod: `aegispulse-alerts`), and deny anonymous access to the topic.
+2. In Infisical, project AegisPulse Dev (prod: AegisPulse Prod), add `NTFY_TOKEN` with that token in the folder the orchestrator's secrets are read from.
+
+**Report back:** "MB-28 done for dev", the ntfy server's URL as the cluster reaches it, and the topic name. Never the token.
+
+**After it:** the agent adds `NTFY_URL` and `NTFY_TOPIC` to the overlay, the token from the Infisical-managed Secret, the orchestrator's egress to the server, and verifies one push.
 
 ## MB-27 — Anthropic API key for the adjudicator (Phase 12 slice 12b2, optional)
 **Why:**

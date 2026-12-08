@@ -1,5 +1,6 @@
 // ingestion.connectors under tenant RLS (FR-CON-01): callers pass a withTenantTransaction executor.
 import { DomainError } from "@aegispulse/ts-platform/errors";
+import { isUniqueViolation, PAGE_ORDER } from "./pg-errors.js";
 import type { SqlExecutor } from "@aegispulse/ts-platform/outbox";
 import type { Connector, ConnectorKind, ConnectorMapping, ConnectorStatus } from "../domain/connector.js";
 import type { Category } from "../domain/market-event.js";
@@ -29,10 +30,6 @@ const COLUMNS =
   "id, tenant_id, connector_key, kind, url, allowed_hosts, interval_minutes, default_category, trust_level, mapping, " +
   "status, last_run_at, next_run_at, consecutive_failures, last_error, created_at, updated_at";
 
-// The cursor carries created_at as an ISO string (milliseconds); the column has microseconds. Paging compares at
-// the cursor's precision, or the last row of a page would come back as the first of the next.
-const PAGE_ORDER = "date_trunc('milliseconds', created_at), id";
-
 function map(r: ConnectorRow): Connector {
   return {
     id: r.id,
@@ -53,10 +50,6 @@ function map(r: ConnectorRow): Connector {
     createdAt: r.created_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
   };
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "23505";
 }
 
 export interface NewConnector {

@@ -30,6 +30,7 @@ configMapGenerator:
       - S3_FORCE_PATH_STYLE=true
       - S3_BUCKET_PREFIX=aegispulse-dev
       - PUBLIC_OBJECTS_URL=https://aegispulse-objects.rmwhs-dev.space
+      - PUBLIC_CONSOLE_URL=https://aegispulse.rmwhs-dev.space
       - JWT_SIGNING_KEY_CURRENT_KID=dev-1
 images:
   - name: aegispulse-gateway

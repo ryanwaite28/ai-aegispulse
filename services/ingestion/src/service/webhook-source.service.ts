@@ -1,7 +1,6 @@
 // Webhook source management (FR-WHK-01/07): TENANT_ADMIN of its own tenant. Secrets are sealed (envelope encryption)
 // and returned only once; trust-level changes are audited through the outbox.
 import type { Principal } from "@aegispulse/ts-platform/auth";
-import { hasRole } from "@aegispulse/ts-platform/auth";
 import { DomainError } from "@aegispulse/ts-platform/errors";
 import type { IdempotencyRepository } from "@aegispulse/ts-platform/idempotency";
 import { sha256Hex } from "@aegispulse/ts-platform/idempotency";
@@ -18,6 +17,7 @@ import {
 } from "../domain/webhook-source.js";
 import type { WebhookSourceRepository } from "../db/webhook-sources.repository.js";
 import { sourceTrustChanged } from "./events.js";
+import { decodeCursor, pageOf, tenantAdmin, type Page } from "./tenant-admin.js";
 
 export interface CreateSourceInput {
   readonly sourceKey: string;
@@ -35,10 +35,7 @@ export interface UpdateSourceInput {
   readonly allowedAttachmentHosts?: readonly string[] | undefined;
 }
 
-export interface Page<T> {
-  readonly items: readonly T[];
-  readonly nextCursor: string | undefined;
-}
+export type { Page } from "./tenant-admin.js";
 
 export interface WebhookSourceServiceDeps {
   readonly pool: SqlPool;
@@ -108,10 +105,7 @@ export class WebhookSourceService {
     const after = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
     return withTenantTransaction(this.deps.pool, tenantId, async (tx) => {
       const rows = await this.deps.sources.list(tx, after, limit + 1);
-      if (rows.length <= limit) return { items: rows, nextCursor: undefined };
-      const page = rows.slice(0, limit);
-      const last = page[page.length - 1] as WebhookSource;
-      return { items: page, nextCursor: encodeCursor(last.createdAt, last.id) };
+      return pageOf(rows, limit);
     });
   }
 
@@ -208,33 +202,6 @@ export class WebhookSourceService {
   }
 }
 
-/** §8.3: these routes are TENANT_ADMIN only; the tenant is the caller's own (no X-Aegis-Tenant on these routes). */
-function tenantAdmin(principal: Principal): { tenantId: string; actorId: string } {
-  if (principal.kind !== "user") throw new DomainError("FORBIDDEN", "this action requires a user token");
-  if (!hasRole(principal, "TENANT_ADMIN")) throw new DomainError("FORBIDDEN", "TENANT_ADMIN role required");
-  return { tenantId: principal.tenantId, actorId: principal.userId };
-}
-
 function notFound(): DomainError {
   return new DomainError("NOT_FOUND", "webhook source not found");
-}
-
-function encodeCursor(createdAt: string, id: string): string {
-  return Buffer.from(`${createdAt}|${id}`, "utf8").toString("base64url");
-}
-
-function decodeCursor(cursor: string): { createdAt: string; id: string } {
-  const raw = Buffer.from(cursor, "base64url").toString("utf8");
-  const [createdAt, id] = raw.split("|");
-  if (
-    createdAt === undefined ||
-    id === undefined ||
-    Number.isNaN(Date.parse(createdAt)) ||
-    !/^[0-9a-f-]{36}$/.test(id)
-  ) {
-    throw new DomainError("VALIDATION_ERROR", "request failed validation", {
-      details: [{ field: "cursor", message: "invalid cursor" }],
-    });
-  }
-  return { createdAt, id };
 }

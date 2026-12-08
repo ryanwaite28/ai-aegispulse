@@ -1,15 +1,12 @@
 // Internal webhook-source actions (§6.2: POST /internal/v1/{action}). Transport only: authenticate → validate shape
 // (zod, mirroring ingestion.internal.yaml; additionalProperties:false) → one service call → §8.2 envelope.
-import type { JwtVerifier, Principal } from "@aegispulse/ts-platform/auth";
-import { DomainError } from "@aegispulse/ts-platform/errors";
+import type { JwtVerifier } from "@aegispulse/ts-platform/auth";
 import type { HttpServer } from "@aegispulse/ts-platform/http";
-import { getContext } from "@aegispulse/ts-platform/logging";
 import { z } from "zod";
+import { authorizer, idemKey, page, parse, success, trust, uuid } from "./route-helpers.js";
 import type { WebhookSourceService } from "../../service/webhook-source.service.js";
 
-const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const hosts = z.array(z.string().min(1).max(253)).max(50);
-const trust = z.enum(["TRUSTED", "UNTRUSTED"]);
 
 const schemas = {
   createWebhookSource: z
@@ -23,12 +20,7 @@ const schemas = {
     .strict(),
   listWebhookSources: z
     .object({
-      limit: z.number().int().min(1).max(100).optional(),
-      cursor: z
-        .string()
-        .max(1024)
-        .regex(/^[A-Za-z0-9_-]+$/)
-        .optional(),
+      ...page,
     })
     .strict(),
   updateWebhookSource: z
@@ -45,41 +37,12 @@ const schemas = {
   deleteWebhookSource: z.object({ sourceId: uuid }).strict(),
 };
 
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
-  const r = schema.safeParse(body);
-  if (r.success) return r.data;
-  throw new DomainError("VALIDATION_ERROR", "request failed validation", {
-    details: r.error.issues.map((i) => ({ field: i.path.join(".") || "body", message: i.message })),
-  });
-}
-
-function success<T>(data: T, nextCursor?: string): { data: T; meta: Record<string, string> } {
-  const ctx = getContext();
-  return {
-    data,
-    meta: {
-      ...(ctx.requestId === undefined ? {} : { requestId: ctx.requestId }),
-      ...(ctx.correlationId === undefined ? {} : { correlationId: ctx.correlationId }),
-      ...(nextCursor === undefined ? {} : { nextCursor }),
-    },
-  };
-}
-
-const idemKey = (headers: Record<string, unknown>): string | undefined => {
-  const v = headers["idempotency-key"];
-  return typeof v === "string" ? v : undefined;
-};
-
 export function registerWebhookSourceRoutes(
   app: HttpServer,
   verifier: JwtVerifier,
   sources: WebhookSourceService,
 ): void {
-  const auth = (headers: Record<string, unknown>, action: string): Promise<Principal> =>
-    verifier.authorizeInternal(
-      typeof headers["authorization"] === "string" ? headers["authorization"] : undefined,
-      `ingestion.${action}`,
-    );
+  const auth = authorizer(verifier);
 
   app.post("/internal/v1/createWebhookSource", async (req, reply) => {
     const principal = await auth(req.headers, "createWebhookSource");

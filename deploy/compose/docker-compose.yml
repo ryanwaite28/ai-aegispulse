@@ -695,6 +695,10 @@ services:
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SECRET_ORCHESTRATOR:-}
       RISK_SCORING_URL: http://risk-scoring:8086
       CASES_URL: http://cases:8085
+      PUBLIC_CONSOLE_URL: ${PUBLIC_CONSOLE_URL:-http://localhost:8091} # links in notifications (the console's local port)
+      NTFY_URL: ${NTFY_URL:-} # empty or the .invalid placeholder: requests are acknowledged, nothing is sent
+      NTFY_TOPIC: ${NTFY_TOPIC:-aegispulse-alerts-local}
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
       AMQP_URL: amqp://svc_orchestrator:${RABBITMQ_PASSWORD_ORCHESTRATOR:?run make env}@rabbitmq:5672/aegispulse-local
     ports: ["127.0.0.1:8090:8090"]
     read_only: true

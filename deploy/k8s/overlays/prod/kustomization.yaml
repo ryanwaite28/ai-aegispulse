@@ -29,6 +29,7 @@ configMapGenerator:
       - S3_FORCE_PATH_STYLE=true
       - S3_BUCKET_PREFIX=aegispulse-prod
       - PUBLIC_OBJECTS_URL=https://aegispulse-objects.rmwhs.com
+      - PUBLIC_CONSOLE_URL=https://aegispulse.rmwhs.com
       - JWT_SIGNING_KEY_CURRENT_KID=prod-1
 images:
   - name: aegispulse-gateway

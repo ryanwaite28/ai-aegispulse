@@ -32,6 +32,7 @@ configMapGenerator:
       - S3_FORCE_PATH_STYLE=true
       - S3_BUCKET_PREFIX=aegispulse-local
       - PUBLIC_OBJECTS_URL=http://localhost:9000
+      - PUBLIC_CONSOLE_URL=http://localhost:8091
       - JWT_SIGNING_KEY_CURRENT_KID=local-2026-11
 images:
   - { name: aegispulse-gateway, newTag: local }

@@ -1,6 +1,7 @@
 // ingestion.webhook_sources + webhook_secrets under tenant RLS: callers pass a withTenantTransaction executor.
 import type { SqlExecutor } from "@aegispulse/ts-platform/outbox";
 import { DomainError } from "@aegispulse/ts-platform/errors";
+import { isUniqueViolation, PAGE_ORDER } from "./pg-errors.js";
 import type { SealedSecret } from "../domain/crypto.js";
 import type { SecretSlot, SourceStatus, TrustLevel, WebhookSource } from "../domain/webhook-source.js";
 
@@ -20,10 +21,6 @@ interface SourceRow {
 const COLUMNS =
   "id, tenant_id, source_key, display_name, trust_level, payload_profile, allowed_attachment_hosts, status, created_at, updated_at";
 
-// The cursor carries created_at as an ISO string (milliseconds); the column has microseconds. Paging compares at
-// the cursor's precision, or the last row of a page would come back as the first of the next.
-const PAGE_ORDER = "date_trunc('milliseconds', created_at), id";
-
 function map(r: SourceRow): WebhookSource {
   return {
     id: r.id,
@@ -37,10 +34,6 @@ function map(r: SourceRow): WebhookSource {
     createdAt: r.created_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
   };
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "23505";
 }
 
 export interface NewSource {

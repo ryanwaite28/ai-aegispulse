@@ -7,9 +7,12 @@ import { connectWithRetry, HealthRegistry, Lifecycle } from "@aegispulse/ts-plat
 import { createHttpServer, registerHealthRoutes } from "@aegispulse/ts-platform/http";
 import { createLogger } from "@aegispulse/ts-platform/logging";
 import { startTelemetry } from "@aegispulse/ts-platform/telemetry";
-import { configSchema, PORT, SERVICE } from "./config.js";
+import { configSchema, PORT, SERVICE, type Config } from "./config.js";
 
+import { consumeNotifications } from "./adapters/amqp/notify.consumer.js";
 import { consumeExtractionReviews } from "./adapters/amqp/review.consumer.js";
+import { NtfyClient } from "./clients/ntfy.client.js";
+import { NotificationDispatch } from "./service/notification-dispatch.js";
 import { consumeTransactions } from "./adapters/amqp/txn.consumer.js";
 import { SagaClients } from "./clients/saga-clients.js";
 import { ExtractionReviewSaga } from "./service/orchestrators/extraction-review.saga.js";
@@ -68,6 +71,17 @@ async function main(): Promise<void> {
   const clients = new SagaClients(TenantSettingsCache.forRegistry(registry), registry, scoring, cases);
   consumeTransactions(amqp, logger, new ScoreTransactionSaga(clients, logger));
   consumeExtractionReviews(amqp, logger, new ExtractionReviewSaga(clients, logger));
+  const pushTo = pushTarget(config);
+  logger.info({ enabled: pushTo !== undefined, topic: config.NTFY_TOPIC }, "notification dispatch");
+  consumeNotifications(
+    amqp,
+    logger,
+    new NotificationDispatch({
+      push: pushTo === undefined ? undefined : new NtfyClient(pushTo),
+      consoleUrl: config.PUBLIC_CONSOLE_URL,
+      logger,
+    }),
+  );
 
   const app = createHttpServer({ logger });
   registerHealthRoutes(app, health);
@@ -78,6 +92,12 @@ async function main(): Promise<void> {
   tokens.warm();
   health.markRunning();
   logger.info({ port: PORT }, "orchestrator ready");
+}
+
+/** The push service of this environment, or `undefined` when none is configured (the placeholder host counts as none). */
+function pushTarget(config: Config): { url: string; topic: string; token: string | undefined } | undefined {
+  if (config.NTFY_URL === undefined || new URL(config.NTFY_URL).hostname.endsWith(".invalid")) return undefined;
+  return { url: config.NTFY_URL, topic: config.NTFY_TOPIC, token: config.NTFY_TOKEN };
 }
 
 main().catch((error: unknown) => {

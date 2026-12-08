@@ -13,6 +13,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- FR-NOTIF-01, FR-NOTIF-02 (Phase 14 slice 14a): notification dispatch in the orchestrator. `orchestrator.notify.q` is consumed; templates N-01 to N-07 are rendered with a template lint that keeps personal data out; priority follows the severity; a key pushed in the last 10 minutes is not pushed again; pushes go to ntfy as JSON with the UUIDv5 of the key as sequence id. Without a configured server requests are acknowledged and counted. Verified against ntfy 2.38.1 in a container; MB-28 covers the real server.
 - FR-CON-02, FR-CON-03 (Phase 13 slice 13b): connector polling and normalization. `runDueConnectors` (CronJob `aegispulse-cron-connectors`, every 15 minutes) fetches each due connector under the SSRF guard with conditional requests, a 10 s deadline and a 5 MiB cap, normalizes RSS 2.0, Atom, SEC EDGAR Atom and mapped JSON items to `AEGIS_MARKET_EVENT_V1`, and publishes new items through the webhook path's outbox with `source = connector:{key}`. One run is one tenant transaction under an advisory lock; items, events and cursor commit together. Migration `V9__connector_runs.sql`; new dependency `fast-xml-parser` 5.12.1.
 - FR-CON-04 (Phase 13 slice 13c): failed runs are counted with a fixed reason code; the fifth in a row pauses the connector and requests notification N-05; `POST /v1/connectors/{id}/run` runs a connector at once, at most once a minute (429 `CONNECTOR_RUN_THROTTLED`).
 - FR-CON-01 (Phase 13 slice 13a): connector management in ingestion and `/v1/connectors*` on the gateway. `TENANT_ADMIN` registers RSS, Atom, SEC EDGAR Atom and JSON Feed connectors (https only, host allowlisted, interval 15 to 1440 minutes, JSONPath-subset mapping for JSON Feed), enables, disables, changes and soft-deletes them. Migration `V8__connectors.sql` with RLS. Unit- and integration-verified on the workstation.
@@ -104,6 +105,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **The pipeline's own rules are a guardrail (`ci/lib/pipeline_rules.py`, in `check:guardrails`; §9.8).** It evaluates the workflow and job rules for eleven kinds of pipeline and fails when a dev job could run outside `feature/project`/`hotfix/*`, a prod job outside `main`/`v*` tags, an image build on the release line, or a pipeline GitLab would refuse.
 
 ### Changed
+- Ingestion: the helpers the webhook-source and connector code repeated (route parsing and envelope, the TENANT_ADMIN check and list cursor, the unique-violation test and page order) are three shared modules; 170 duplicated lines removed. Pipeline 188's SonarQube gate failed on slice 13a and the condition could not be read; duplication is the likely cause and is not confirmed.
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
