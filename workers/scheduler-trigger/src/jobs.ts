@@ -12,6 +12,7 @@ interface JobBase {
 export type JobDefinition =
   | (JobBase & { readonly service: "ingestion"; readonly action: "expirePreviousSecrets" })
   | (JobBase & { readonly service: "files"; readonly action: "sweepOrphans" | "purgeRetention" })
+  | (JobBase & { readonly service: "events"; readonly action: "sweepPendingScans" })
   | (JobBase & {
       readonly service: "cases";
       readonly action: "verifyAuditChain" | "runEnrichmentTimeouts" | "autoResolveCleared";
@@ -38,6 +39,13 @@ export const JOBS = {
     action: "purgeRetention",
     baseUrl: (c) => c.FILES_URL,
     timeoutMs: 900_000,
+  },
+  /** FR-CLS-06, every 15 min: events still waiting for Stage 2 (≤ 24 h old) get their scan requested again. */
+  "events-pending-scans": {
+    service: "events",
+    action: "sweepPendingScans",
+    baseUrl: (c) => c.EVENTS_URL,
+    timeoutMs: 300_000,
   },
   /** FR-CASE-02, every 5 min: ENRICHING cases past their 10-min enrichment deadline get their policy evaluation. */
   "cases-enrichment-timeouts": {

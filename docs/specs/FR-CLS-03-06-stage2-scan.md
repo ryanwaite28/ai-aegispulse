@@ -1,0 +1,97 @@
+# Spec — FR-CLS-03 / FR-CLS-04 / FR-CLS-05 / FR-CLS-06 — Stage 2 scan (slice 12a)
+
+| | |
+|---|---|
+| Phase | 12 — AI Scanner, Stage-2 Classification & ML Scoring (`PROJECT.md` §11) |
+| Owner runtime(s) | `services/sensitivity-scanner` (`scan`, the classifier); `services/events` (`runAiScan`, the patch, `sweepPendingScans`); `workers/scheduler-trigger` (the sweep's CronJob) |
+| Status | **12a** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08): scanner unit and route suites; the events use case against a real MongoDB 8 replica set (8 tests). Open: dev. **12b** (trained classifier, optional LLM adjudicator) NOT STARTED |
+| Related NFRs | NFR-02 (redelivery), NFR-10 (dependency calls, degradation) |
+| Related ADRs | ADR-0008 (elevate-only), ADR-0004 (outbox), ADR-0010 (SERVICE tokens) |
+| Builds on | [Events archive and Stage 1](FR-EVT-CLS-events-archive-classification.md) |
+
+## 1. Requirement (verbatim from PROJECT.md §2)
+> - **FR-CLS-03**: If Stage 2 is required, the transaction writes `classification.scan.requested` to the outbox. Consumer `events.classification.q` calls Scanner `scan` (`POST /internal/v1/scan`) (10 s timeout, circuit breaker: 50% failures over 20 calls opens for 30 s) with the redacted text fields only.
+> - **FR-CLS-04**: Scanner returns `{sensitivity, categories[], severity, confidence, classifierVersion, spans[]}` validated by Pydantic. Phase 6 records scan requests only; Phase 12a ships a deterministic lexicon stub (`sensitivity-stub-v0`); Phase 12b ships TF-IDF + logistic regression (`sensitivity-clf-v1.x`) and an optional LLM adjudicator for confidence 0.40–0.60 (disabled by default, §6.3).
+> - **FR-CLS-05**: Patch: append to `classificationHistory`, set `status AI_SCANNED → CLASSIFIED`, recompute `algorithm_severity`/`final_severity` (elevate-only), set `classification_source = AI_SCANNER`, and emit `classification.finalized`. If sensitivity becomes `RESTRICTED`, move the document to `events_restricted_audit` in the same Mongo transaction and emit `notification.requested` (N-02). Patches are conditional on `classificationRevision` (optimistic concurrency) so duplicate scan results are no-ops.
+> - **FR-CLS-06**: Circuit open or retries exhausted → event stays `RULE_SCANNED` with `final_severity` = rule severity (never blocked), flagged `pendingAiScan = true`; a 15-minute sweep re-requests scans for flagged events ≤ 24 h old.
+
+## 2. Behavior
+### 2.1 The scanner (`scanner.scan`)
+1. **Caller.** A SERVICE principal with `scanner.scan` in `act[]` (events). A user or integration token is refused. The token is checked before the body is read.
+2. **Input.** `tenantId`, `eventId`, `revision`, optional `eventType`, and `fields`: a map of field name to text. At most 16 fields, names of 1 to 64 characters, 262,144 characters in total; anything else is `VALIDATION_ERROR`. A field that is not a string is refused: the scanner is never given a raw payload.
+3. **`sensitivity-stub-v0`.** A fixed lexicon of phrases, each with a category, a severity and a sensitivity. Matching is case-insensitive, on whole words, and treats a hyphen or any run of white space between words alike.
+   | Group | Examples | Category | Severity | Sensitivity |
+   |---|---|---|---|---|
+   | Handling markers | strictly confidential, attorney-client privileged, insider information | MNPI | HIGH | RESTRICTED |
+   | Embargo language | material non-public, embargoed until, not for distribution | MNPI | HIGH | CONFIDENTIAL |
+   | Regulatory action | cease and desist, trading halt, criminal charges | REGULATORY | CRITICAL | CONFIDENTIAL |
+   | | enforcement action, consent order, subpoena, sanctions, insider trading | REGULATORY | HIGH | CONFIDENTIAL |
+   | | final rule, comment period, compliance deadline | REGULATORY | MEDIUM | INTERNAL |
+   | Financial distress | bankruptcy, insolvency, accounting fraud, delisting | FINANCIAL | CRITICAL | CONFIDENTIAL |
+   | | going concern, material weakness, restatement, covenant breach | FINANCIAL | HIGH | CONFIDENTIAL |
+   | | merger agreement, tender offer, initial public offering | FINANCIAL | MEDIUM | INTERNAL |
+   | Personal data, described | date of birth, social security number, passport number | PII | MEDIUM | CONFIDENTIAL |
+   The full list is `domain/lexicon.py`. The text is already redacted by Stage 1, so the stub looks for language, not for values.
+4. **Result.** Severity and sensitivity are those of the strongest matched term; categories are all matched categories, sorted; `spans` are the matches (field, start, end, category) in the text as sent, at most 50. Confidence depends only on the number of distinct matched terms: none 0.30, one 0.65, two 0.75, three 0.85, four or more 0.95. With no match the result is `INTERNAL` / `LOW` / 0.30, which is below the 0.60 at which a result counts (§1.4.3).
+   Product decision: one matched term counts (0.65) — because the terms are specific phrases, and a signal an analyst would want to see must not be dropped by the stub that stands in for the classifier (value hierarchy 3); alternative "two terms before it counts" rejected: a single `cease and desist` would be ignored.
+5. **Deterministic.** The same fields give the same result, whatever their order. Nothing is stored. Logs carry counts and labels, never text or matched phrases.
+
+### 2.2 Events: `runAiScan`
+1. **Trigger.** `classification.scan.requested {eventId, revision}` on `events.classification.q` (prefetch 5, retries 1 s / 5 s / 30 s).
+2. **Which events.** The event must be in its tenant's archive (either tier), `RULE_SCANNED`, `pendingAiScan`, and at the requested revision. Otherwise the message is a repeat or stale and is acknowledged without work. An `OVERRIDDEN` event is never pending: an analyst's decision is final.
+3. **What the scanner sees.** The payload's `title`, `summary`, `body` and `textExcerpt`, when they are non-empty strings, from the **redacted** payload, each cut at 65,536 characters. Nothing else.
+4. **Applying the result (elevate-only, §1.4.3).** A result with confidence ≥ 0.60 counts: `algorithm_severity = max(rule, scan)`, sensitivity is raised to the scan's when higher, categories are added. Below 0.60 nothing changes and `classification_source` stays `RULES`. In both cases the result is appended to `classificationHistory` with its confidence and version, `algorithm_confidence` and `classifier_version` are set, the status goes `AI_SCANNED` then `CLASSIFIED`, `pendingAiScan` is cleared, the revision rises by one, and `classification.finalized` is enqueued — all in one Mongo transaction that applies only while the revision is unchanged.
+   Clarification: FR-CLS-05 says "set `classification_source = AI_SCANNER`"; §1.4.3 says the source is `RULES` when the result does not count. The resolver decides, as in §1.4.3.
+5. **RESTRICTED.** When the scan raises a standard-tier event to `RESTRICTED`, the record moves to `events_restricted_audit` in the same transaction, with the restricted tier's 7-year expiry.
+6. **N-02.** `notification.requested` (N-02) is enqueued in that transaction when the event became `RESTRICTED` or its final severity became `CRITICAL`. Key `N-02:{eventId}`; ids and labels only.
+   Clarification: FR-CLS-05 names the RESTRICTED case; the N-02 template is "classified RESTRICTED/CRITICAL" (FR-NOTIF-01), so a rise to CRITICAL notifies too.
+7. **No text, or a request the scanner refuses for good (4xx).** There will be no Stage 2 result. The rule result is made final: `CLASSIFIED`, source `RULES`, `classification.finalized` enqueued, no history entry.
+   Product decision: finalize with the rules — because an event must not wait 24 h for a scan that cannot happen, and correlation starts from `classification.finalized` (value hierarchy 3); alternative "leave it pending" rejected.
+
+### 2.3 Degradation (FR-CLS-06)
+- **Circuit open:** the message is acknowledged at once. The event stays `RULE_SCANNED`, pending, with the rule severity as its final severity.
+- **Other transient failures** (timeout, 5xx, a malformed answer): the queue's three retry tiers; on the last delivery the message is acknowledged, not dead-lettered.
+  Product decision: a scanner outage fills no dead-letter queue — because FR-CLS-06 defines the sweep as the recovery, and a dead letter per event would raise the dead-letter alert (N-04) for a state the platform already handles (operability); alternative "dead-letter after the retries" rejected.
+- **`sweepPendingScans`** (SERVICE principals only; CronJob `aegispulse-cron-pending-scans`, every 15 minutes): for events of both tiers that are still `RULE_SCANNED` and pending, archived between 24 hours and 2 minutes ago, oldest first, at most 500 per run, `classification.scan.requested` is enqueued again.
+  Clarification: the two-minute lower bound leaves alone a request that is still in the queue or its retry tiers. A second request for an event already scanned is a no-op (revision).
+- **Older than 24 h:** no longer requested. The event keeps its rule result and stays `RULE_SCANNED`; an analyst can still override it.
+
+## 3. Data & migrations
+None. `pendingAiScan`, `classificationHistory`, the `ix_pending_ai_scan` index and both collections exist since the baseline.
+
+## 4. Contracts
+None changed: `sensitivity-scanner.internal.yaml` (`scan`), `events.internal.yaml` (`sweepPendingScans`), the event schemas and the topology already define this slice. `PROJECT.md`: §5.1 (CronJob `aegispulse-cron-pending-scans`), §5.4 (CronJob CPU request 25m), §10.4 (`EVENTS_URL` also read by scheduler-trigger).
+
+## 5. Layer placement
+| Piece | File |
+|---|---|
+| Scanner domain (pure) | `services/sensitivity-scanner/src/aegis_scanner/domain/lexicon.py` |
+| Scanner service | `service/scan.py` |
+| Scanner adapter | `adapters/http/scan.py` |
+| Events domain (pure) | `services/events/src/domain/classification/stage2.ts` (text fields, applying a result) |
+| Events service | `src/service/ai-scan.service.ts` (`runAiScan`, `sweepPendingScans`), `src/service/events.ts` (N-02) |
+| Events repository | `src/db/archive.repository.ts` (`findPendingScans`) |
+| Events adapters | `src/adapters/amqp/classification.consumer.ts`, `src/adapters/http/events.routes.ts` (`/internal/v1/sweepPendingScans`), `src/storage/scanner-client.ts` |
+| Scheduler | `workers/scheduler-trigger/src/jobs.ts` (`events-pending-scans`), `deploy/k8s/base/cronjobs/resources.yaml` |
+| Config | `SCANNER_URL` (events), `EVENTS_URL` (scheduler-trigger), `REGISTRY_URL` and the JWT settings (scanner) |
+
+## 6. Security & observability
+- The scanner is reachable from events only (network policy) and accepts SERVICE tokens with `scanner.scan` only.
+- It receives redacted text and returns labels and positions. It stores nothing and logs no text.
+- The scanner's answer is validated in events before it is applied; a value outside the scales is treated as a scanner fault.
+- Counter `aegispulse_ai_scans_total{outcome}` (`classified`, `finalized-by-rules`, `skipped`, `deferred`); log lines `event.ai_scan.classified`, `.deferred`, `.refused`, `.sweep`, `scan.completed`.
+
+## 7. Test plan
+| Level | Test name (includes FR id) | Proves |
+|---|---|---|
+| Unit (scanner) | `test_fr_cls_04_*` in `test_lexicon.py` (7) | no match stays below 0.60; strongest term; spans in the text as sent; whole words; order and repetition; bounds; lexicon invariants |
+| Unit (scanner) | `test_fr_cls_03_*`, `test_fr_cls_04_*` in `test_scan_route.py` (5) | contract result; determinism; tokens; limits; no text in logs |
+| Unit (events) | `FR-CLS-03 only redacted text fields are sent…`, `FR-CLS-05 …` in `stage2.test.ts` (5) | text fields; a confident result; below 0.60; trusted publisher; elevate-only, exhaustively |
+| Unit (events) | `ScannerClient` (7) | request shape; answers off the scales are not applied |
+| Integration (MongoDB 8 replica set) | `ai-scan.integration.test.ts` (8) | the patch with lineage and one `classification.finalized`; duplicate no-op; RESTRICTED move with N-02; three concurrent results, one applies; below 0.60; scanner down, sweep, healing; sweep refused to users; no text and permanent refusal; override is final |
+| E2E / runtime | `tests/e2e/events.e2e.test.ts`: the webhook journey now ends `CLASSIFIED` with the scan in the chain; `FR-CLS-03 / FR-CLS-05 the scanner raises a webhook's severity: RULES → AI_SCANNER in the lineage, with both versions` | gateway → ingestion → events → scanner → events on the deployed stack |
+
+## 8. Acceptance (runtime evidence required)
+- [x] Unit and integration suites green with the FR ids visible (workstation).
+- [ ] Dev: the E2E journeys; the lineage RULES → AI_SCANNER with versions.
+- [ ] Phase exit (with 12b): macro-F1 on the golden set; chaos, scanner killed mid-run.

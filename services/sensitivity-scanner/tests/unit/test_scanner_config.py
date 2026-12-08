@@ -7,7 +7,12 @@ from aegis_platform.config import ConfigError, load_settings
 from aegis_scanner.config import PORT, Settings
 from aegis_scanner.main import create_app
 
-VALID = {"AEGIS_ENV": "local"}
+VALID = {
+    "AEGIS_ENV": "local",
+    "REGISTRY_URL": "http://registry:8084",
+    "JWT_ISSUER": "aegispulse-registry",
+    "JWT_AUDIENCE": "aegispulse",
+}
 
 
 def test_accepts_documented_variables_and_uses_the_5_4_port() -> None:

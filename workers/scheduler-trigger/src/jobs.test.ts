@@ -37,6 +37,11 @@ describe("scheduler-trigger job catalog (§5.1, §5.7.4)", () => {
     );
   });
 
+  it("FR-CLS-06 maps the pending-scan sweep to events.sweepPendingScans", () => {
+    const job = resolveJob("events-pending-scans");
+    expect(`${job.service}.${job.action}`).toBe("events.sweepPendingScans");
+  });
+
   it("refuses unknown jobs (usage error, exit 2)", () => {
     expect(() => resolveJob("drop-everything")).toThrow(UsageError);
     expect(() => resolveJob(undefined)).toThrow(UsageError);

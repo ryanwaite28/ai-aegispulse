@@ -60,11 +60,30 @@ export function classificationFinalized(version: string, e: ArchivedEvent): Outb
   });
 }
 
-/** FR-CLS-03: Stage 2 request (recorded now; the events.classification.q consumer + scanner arrive in Phase 12). */
+/** FR-CLS-03: Stage 2 request, at archive time and again from the pending-scan sweep (FR-CLS-06). */
 export function scanRequested(version: string, e: ArchivedEvent): OutboxMessage {
   return envelope(version, e, "classification.scan.requested", {
     eventId: e.eventId,
     revision: e.classification.revision,
+  });
+}
+
+/**
+ * notification.requested N-02 "Event {eventType} from {source} classified {sensitivity}/{finalSeverity}"
+ * (FR-CLS-05, FR-NOTIF-01). Ids and labels only. One per event: the key does not carry the revision.
+ */
+export function restrictedOrCriticalNotice(version: string, e: ArchivedEvent): OutboxMessage {
+  return envelope(version, e, "notification.requested", {
+    templateId: "N-02",
+    severity: e.classification.final_severity,
+    notificationKey: `N-02:${e.eventId}`,
+    vars: {
+      eventId: e.eventId,
+      eventType: e.eventType.slice(0, 200),
+      source: e.source.slice(0, 200),
+      sensitivity: e.classification.sensitivity,
+      finalSeverity: e.classification.final_severity,
+    },
   });
 }
 

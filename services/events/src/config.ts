@@ -1,5 +1,5 @@
 // events configuration (PROJECT.md §6.9, §10.4): env only, validated once at startup.
-import type { z } from "zod";
+import { z } from "zod";
 import {
   amqpEnvSchema,
   authEnvSchema,
@@ -16,5 +16,9 @@ export const configSchema = platformEnvSchema
   .extend(amqpEnvSchema.shape)
   .extend(objectStoreEnvSchema.shape)
   .extend(mongoEnvSchema.shape)
-  .extend(authEnvSchema.shape);
+  .extend(authEnvSchema.shape)
+  .extend({
+    // FR-CLS-03: Stage 2 scans
+    SCANNER_URL: z.url().default("http://sensitivity-scanner:8087"),
+  });
 export type Config = z.output<typeof configSchema>;

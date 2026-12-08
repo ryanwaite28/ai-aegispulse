@@ -1,7 +1,7 @@
-"""sensitivity-scanner composition root (Phase 1e skeleton): settings → telemetry → logs → owned clients → probes.
+"""sensitivity-scanner composition root: settings → telemetry → logs → probes → the scan route (FR-CLS-03/04).
 
 Run: ``uvicorn aegis_scanner.main:app --host 0.0.0.0 --port 8087``.
-No business logic: service actions and adapters arrive with their FRs.
+No business logic here.
 Uvicorn delivers SIGTERM as lifespan shutdown, which runs the ordered NFR-11 stages.
 """
 
@@ -11,12 +11,16 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from aegis_platform.auth import JwtVerifier
 from aegis_platform.build_info import build_version
 from aegis_platform.config import ConfigError, load_settings
 from aegis_platform.health import HealthRegistry, Lifecycle, Phase, Stage, health_router
 from aegis_platform.logging import configure_logging, get_logger
 from aegis_platform.telemetry import start_telemetry
+from aegis_platform.web import install_http
+from aegis_scanner.adapters.http.scan import scan_router
 from aegis_scanner.config import PORT, SERVICE, Settings
+from aegis_scanner.service.scan import ScanService
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -34,7 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             namespace=loaded.OTEL_SERVICE_NAMESPACE,
         )
         configure_logging(service=SERVICE, version=version, env=loaded.AEGIS_ENV, level=loaded.LOG_LEVEL)
-        await _start(loaded, health, lifecycle)
+        _start(loaded, app)
         lifecycle.on_shutdown(Stage.TELEMETRY, "otel", lambda: asyncio.to_thread(telemetry.shutdown))
         health.phase = Phase.RUNNING
         get_logger(SERVICE).info("sensitivity-scanner ready", port=PORT)
@@ -42,12 +46,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await lifecycle.shutdown("SIGTERM")
 
     app = FastAPI(title=f"aegispulse-{SERVICE}", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    install_http(app)
     app.include_router(health_router(health))
     return app
 
 
-async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycle) -> None:
-    return None
+def _start(settings: Settings, app: FastAPI) -> None:
+    verifier = JwtVerifier(
+        issuer=settings.JWT_ISSUER,
+        audience=settings.JWT_AUDIENCE,
+        jwks_url=f"{str(settings.REGISTRY_URL).rstrip('/')}/.well-known/jwks.json",
+    )
+    app.include_router(scan_router(verifier, ScanService()))
 
 
 def _app() -> FastAPI:

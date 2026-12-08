@@ -24,7 +24,8 @@ metadata:
     app.kubernetes.io/managed-by: kustomize
     aegispulse.io/runtime: python
     aegispulse.io/tier: stateless
-data: {}
+data:
+  REGISTRY_URL: http://aegispulse-registry:8084
 
 ---
 apiVersion: apps/v1

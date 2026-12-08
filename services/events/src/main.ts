@@ -2,9 +2,10 @@
 // No business logic here: services own it; adapters only parse and dispatch.
 import { AmqpPublisher, amqpReadyCheck, createAmqpClient, workQueueNames } from "@aegispulse/ts-platform/amqp";
 import { JwtVerifier } from "@aegispulse/ts-platform/auth";
-import { registryAccess } from "@aegispulse/ts-platform/http-client";
+import { InternalServiceClient, registryAccess } from "@aegispulse/ts-platform/http-client";
 import { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
 import { consumeArchive } from "./adapters/amqp/archive.consumer.js";
+import { consumeScanRequests } from "./adapters/amqp/classification.consumer.js";
 import { consumeDeadLetters } from "./adapters/amqp/deadletter.consumer.js";
 import { registerDeadLetterRoutes } from "./adapters/http/dead-letters.routes.js";
 import { DeadLetterRepository } from "./db/dead-letter.repository.js";
@@ -16,8 +17,10 @@ import { EventQueryService } from "./service/event-query.service.js";
 import { OverrideService } from "./service/override.service.js";
 import { ArchiveRepository } from "./db/archive.repository.js";
 import { MongoOutboxRepository } from "./db/outbox.repository.js";
+import { AiScanService } from "./service/ai-scan.service.js";
 import { ArchiveService } from "./service/archive.service.js";
 import { MongoOutboxRelay } from "./storage/mongo-outbox-relay.js";
+import { ScannerClient } from "./storage/scanner-client.js";
 import { RegistryTenantRetention } from "./storage/tenant-retention.js";
 import { buildVersion } from "@aegispulse/ts-platform/build-info";
 import { ConfigError, loadConfig } from "@aegispulse/ts-platform/config";
@@ -81,6 +84,23 @@ async function main(): Promise<void> {
     logger,
   });
   consumeArchive(amqp, logger, archive);
+  // Stage 2 (FR-CLS-03): 10 s per scan; the kit's breaker opens at 50% failures over 20 calls for 30 s.
+  const scanner = new InternalServiceClient("scanner", {
+    name: "scanner",
+    baseUrl: config.SCANNER_URL,
+    timeoutMs: 10_000,
+    serviceToken: tokens.token,
+  });
+  lifecycle.onShutdown("pools", "scanner", () => scanner.close());
+  const scans = new AiScanService({
+    client: mongo,
+    archive: new ArchiveRepository(db),
+    outbox,
+    scanner: new ScannerClient(scanner),
+    version,
+    logger,
+  });
+  consumeScanRequests(amqp, logger, scans);
   const deadLetters = new DeadLetterService({
     client: mongo,
     repo: new DeadLetterRepository(db),
@@ -104,6 +124,7 @@ async function main(): Promise<void> {
     verifier,
     new EventQueryService(new EventQueryRepository(db)),
     new OverrideService({ client: mongo, archive: new ArchiveRepository(db), outbox, version, logger }),
+    scans,
   );
   registerDeadLetterRoutes(app, verifier, deadLetters);
   await app.listen({ host: "0.0.0.0", port: PORT });

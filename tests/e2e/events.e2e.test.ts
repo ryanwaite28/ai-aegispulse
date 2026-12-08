@@ -63,15 +63,17 @@ describe("events archive over the gateway (FR-EVT-04/05, Phase 6 exit)", () => {
     const corr = `corr-${randomUUID()}`;
     await webhook(s, corr, alert());
     const viewer = w.a.users.VIEWER.token;
+    // Stage 2 runs right after the archive (FR-CLS-03): the journey waits for the scan to have been applied.
     const summary = await poll(async () => {
       const r = await call("GET", `/v1/events?correlationId=${corr}&eventType=external.`, { token: viewer });
-      return (r.body.data as unknown as Record<string, unknown>[] | undefined)?.[0];
-    }, "archived webhook");
+      const first = (r.body.data as unknown as Record<string, unknown>[] | undefined)?.[0];
+      return first?.["status"] === "CLASSIFIED" ? first : undefined;
+    }, "archived and scanned webhook");
     expect(summary).toMatchObject({
       correlationId: corr,
       eventType: "external.market.alert",
       source: `webhook:${s.key}`,
-      status: "RULE_SCANNED",
+      status: "CLASSIFIED",
       tier: "standard",
       classification: {
         sensitivity: "CONFIDENTIAL",
@@ -79,8 +81,9 @@ describe("events archive over the gateway (FR-EVT-04/05, Phase 6 exit)", () => {
         source_trust_level: "UNTRUSTED", // new sources default to UNTRUSTED: the publisher's HIGH does not count
         algorithm_severity: "MEDIUM",
         final_severity: "MEDIUM",
-        classification_source: "RULES",
+        classification_source: "RULES", // the scanner found nothing in this text: its result is recorded, not applied
         rule_version: "rules-v1.0.0",
+        classifier_version: "sensitivity-stub-v0",
       },
     });
     expect(summary["payload"]).toBeUndefined(); // summaries never carry payloads
@@ -90,20 +93,64 @@ describe("events archive over the gateway (FR-EVT-04/05, Phase 6 exit)", () => {
     expect(full.body.data).toMatchObject({
       exchange: "aegispulse.ingress",
       routingKey: "external.market.alert",
-      pendingAiScan: true,
+      pendingAiScan: false,
       payload: { title: "E2E: unusual volume in ACMH" },
     });
     const history = (full.body.data?.["statusHistory"] as unknown as { status: string }[]).map((h) => h.status);
-    expect(history).toEqual(["INGESTED", "RULE_SCANNED"]);
+    expect(history).toEqual(["INGESTED", "RULE_SCANNED", "AI_SCANNED", "CLASSIFIED"]);
 
-    // The Stage-2 request (classification.scan.requested, caused by the webhook) is archived too and follows it.
+    // The Stage-2 request and the final classification (both caused by the webhook) are archived too and follow it.
     const chain = await poll(async () => {
       const r = await call("GET", `/v1/events/correlation/${corr}`, { token: viewer });
       const items = r.body.data as unknown as { eventId: string; eventType: string; causationId: string | null }[];
-      return items.length >= 2 ? items : undefined;
+      return items.length >= 3 ? items : undefined;
     }, "correlation chain");
-    expect(chain.map((e) => e.eventType)).toEqual(["external.market.alert", "classification.scan.requested"]);
-    expect(chain[1]?.causationId).toBe(summary["eventId"]);
+    expect(chain[0]?.eventType).toBe("external.market.alert");
+    expect(
+      chain
+        .slice(1)
+        .map((e) => e.eventType)
+        .sort(),
+    ).toEqual(["classification.finalized", "classification.scan.requested"]);
+    expect(chain.slice(1).every((e) => e.causationId === summary["eventId"])).toBe(true);
+  });
+
+  it("FR-CLS-03 / FR-CLS-05 the scanner raises a webhook's severity: RULES → AI_SCANNER in the lineage, with both versions", async () => {
+    const w = await world();
+    const s = await source(w.a.users.TENANT_ADMIN.token);
+    const corr = `corr-${randomUUID()}`;
+    await webhook(
+      s,
+      corr,
+      alert({ severity: "LOW", summary: "The regulator issued a cease and desist order against the issuer." }),
+    );
+    const analyst = w.a.users.ANALYST.token;
+    const summary = await poll(async () => {
+      const r = await call("GET", `/v1/events?correlationId=${corr}&eventType=external.`, { token: analyst });
+      const first = (r.body.data as unknown as Record<string, unknown>[] | undefined)?.[0];
+      return first?.["status"] === "CLASSIFIED" ? first : undefined;
+    }, "scanned webhook");
+    expect(summary).toMatchObject({
+      tier: "standard",
+      classification: {
+        sensitivity: "CONFIDENTIAL",
+        publisher_stated_severity: "LOW", // kept as the publisher said it
+        algorithm_severity: "CRITICAL", // rules MEDIUM, scanner CRITICAL at 0.65
+        final_severity: "CRITICAL",
+        classification_source: "AI_SCANNER",
+        rule_version: "rules-v1.0.0",
+        classifier_version: "sensitivity-stub-v0",
+        revision: 2,
+      },
+    });
+    const full = await call("GET", `/v1/events/${String(summary["eventId"])}`, { token: analyst });
+    const lineage = (
+      full.body.data?.["classificationHistory"] as unknown as { stage: string; severity: string; version: string }[]
+    ).map((h) => [h.stage, h.severity, h.version]);
+    expect(lineage).toEqual([
+      ["RULES", "MEDIUM", "rules-v1.0.0"],
+      ["AI_SCANNER", "CRITICAL", "sensitivity-stub-v0"],
+    ]);
   });
 
   it("masking demo: a synthetic card number lands in the restricted tier — hidden from VIEWER, masked for COMPLIANCE_AUDITOR", async () => {
@@ -150,10 +197,12 @@ describe("events archive over the gateway (FR-EVT-04/05, Phase 6 exit)", () => {
     const corr = `corr-${randomUUID()}`;
     await webhook(s, corr, alert({ category: "ACQUISITION_ANNOUNCED" })); // rule severity HIGH
     const analyst = w.a.users.ANALYST.token;
+    // Wait for Stage 2 first, so the override is made on a settled record (an override is final either way).
     const ev = await poll(async () => {
       const r = await call("GET", `/v1/events?correlationId=${corr}&eventType=external.`, { token: analyst });
-      return (r.body.data as unknown as Record<string, unknown>[] | undefined)?.[0];
-    }, "archived acquisition");
+      const first = (r.body.data as unknown as Record<string, unknown>[] | undefined)?.[0];
+      return first?.["status"] === "CLASSIFIED" ? first : undefined;
+    }, "archived and scanned acquisition");
     const id = String(ev["eventId"]);
     const justification = "Rumour already priced in; desk reviewed the filing.";
     const viewer = await call("PATCH", `/v1/events/${id}/classification`, {
@@ -181,7 +230,7 @@ describe("events archive over the gateway (FR-EVT-04/05, Phase 6 exit)", () => {
         algorithm_severity: "HIGH",
         final_severity: "LOW",
         classification_source: "ANALYST",
-        revision: 2,
+        revision: 3,
       },
     });
     const chain = await poll(async () => {

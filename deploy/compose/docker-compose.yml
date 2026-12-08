@@ -261,6 +261,7 @@ services:
       REGISTRY_URL: http://registry:8084
       INGESTION_URL: http://ingestion:8081
       FILES_URL: http://files:8082
+      EVENTS_URL: http://events:8083
       CASES_URL: http://cases:8085
       SERVICE_CLIENT_ID: svc-scheduler-trigger
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SECRET_SCHEDULER_TRIGGER:-} # empty → exit 2 naming the variable
@@ -428,6 +429,7 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_EVENTS_SECRET_KEY:?run make env}
       S3_BUCKET_PREFIX: aegispulse-local
       REGISTRY_URL: http://registry:8084
+      SCANNER_URL: http://sensitivity-scanner:8087
       JWT_ISSUER: aegispulse-registry
       JWT_AUDIENCE: aegispulse
       SERVICE_CLIENT_ID: svc-events
@@ -577,6 +579,9 @@ services:
         GIT_SHA: ${GIT_SHA:-dev}
     environment:
       AEGIS_ENV: local
+      REGISTRY_URL: http://registry:8084
+      JWT_ISSUER: aegispulse-registry
+      JWT_AUDIENCE: aegispulse
       LOG_LEVEL: ${LOG_LEVEL:-info}
       OTEL_SERVICE_NAMESPACE: aegispulse
       OTEL_EXPORTER_OTLP_ENDPOINT: http://openobserve:5080/api/default

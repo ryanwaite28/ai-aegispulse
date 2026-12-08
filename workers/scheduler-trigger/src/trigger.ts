@@ -55,6 +55,14 @@ export async function trigger(config: Config, job: JobDefinition): Promise<JobRu
           await target.close();
         }
       }
+      case "events": {
+        const target = new InternalServiceClient("events", { name: "events", ...options });
+        try {
+          return await target.invoke<typeof job.action, JobRunSummary>(job.action, {});
+        } finally {
+          await target.close();
+        }
+      }
       case "cases": {
         const target = new InternalServiceClient("cases", { name: "cases", ...options });
         try {

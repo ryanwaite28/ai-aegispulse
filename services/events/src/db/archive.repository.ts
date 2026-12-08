@@ -146,6 +146,27 @@ export class ArchiveRepository {
     return true;
   }
 
+  /**
+   * Events still waiting for Stage 2 (FR-CLS-06), oldest first, from both tiers (ix_pending_ai_scan). The one read
+   * across tenants in this service: it is the scheduler's sweep, and each event keeps its own tenant.
+   */
+  async findPendingScans(from: Date, to: Date, limit: number): Promise<ArchivedEvent[]> {
+    const out: ArchivedEvent[] = [];
+    for (const tier of ["standard", "restricted"] as const) {
+      const found = await this.col(tier)
+        .find(
+          { pendingAiScan: true, status: "RULE_SCANNED", archivedAt: { $gte: from, $lte: to } },
+          { projection: { _id: 0 } },
+        )
+        .sort({ archivedAt: 1 })
+        .limit(limit - out.length)
+        .toArray();
+      out.push(...found);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
   async find(tier: Tier, tenantId: string | null, eventId: string): Promise<ArchivedEvent | null> {
     return this.col(tier).findOne(archiveKeyFilter(tenantId, eventId), { projection: { _id: 0 } });
   }

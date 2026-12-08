@@ -6,6 +6,7 @@ import type { HttpServer } from "@aegispulse/ts-platform/http";
 import { getContext } from "@aegispulse/ts-platform/logging";
 import { z } from "zod";
 import { SEVERITIES } from "../../domain/classification/severity.js";
+import type { AiScanService } from "../../service/ai-scan.service.js";
 import type { EventQueryService, TieredEvent } from "../../service/event-query.service.js";
 import type { OverrideService } from "../../service/override.service.js";
 
@@ -159,6 +160,7 @@ export function registerEventRoutes(
   verifier: JwtVerifier,
   queries: EventQueryService,
   overrides: OverrideService,
+  scans: AiScanService,
 ): void {
   const auth = (headers: Record<string, unknown>, action: string): Promise<Principal> =>
     verifier.authorizeInternal(header(headers, "authorization"), `events.${action}`);
@@ -199,6 +201,20 @@ export function registerEventRoutes(
     const input = parse(override, req.body);
     return {
       data: archivedView(await overrides.overrideClassification(principal, tenant(req.headers), input)),
+      meta: meta(),
+    };
+  });
+
+  app.post("/internal/v1/sweepPendingScans", async (req) => {
+    const principal = await auth(req.headers, "sweepPendingScans");
+    parse(z.object({}).strict(), req.body ?? {});
+    const run = await scans.sweepPendingScans(principal);
+    return {
+      data: {
+        processedCount: run.processedCount,
+        startedAt: run.startedAt.toISOString(),
+        finishedAt: run.finishedAt.toISOString(),
+      },
       meta: meta(),
     };
   });
