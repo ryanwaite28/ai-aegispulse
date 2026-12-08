@@ -125,6 +125,8 @@ public final class IdempotencyRepository {
    * {schema}_platform}; a service session cannot lift RLS itself (ADR-0016).
    */
   public int purgeExpired() {
+    // purgeFunction is an identifier from SqlIdentifiers.table (constructor), never input.
+    // nosemgrep: ci.semgrep.rules.aegispulse.sql-built-from-strings-java
     Integer n = jdbc.sql("SELECT " + purgeFunction + "()").query(Integer.class).single();
     return n == null ? 0 : n;
   }

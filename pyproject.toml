@@ -49,7 +49,7 @@ members = ["packages/contracts", "packages/py-platform", "services/risk-scoring"
 [tool.ruff]
 line-length = 120
 target-version = "py313"
-extend-exclude = ["docs", "**/generated"]
+extend-exclude = ["docs", "**/generated", "ci/semgrep/tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "RUF", "N", "SIM", "PT"]

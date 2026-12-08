@@ -13,6 +13,7 @@ export default tseslint.config(
       "**/.venv/**",
       "packages/contracts/generated/**",
       "docs/**",
+      "ci/semgrep/tests/**", // deliberately bad code: fixtures of the project SAST rules
     ],
   },
   js.configs.recommended,

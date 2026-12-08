@@ -496,6 +496,21 @@ secret_detection:
       /analyzer run
   artifacts: { expire_in: 90 days }
 
+# §9.2 sast:custom: the project's own rules (ci/semgrep/rules/aegispulse.yaml: constant-time comparison of secrets, no value
+# in SQL text, no object key from a file name), run with the semgrep of the pinned analyzer image. The job first tests
+# the rules against their fixtures. Any finding blocks (ci/scan-sast-custom.sh).
+sast:custom:
+  stage: test
+  image:
+    name: "registry.gitlab.com/security-products/semgrep:6.34.0@sha256:c0734c197eab12746fc0328d4eb355b387095b7cf1083b1b6d7abde2c0c4e087"
+    entrypoint: [""]
+  tags: [aegis-build]
+  needs: []
+  rules:
+    - !reference [.full-run, rules]
+    - changes: *paths_sast
+  script: [sh ci/scan-sast-custom.sh]
+
 # Blocking gate over the three reports: Critical/High (any severity for secrets) fails unless time-boxed in
 # .sast-exceptions; a missing report or failed scan fails too (an analyzer that did not run is not a pass).
 check:sast:
@@ -729,6 +744,7 @@ deploy:dev:
     - { job: test:java, optional: true }
     - { job: contract, optional: true }
     - { job: check:sast, optional: true }
+    - { job: sast:custom, optional: true }
     - { job: sonarqube, optional: true }
     - { job: scan:deps, optional: true }
   environment:
@@ -880,6 +896,7 @@ deploy:prod:
     - { job: test:java, optional: true }
     - { job: contract, optional: true }
     - { job: check:sast, optional: true }
+    - { job: sast:custom, optional: true }
     - { job: sonarqube, optional: true }
     - { job: scan:deps, optional: true }
   environment:

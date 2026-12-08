@@ -13,3 +13,5 @@ deploy/k8s/bootstrap/store-init/files/
 .vscode/
 .idea/
 .import_linter_cache/
+# deliberately bad code: fixtures of the project SAST rules (ci/scan-sast-custom.sh)
+ci/semgrep/tests/

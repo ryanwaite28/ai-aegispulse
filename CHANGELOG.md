@@ -20,6 +20,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - **Not yet run against prod:** the prod namespace is empty. Coverage so far is the self-tests (85) and GitLab's dry run of the configuration for `main`.
 - **SBOMs are signed attestations on the images (§9.2, Phase 10).** `sign:images` attaches the Syft CycloneDX SBOM of every image scanned in the pipeline with `cosign attest --type cyclonedx` and the project key. Verify with `cosign verify-attestation --type cyclonedx --key <public key> <image>@<digest>`. An image that a pipeline does not scan keeps the attestation it has.
 - **Signatures and attestations are written once per digest.** cosign v3 adds a new one on every call (`--replace` did not replace in a test against a registry), so every pipeline had been adding a signature to each of the 15 images. `ci/sign.sh` now checks first and signs or attests only a digest that has none. The job needs the public key as well.
+- **Project SAST rules (`sast:custom`, §9.2, Phase 10).** `ci/semgrep/rules/aegispulse.yaml` holds 8 rules for TypeScript, Python and Java, and any finding blocks the deploy:
+  - a signature, MAC, secret, token or password compared with an ordinary operator instead of a constant-time function;
+  - a value interpolated, concatenated or appended into SQL text (allowed in the text: constants, UPPER_CASE constants, the platform kits' quoted `table` identifier, psycopg's `sql.SQL(...).format(...)`);
+  - an object-storage key built from a file name.
+  - The job tests the rules against fixtures before scanning (`semgrep --test`), with the semgrep already inside the pinned analyzer image. Nothing is downloaded or reported outward.
+  - Result on the current code: no finding for comparisons and object keys; one SQL exception, annotated with its reason (`IdempotencyRepository.purgeExpired`: a function name from `SqlIdentifiers.table`).
 - **The pipeline's own rules are a guardrail (`ci/lib/pipeline_rules.py`, in `check:guardrails`; §9.8).** It evaluates the workflow and job rules for eleven kinds of pipeline and fails when a dev job could run outside `feature/project`/`hotfix/*`, a prod job outside `main`/`v*` tags, an image build on the release line, or a pipeline GitLab would refuse.
 
 ### Fixed

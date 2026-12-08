@@ -79,7 +79,7 @@ check: ## Guardrail checks (boundaries, migrations, resource budget) + their sel
 
 typecheck: ## Type checks (TS workspaces + mypy)
 	pnpm run typecheck
-	uv run mypy $$(git ls-files -co --exclude-standard '*.py' | grep -v '/generated/')
+	uv run mypy $$(git ls-files -co --exclude-standard '*.py' | grep -v -e '/generated/' -e '^ci/semgrep/tests/')
 
 format: ## Auto-format (Prettier + Ruff)
 	pnpm run format

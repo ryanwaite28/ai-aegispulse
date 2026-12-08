@@ -1,0 +1,190 @@
+# AegisPulse custom SAST rules (PROJECT.md §9.2 / Phase 10: "constant-time compare, no string-built SQL, no
+# filename-derived object keys"). Run by ci/scan-sast-custom.sh with the semgrep of the pinned analyzer image; every
+# finding blocks. The fixtures in ../tests (aegispulse.ts / .py / .java) are the rules' tests (`semgrep --test`); that
+# directory is deliberately bad code and is excluded from the linters and the other scanners.
+# An exception is a `nosemgrep: <rule id>` comment on the line, with the reason, reviewed like any other code.
+rules:
+  # --- 1. secrets are compared in constant time --------------------------------------------------------------------
+  - id: aegispulse.secret-compare-not-constant-time
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A signature, MAC, secret, token or password is compared with an ordinary operator, which stops at the first
+      different byte and leaks how much matched. Compare equal-length buffers with crypto.timingSafeEqual
+      (services/ingestion/src/domain/signature.ts shows the pattern).
+    patterns:
+      - pattern-either:
+          - pattern: $A === $B
+          - pattern: $A !== $B
+          - pattern: $A == $B
+          - pattern: $A != $B
+      - metavariable-regex:
+          metavariable: $A
+          regex: (?i)^(\w+\.)*\w*(signature|hmac|mac|secret|token|password|apikey|api_key|otp)(hash|hex|b64|value)?$
+      - pattern-not: $A === undefined
+      - pattern-not: $A !== undefined
+      - pattern-not: $A === null
+      - pattern-not: $A !== null
+      - pattern-not: $A == null
+      - pattern-not: $A != null
+      - pattern-not: $A === ""
+      - pattern-not: $A !== ""
+  - id: aegispulse.secret-compare-not-constant-time-python
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A signature, MAC, secret, token or password is compared with == or !=, which is not constant-time. Use
+      hmac.compare_digest.
+    patterns:
+      - pattern-either:
+          - pattern: $A == $B
+          - pattern: $A != $B
+      - metavariable-regex:
+          metavariable: $A
+          regex: (?i)^(\w+\.)*\w*(signature|hmac|mac|secret|token|password|api_key|otp)(_hash|_hex|_b64|_value)?$
+      - pattern-not: $A == None
+      - pattern-not: $A != None
+      - pattern-not: $A == ""
+      - pattern-not: $A != ""
+  - id: aegispulse.secret-compare-not-constant-time-java
+    languages: [java]
+    severity: ERROR
+    message: >-
+      A signature, MAC, secret, token or password is compared with equals, which is not constant-time. Use
+      MessageDigest.isEqual on the bytes.
+    patterns:
+      - pattern-either:
+          - pattern: $A.equals($B)
+          - pattern: java.util.Arrays.equals($A, $B)
+          - pattern: java.util.Objects.equals($A, $B)
+      - metavariable-regex:
+          metavariable: $A
+          regex: (?i)^(\w+\.)*\w*(signature|hmac|mac|secret|token|password|apikey|otp)(hash|hex|b64|value|bytes)?(\(\))?$
+      - pattern-not: $A.equals("...")
+
+  # --- 2. SQL text holds no values: they travel as parameters ------------------------------------------------------
+  # What the code base does and the rules allow: constant text; a table name the platform kits derive from a schema
+  # through quoteSchema / SqlIdentifiers.table / psycopg's sql.Identifier (a field named `table`); UPPER_CASE string
+  # constants; filter builders that append constant fragments. Everything else that reaches SQL text is reported.
+  - id: aegispulse.sql-built-from-strings
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A value is interpolated or concatenated into SQL text. Pass it as a parameter ($1, $2, ...). Only this.table
+      (a quoted identifier from the platform kit) and UPPER_CASE constants may appear in the text.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $DB.query(`...${$X}...`, ...)
+                  - pattern: "$DB.query({text: `...${$X}...`, ...}, ...)"
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!(this\.table|this\.\w+Table|[A-Z][A-Z0-9_]*)$)(?s:.+)$
+          - patterns:
+              - pattern-either:
+                  - pattern: $DB.query($L + $R, ...)
+                  - pattern: "$DB.query({text: $L + $R, ...}, ...)"
+              - pattern-not: $DB.query("..." + "...", ...)
+  - id: aegispulse.sql-built-from-strings-python
+    languages: [python]
+    severity: ERROR
+    message: >-
+      SQL text is built with an f-string, % formatting, str.format or concatenation. Pass values as parameters; compose
+      identifiers with psycopg's sql.SQL(...).format(sql.Identifier(...)).
+    patterns:
+      - pattern-either:
+          - pattern: $C.$M(f"...{$X}...", ...)
+          - pattern: $C.$M($L % $R, ...)
+          - pattern: $C.$M($S.format(...), ...)
+          - pattern: $C.$M($L + $R, ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(execute|executemany|fetch|fetchrow|fetchval|fetchall|fetchone)$
+      - pattern-not: $C.$M(sql.SQL(...).format(...), ...)
+      - pattern-not: $C.$M(psycopg.sql.SQL(...).format(...), ...)
+      - pattern-not: $C.$M("..." + "...", ...)
+  - id: aegispulse.sql-built-from-strings-java
+    languages: [java]
+    severity: ERROR
+    message: >-
+      A value is concatenated or appended into SQL text. Bind it with ? and .param(). Only string literals, UPPER_CASE
+      constants and the kit's `table` identifier may be joined into the text.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $J.sql($SQL)
+                  - pattern: $J.createNativeQuery($SQL, ...)
+                  - pattern: $J.prepareStatement($SQL, ...)
+              - metavariable-regex:
+                  metavariable: $J
+                  regex: (?i)^(this\.)?\w*(jdbc|entitymanager|em|connection|conn)\w*$
+              - metavariable-pattern:
+                  metavariable: $SQL
+                  pattern: $L + $R
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: ^(?!\s*("([^"\\]|\\.)*"|[A-Z][A-Z0-9_]*|(this\.)?table)(\s*\+\s*("([^"\\]|\\.)*"|[A-Z][A-Z0-9_]*|(this\.)?table))*\s*$)(?s:.+)$
+          - patterns:
+              - pattern: $SB.append($X)
+              - metavariable-regex:
+                  metavariable: $SB
+                  regex: (?i)^\w*sql\w*$
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^(?!\s*("([^"\\]|\\.)*"|[A-Z][A-Z0-9_]*|(this\.)?table)(\s*\+\s*("([^"\\]|\\.)*"|[A-Z][A-Z0-9_]*|(this\.)?table))*\s*$)(?s:.+)$
+
+  # --- 3. object keys never contain a client-supplied file name ----------------------------------------------------
+  - id: aegispulse.object-key-from-filename
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      An object-storage key is built from a file name. File names come from the client (path traversal, collisions,
+      PII in keys). Keys are built from server-generated ids only (tenant id, file id); the original name is stored
+      as metadata.
+    patterns:
+      - pattern-either:
+          - pattern: "({..., Key: $K, ...})"
+          - pattern: "({..., storageKey: $K, ...})"
+          - pattern: "({..., objectKey: $K, ...})"
+          - patterns:
+              - pattern-either:
+                  - pattern: const $V = $K
+                  - pattern: let $V = $K
+                  - pattern: $V = $K
+              - metavariable-regex:
+                  metavariable: $V
+                  regex: (?i)^\w*(storage|object|s3|blob)_?key\w*$
+      - metavariable-pattern:
+          metavariable: $K
+          patterns:
+            - pattern-either:
+                - pattern: "`...${$X}...`"
+                - pattern: $L + $X
+                - pattern: $X + $R
+                - pattern: $P.join(..., $X, ...)
+            - metavariable-regex:
+                metavariable: $X
+                regex: (?i)^(\w+\.)*(\w*file_?name\w*|original_?name|name)$
+  - id: aegispulse.object-key-from-filename-python
+    languages: [python]
+    severity: ERROR
+    message: >-
+      An object-storage key is built from a file name. Keys are built from server-generated ids only; the original
+      name is stored as metadata.
+    patterns:
+      - pattern-either:
+          - pattern: $F(..., Key=f"...{$X}...", ...)
+          - pattern: $F(..., Key=$L + $X, ...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $V = f"...{$X}..."
+                  - pattern: $V = $L + $X
+                  - pattern: $V = $X + $R
+              - metavariable-regex:
+                  metavariable: $V
+                  regex: (?i)^\w*(storage|object|s3|blob)_?key\w*$
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i)^(\w+\.)*(\w*file_?name\w*|original_?name|name)$
