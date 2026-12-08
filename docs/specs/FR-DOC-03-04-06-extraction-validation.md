@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 11 — Document ETL & Extraction (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/doc-extraction` (domain, service, models, registry client, image); `eval/runner` (training script, not in the image) |
-| Status | UNIT-VERIFIED and image-verified (2026-12-08): 122 unit tests in the service, among them the golden extraction set with the real spaCy model (entity precision 0.9965, recall 0.9948, event-type accuracy 1.0 on 120 synthetic documents) and the reproduction of the committed classifier by its training script (also on Linux x86-64 in the CI image, after pipeline 179 showed the first trainer was not reproducible across processors). In the built image the models load in 1.2 s, NER of 160,000 characters takes 1.5 s at 196 MB, and the largest compressed layer is 70.0 MB. Open: the dev run of the journey |
+| Status | UNIT-VERIFIED and image-verified (2026-12-08): 122 unit tests in the service, among them the golden extraction set with the real spaCy model (entity precision 0.9965, recall 0.9948, event-type accuracy 1.0 on 120 synthetic documents) and the reproduction of the committed classifier by its training script (also on Linux x86-64 in the CI image, after pipeline 179 showed the first trainer was not reproducible across processors). In the built image the models load in 1.2 s, NER of 160,000 characters takes 1.5 s at 196 MB, and the largest compressed layer is 70.0 MB. **Dev-verified 2026-12-08 (pipeline 180, `bb73e89`; [evidence](../evidence/phase-11abc.md)).** |
 | Related NFRs | NFR-02 (identical artifacts on redelivery), NFR-10 (dependency calls), NFR-15 (image layers) |
 | Related ADRs | ADR-0008 (deterministic rules first), ADR-0010 (SERVICE tokens) |
 | Builds on | [11a](FR-DOC-01-05-extraction-consumer-artifacts.md), [11b](FR-DOC-02-parsing-normalization.md), [11c1](FR-DOC-04-extraction-review-saga.md) |
@@ -81,4 +81,4 @@ None.
 ## 8. Acceptance (runtime evidence required)
 - [x] Unit and golden suites green with the FR ids visible (figures in the status line; synthetic data, so they show the pipeline works as built, not accuracy on real filings).
 - [x] Image: every compressed layer under 95 MB with spaCy and the model included (local build: 70.0 MB the largest; packages are split over four layers by `deploy/docker/split-site-packages.py`). The pipeline's check on the pushed image is the authoritative one.
-- [ ] Dev: the journey above; a file with low confidence still opens its review case (11c1).
+- [x] Dev (pipeline 180): the journey above (confidence 0.96, `COMPLETED`, no review case); a file with low confidence still opens its review case (11c1). On dev the service held 180 Mi with the models loaded.

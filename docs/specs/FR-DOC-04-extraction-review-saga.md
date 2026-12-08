@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 11 — Document ETL & Extraction (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/orchestrator` (consumer adapter, saga, client) |
-| Status | UNIT-VERIFIED (2026-12-08): 12 saga tests. Open: the dev run (the end-to-end journey asserts the case) |
+| Status | UNIT-VERIFIED (2026-12-08): 12 saga tests. **Dev-verified 2026-12-08 (pipeline 180, `bb73e89`; [evidence](../evidence/phase-11abc.md)).** The journey found its one case, and the saga opened 25 cases in the 45 minutes after the deploy, the waiting messages of slice 11a among them |
 | Related NFRs | NFR-02 (idempotency under redelivery and replay), NFR-10 (dependency calls) |
 | Related ADRs | ADR-0002 (sagas live in the orchestrator), ADR-0010 (SERVICE tokens) |
 

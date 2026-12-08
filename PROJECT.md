@@ -2970,7 +2970,7 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 | 8 | Transactions, Scoring & Risk Cases (MVP slice) | COMPLETE (gate met: all four exit demos and E2E 367/367 on a clean-state stack, reviews + re-review addressed, pipeline #51 green on `feature/project` at `6f6c1da`); carried: Phase 9 MB-09/MB-16 + anchoring, Phase 14 enrichment timer, Phase 17 `FAILED` + L-3 | [phase-08](docs/evidence/phase-08.md) (slices [08a](docs/evidence/phase-08a.md)–[08g](docs/evidence/phase-08g.md)) |
 | 9 | Kubernetes, IaC & Secrets (homelab dev + prod) | IN PROGRESS (2026-12-07): dev is deployed by the pipeline and passes dev verification (pipelines 163–167); prod is not deployed. The phase checklist has 27 open boxes and has **not been reconciled** against that evidence; open work known to be real includes the prod apply, backups and the restore drill, `env-sleep`, the cross-environment isolation test, 9c egress precision and third-party image mirroring | [phase-09a2](docs/evidence/phase-09a2.md), [phase-09a3](docs/evidence/phase-09a3.md), [phase-09b](docs/evidence/phase-09b.md), [node roles](docs/evidence/platform-node-roles.md) |
 | 10 | CI/CD & DevSecOps Gates | IN PROGRESS (2026-12-07, checklist reconciled): build, scan, sign, deploy-dev, verify-dev and the rollback drill RUNTIME-VERIFIED on dev (pipelines 163, 165, 166, 167 green without a retry). Left: slice 10h, the coverage gate, `deploy:prod`/`verify:prod`, guardrail assertions, custom SAST rules, SBOM attestation, runner cache, and the release to `main` (table in the phase) | [phase-10abd](docs/evidence/phase-10abd.md), [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md) |
-| 11 | Document ETL & Extraction | IN PROGRESS (2026-12-08): slice 11a (FR-DOC-01/05) unit- and integration-verified and proven on dev (pipeline 177: smoke 368 of 368 with its journey); slice 11b (FR-DOC-02) source-implemented, unit- and image-verified, dev run open; slice 11c1 (review saga) unit-verified, dev run open; slice 11c2 (FR-DOC-03/04/06) unit- and image-verified, dev run open; slice 11d (FR-TXN-02) unit- and integration-verified on the workstation, dev run open; slice 11e1 (FR-FILE-11) unit- and integration-verified on the workstation; slice 11e2 (FR-WHK-06) waits for an owner decision | — |
+| 11 | Document ETL & Extraction | IN PROGRESS (2026-12-08): slice 11a (FR-DOC-01/05) unit- and integration-verified and proven on dev (pipeline 177: smoke 368 of 368 with its journey); slices 11b (FR-DOC-02), 11c1 (review saga) and 11c2 (FR-DOC-03/04/06) proven on dev (pipeline 180: smoke 370 of 370 with their three journeys; [evidence](docs/evidence/phase-11abc.md)); slice 11d (FR-TXN-02) unit- and integration-verified on the workstation, dev run open; slice 11e1 (FR-FILE-11) unit- and integration-verified on the workstation; slice 11e2 (FR-WHK-06) waits for an owner decision | — |
 | 12 | AI Scanner, Stage-2 Classification & ML Scoring | PENDING | — |
 | 13 | Connectors | PENDING | — |
 | 14 | Cross-Domain Correlation & Notifications | PENDING | — |
@@ -3549,26 +3549,29 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 ### Phase 11 — Document ETL & Extraction
 
 #### FR-DOC-01 / FR-DOC-05 — Consumer & artifacts
-- [ ] `services/doc-extraction` consumer adapter `doc.extraction.q` (prefetch 2) → `process_file` service; Files client (markProcessing, internal download URL, record result/failure); deterministic artifact keys; 120 s budget
+Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/phase-11abc.md). Open for the gate: the compose run and the prod smoke at the final release.
+- [x] `services/doc-extraction` consumer adapter `doc.extraction.q` (prefetch 2) → `process_file` service; Files client (markProcessing, internal download URL, record result/failure); deterministic artifact keys; 120 s budget
   - **Slice 11a, 2026-12-08, source-implemented and unit-verified** ([spec](docs/specs/FR-DOC-01-05-extraction-consumer-artifacts.md)): the consumer, the use case, the Files client, the hash-checked streamed download, the artifact store and the budget, with a text path for `text/plain`, `text/csv` and `application/json`. Until slice 11c extracts something, a result is recorded as `REVIEW_REQUIRED`, never `COMPLETED`. Files without an extractor yet (PDF, HTML, transaction batches) are skipped and stay `VALIDATED`. New in the Python kit: `aegis_platform.service_client` (SERVICE-token calls to internal actions). **Left:** the integration test against a real broker and object store, the compose and dev runs.
-- [ ] Tests: redelivery produces identical artifacts and a single `doc.extraction.completed`
+- [x] Tests: redelivery produces identical artifacts and a single `doc.extraction.completed`
 
 #### FR-DOC-02 — Parsing & normalization
-- [ ] Parsers: pdfplumber, Tesseract OCR fallback (≤ 50 pages), selectolax HTML, CSV/JSON preview; NFKC, de-hyphenation; chunker (1,000/100 tokens)
+Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/phase-11abc.md). Open for the gate: the compose run and the prod smoke at the final release.
+- [x] Parsers: pdfplumber, Tesseract OCR fallback (≤ 50 pages), selectolax HTML, CSV/JSON preview; NFKC, de-hyphenation; chunker (1,000/100 tokens)
   - **Slice 11b, 2026-12-08, source-implemented, unit- and image-verified** ([spec](docs/specs/FR-DOC-02-parsing-normalization.md)): PDF and HTML are parsed in a child process per file (address-space limit, no credentials, killed with its own children at the 120 s budget). OCR is per page (a page under 50 characters), at most 50 pages. A document that cannot be parsed (over 64 MiB for PDF or 8 MiB for HTML, encrypted, damaged, parser crash) is recorded as `REVIEW_REQUIRED` with a reason, not failed. Extractor version `extract-1.1.0`. Open: the dev run of the journey.
-- [ ] Dockerfile includes Tesseract with layers < 95 MB
+- [x] Dockerfile includes Tesseract with layers < 95 MB
   - Slice 11b: `OCR=1` build argument of `python-service.Dockerfile` (doc-extraction only), Tesseract 5.5.0 with `eng` from Debian; local build: 41.5 MB and 61.3 MB for the two largest compressed layers. Open: the pipeline's layer check on the pushed image.
-- [ ] Tests: golden documents → expected text hashes; scanned PDF triggers OCR path
+- [x] Tests: golden documents → expected text hashes; scanned PDF triggers OCR path
   - Slice 11b: golden text PDF and HTML with text hashes, a scanned golden PDF without a text layer, the OCR path with a stand-in engine in the unit suite and with real Tesseract inside the image and in the end-to-end journey.
 
 #### FR-DOC-03 / FR-DOC-04 / FR-DOC-06 — Extraction, validation & confidence routing
-- [ ] spaCy NER, ticker regex + `resolveEntities`, event-type rules + classifier, `clauses-v1` red flags with offsets
+Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/phase-11abc.md). Open for the gate: the compose run and the prod smoke at the final release.
+- [x] spaCy NER, ticker regex + `resolveEntities`, event-type rules + classifier, `clauses-v1` red flags with offsets
   - **Slice 11c2, 2026-12-08, source-implemented, unit- and image-verified** ([spec](docs/specs/FR-DOC-03-04-06-extraction-validation.md)): spaCy `en_core_web_sm` 3.8.0 (NER only, bounded input), tickers only when the Registry answers `TICKER_EXACT`, `event-rules-v1` then `event-type-lr-v1` (a JSON artifact with a hash manifest, trained by `eval/runner/train_event_type.py`; no pickle and no scikit-learn in the image), `clauses-v1` with sentence offsets. Extractor version `extract-1.2.0`. Open: the dev run.
-- [ ] `ExtractionResultV1` Pydantic (`extra="forbid"`), confidence formula, review routing
+- [x] `ExtractionResultV1` Pydantic (`extra="forbid"`), confidence formula, review routing
   - Slice 11c2: the entities term is the best Registry match of the document (exact 1.0, normalized name 0.9, fuzzy its similarity; 0 when the tenant tracks nobody named). A result that fails validation is recorded `REVIEW_REQUIRED` with the text only and `validationFailed`.
-- [ ] Orchestrator `ExtractionReviewSaga` (`orchestrator.review.q`) → `cases.openCase(EXTRACTION_REVIEW)`
+- [x] Orchestrator `ExtractionReviewSaga` (`orchestrator.review.q`) → `cases.openCase(EXTRACTION_REVIEW)`
   - **Slice 11c1, 2026-12-08, source-implemented and unit-verified** ([spec](docs/specs/FR-DOC-04-extraction-review-saga.md)): the case opens `LOW`, idempotent by `extraction-review:{fileId}:{extractorVersion}`; a tenant that is not active gets no case. Open: the dev run.
-- [ ] Tests: golden extraction precision ≥ 0.85 (eval harness); malformed model output → REVIEW_REQUIRED, never silent
+- [x] Tests: golden extraction precision ≥ 0.85 (eval harness); malformed model output → REVIEW_REQUIRED, never silent
   - Slice 11c2: golden extraction set `eval/golden/extraction/v1` (120 seeded synthetic documents; the full FR-EVAL-01 set and `make eval` stay in Phase 16): entity precision 0.9965, recall 0.9948, event-type accuracy 1.0. Synthetic and template-based, so the figures show that the pipeline works as built.
 
 #### FR-TXN-02 — Transaction batch files

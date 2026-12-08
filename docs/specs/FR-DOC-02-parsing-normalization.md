@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 11 — Document ETL & Extraction (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/doc-extraction` (domain, service, parsing adapters, image) |
-| Status | UNIT-VERIFIED and image-verified (2026-12-08): 82 unit tests in the service; in the built image (non-root, read-only root, 1536 Mi) the parser child read the scanned golden PDF with Tesseract 5.5.0 (2 pages, 2.3 s) and reproduced both golden text hashes. Open: the compose and dev runs of the journey (compose cannot run on the workstation, as in slice 11a) |
+| Status | UNIT-VERIFIED and image-verified (2026-12-08): 82 unit tests in the service; in the built image (non-root, read-only root, 1536 Mi) the parser child read the scanned golden PDF with Tesseract 5.5.0 (2 pages, 2.3 s) and reproduced both golden text hashes. Open: the compose run (compose cannot run on the workstation, as in slice 11a). **Dev-verified 2026-12-08 (pipeline 180, `bb73e89`; [evidence](../evidence/phase-11abc.md)).** |
 | Related NFRs | NFR-02 (identical artifacts on redelivery), NFR-11 (shutdown), NFR-15 (image hardening) |
 | Related ADRs | ADR-0009 (pointers on the broker), ADR-0017 (service secrets) |
 | Builds on | [slice 11a](FR-DOC-01-05-extraction-consumer-artifacts.md): consumer, download, artifacts, budget |
@@ -68,4 +68,4 @@ None. Artifact keys are those of 11a under the new extractor version.
 ## 8. Acceptance (runtime evidence required)
 - [x] Unit suites green with the FR ids visible; golden hashes recorded (`filing-text.pdf` `0c896d90…1217`, `notice.html` `406fa783…690e`).
 - [x] Image: largest compressed layers 61.3 MB (the application) and 41.5 MB (Tesseract), under 95 MB; the parser child read the scanned golden PDF inside the built image (local build; the pipeline's `build:images` check is the authoritative one).
-- [ ] Dev: a text PDF, a scanned PDF and an HTML file uploaded through the gateway reach `PROCESSED`; `extraction.json` shows the parser, page counts and OCR pages; duration of the scanned PDF recorded against the 120 s budget.
+- [x] Dev (pipeline 180): a text PDF, a scanned PDF and an HTML file uploaded through the gateway reach `PROCESSED`; the service's log shows the parser and 2 OCR pages for the scanned PDF; the four-file journey took 5.7 s in total against the 120 s budget. `extraction.json` itself was not read on dev (no route returns it; the unit and integration suites cover its content).
