@@ -2960,6 +2960,8 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 8. From Phase 9 on: dev verification green on the phase's `feature/project` commit. The promotion of the same digests to prod and the prod smoke are verified at the next release (`main` fast-forward, §9.8) and recorded in `docs/evidence/release-vX.Y.Z.md`. Until then the phase status is `COMPLETE (dev)`.
 9. Phase exit evidence committed to `docs/evidence/phase-{NN}.md` using the template (commands, outputs, endpoints exercised, environment, commit SHA, date, artifact links).
 
+**Owner decision, 2026-12-08 (order of verification):** implementation continues through all phases with local verification (workstation suites and the compose stack) as each slice's gate. Dev-cluster verification of the phases after 11 and 12's deployed slices, and the prod release, follow once the last phase is implemented. Until then a phase whose local gate is met is recorded as `COMPLETE (local)` with its dev items listed as open; item 8 above applies when the dev stage starts. Pipelines still run on every push; a failing gate is fixed in the next batch and does not hold implementation.
+
 **Status ledger** (update in the same MR that changes status; mirrored in `CHANGELOG.md`):
 
 | Phase | Name | Status | Evidence |
@@ -2977,7 +2979,7 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 | 10 | CI/CD & DevSecOps Gates | IN PROGRESS (2026-12-07, checklist reconciled): build, scan, sign, deploy-dev, verify-dev and the rollback drill RUNTIME-VERIFIED on dev (pipelines 163, 165, 166, 167 green without a retry). Left: slice 10h, the coverage gate, `deploy:prod`/`verify:prod`, guardrail assertions, custom SAST rules, SBOM attestation, runner cache, and the release to `main` (table in the phase) | [phase-10abd](docs/evidence/phase-10abd.md), [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md) |
 | 11 | Document ETL & Extraction | IN PROGRESS (2026-12-08): slice 11a (FR-DOC-01/05) unit- and integration-verified and proven on dev (pipeline 177: smoke 368 of 368 with its journey); slices 11b (FR-DOC-02), 11c1 (review saga) and 11c2 (FR-DOC-03/04/06) proven on dev (pipeline 180: smoke 370 of 370 with their three journeys; [evidence](docs/evidence/phase-11abc.md)); slice 11d (FR-TXN-02) proven on dev (pipeline 182: smoke 371 of 371 with its journey; [evidence](docs/evidence/phase-11d.md)); slice 11e1 (FR-FILE-11) unit- and integration-verified on the workstation; slice 11e2 (FR-WHK-06, ADR-0027) unit- and integration-verified on the workstation, MB-09 run again for dev, dev run open | — |
 | 12 | AI Scanner, Stage-2 Classification & ML Scoring | IN PROGRESS (2026-12-08): slice 12a (FR-CLS-03..06 with the lexicon stub `sensitivity-stub-v0`) unit- and integration-verified on the workstation, dev run open; slice 12b1 (trained classifier `sensitivity-clf-v1.0.0`, golden set) unit-verified on the workstation, dev run open; 12b2 (optional adjudicator, off by default) and 12c (anomaly model `risk-iforest-v1.0.0`, not switched on) unit-verified on the workstation | — |
-| 13 | Connectors | PENDING | — |
+| 13 | Connectors | IN PROGRESS (2026-12-08): slice 13a (FR-CON-01 management) verified on the workstation and the compose stack | — |
 | 14 | Cross-Domain Correlation & Notifications | PENDING | — |
 | 15 | Replay & Cold Tier | PENDING | — |
 | 16 | Data Intelligence & Evaluation | PENDING | — |
@@ -3632,9 +3634,11 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 ### Phase 13 — Connectors
 
 #### FR-CON-01 — Connector management
-- [ ] Migration `V5__connectors.sql` (`connectors`, `connector_items`)
+- [x] Migration `V5__connectors.sql` (`connectors`, `connector_items`)
+  - **Slice 13a, 2026-12-08, source-implemented, unit- and integration-verified on the workstation** ([spec](docs/specs/FR-CON-01-04-connectors.md)): the migration is `V8__connectors.sql` (V5 to V7 were taken), with RLS on both tables and one more index for the list.
 - [ ] `ConnectorService` CRUD; gateway routes `/v1/connectors*`
 - [ ] Tests: http URL rejected; interval bounds
+  - **Slice 13a:** management only (`createConnector`, `listConnectors`, `updateConnector`, `deleteConnector`); `runConnectorNow` comes with FR-CON-04. Decisions in the spec: the mapping's JSONPath subset; a duplicate key answers `CONFLICT`; a connector's trust change is audited with `ops.audit.source_trust_changed`. Verified on the compose stack (connector journeys and role matrix in two E2E runs); the second and third boxes stay open for `runConnectorNow` (13c).
 
 #### FR-CON-02 / FR-CON-03 — Polling & normalization
 - [ ] `RunConnectorUseCase`: advisory lock, conditional GET, SSRF guard reuse, parsers (RSS 2.0, Atom, SEC EDGAR Atom, JSON Feed + JSONPath mapping), normalization to `AEGIS_MARKET_EVENT_V1`, shared persistence/outbox path, cursor advance post-commit
@@ -3646,7 +3650,7 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 - [ ] Tests: 5 consecutive 500s → PAUSED_ERROR + notification request
 
 **Phase 13 exit evidence:** connector against a fixture feed served in compose → events archived; auto-pause demo.
-**Phase note:** status `PENDING`.
+**Phase note:** status `IN PROGRESS` (2026-12-08). Slices: 13a management (FR-CON-01), 13b polling and normalization (FR-CON-02/03), 13c failure handling and manual run (FR-CON-04).
 
 ---
 

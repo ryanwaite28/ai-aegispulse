@@ -20,6 +20,10 @@ interface SourceRow {
 const COLUMNS =
   "id, tenant_id, source_key, display_name, trust_level, payload_profile, allowed_attachment_hosts, status, created_at, updated_at";
 
+// The cursor carries created_at as an ISO string (milliseconds); the column has microseconds. Paging compares at
+// the cursor's precision, or the last row of a page would come back as the first of the next.
+const PAGE_ORDER = "date_trunc('milliseconds', created_at), id";
+
 function map(r: SourceRow): WebhookSource {
   return {
     id: r.id,
@@ -87,8 +91,8 @@ export class WebhookSourceRepository {
   ): Promise<WebhookSource[]> {
     const r = await tx.query<SourceRow>(
       `SELECT ${COLUMNS} FROM ingestion.webhook_sources
-        WHERE deleted_at IS NULL ${after === undefined ? "" : "AND (created_at, id) > ($2::timestamptz, $3::uuid)"}
-        ORDER BY created_at, id LIMIT $1`,
+        WHERE deleted_at IS NULL ${after === undefined ? "" : `AND (${PAGE_ORDER}) > ($2::timestamptz, $3::uuid)`}
+        ORDER BY ${PAGE_ORDER} LIMIT $1`,
       after === undefined ? [limit] : [limit, after.createdAt, after.id],
     );
     return r.rows.map(map);

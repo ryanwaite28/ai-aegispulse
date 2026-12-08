@@ -26,6 +26,7 @@ import { TransactionBatchService } from "./service/transaction-batch.service.js"
 import { TransactionService } from "./service/transaction.service.js";
 import { fxCurrencies } from "./storage/fx-table.js";
 import { registerWebhookDeliveryRoutes } from "./adapters/http/webhook-delivery.routes.js";
+import { registerConnectorRoutes } from "./adapters/http/connectors.routes.js";
 import { registerWebhookSourceRoutes } from "./adapters/http/webhook-sources.routes.js";
 import { WebhookMaintenanceRepository } from "./db/webhook-maintenance.repository.js";
 import { WebhookDeliveryRepository } from "./db/webhook-deliveries.repository.js";
@@ -34,8 +35,10 @@ import { ProcessDeliveryAttachmentsUseCase } from "./service/orchestrators/proce
 import { FilesRemoteFiles, S3RawBodyReader } from "./storage/attachments-infra.js";
 import { RedisNonceStore, RegistryTenantStatus, S3RawStore, S3RawSweeper } from "./storage/webhook-infra.js";
 import { WebhookMaintenanceService } from "./service/webhook-maintenance.service.js";
+import { ConnectorRepository } from "./db/connectors.repository.js";
 import { WebhookSourceRepository } from "./db/webhook-sources.repository.js";
 import { parseKek } from "./domain/crypto.js";
+import { ConnectorService } from "./service/connectors.service.js";
 import { WebhookSourceService } from "./service/webhook-source.service.js";
 import { configSchema, PORT, SERVICE } from "./config.js";
 import { createPostgresPool } from "./db/postgres.js";
@@ -97,6 +100,15 @@ async function main(): Promise<void> {
     logger,
   });
 
+  const connectors = new ConnectorService({
+    pool: pg,
+    connectors: new ConnectorRepository(),
+    outbox,
+    idempotency: new IdempotencyRepository("ingestion"),
+    version,
+    logger,
+  });
+
   // Registry calls (tenant status, FR-WHK-03) use ingestion's own SERVICE token (§5.7.4 registry.getTenantSettings).
   const { tokens, registry } = registryAccess(config, 1_000);
   lifecycle.onShutdown("pools", "registry", async () => {
@@ -144,6 +156,7 @@ async function main(): Promise<void> {
   const app = createHttpServer({ logger });
   registerHealthRoutes(app, health);
   registerWebhookSourceRoutes(app, verifier, sources);
+  registerConnectorRoutes(app, verifier, connectors);
   registerWebhookDeliveryRoutes(app, verifier, ingest);
   registerMaintenanceRoutes(app, verifier, maintenance);
   const transactionDeps = {

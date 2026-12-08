@@ -8,6 +8,7 @@ import { DeadLettersController } from "./ops/dead-letters.controller.js";
 import { TransactionsController } from "./transactions/transactions.controller.js";
 import { AuditController } from "./audit/audit.controller.js";
 import { CasesController } from "./cases/cases.controller.js";
+import { ConnectorsController } from "./connectors/connectors.controller.js";
 import { ServiceAccountsController } from "./service-accounts/service-accounts.controller.js";
 import { TenantsController } from "./tenants/tenants.controller.js";
 import { UsersController } from "./users/users.controller.js";
@@ -25,6 +26,7 @@ import { WellKnownController } from "./well-known/well-known.controller.js";
     EntitiesController,
     WatchlistsController,
     WebhookSourcesController,
+    ConnectorsController,
     WebhooksController,
     FilesController,
     EventsController,

@@ -181,4 +181,17 @@ describe("webhook sources (FR-WHK-01/07)", () => {
     expect(await code(service.remove(ta(other), s.id))).toBe("NOT_FOUND");
     expect((await service.list(ta(other), {})).items).toHaveLength(0);
   });
+
+  it("FR-WHK-07 the source list pages by keyset without repeating or skipping a source", async () => {
+    const tenant = randomUUID();
+    const suffix = randomUUID().slice(0, 8);
+    for (const n of [1, 2, 3, 4]) {
+      await service.create(ta(tenant), undefined, { sourceKey: `page-${suffix}-${n}`, displayName: `Page ${n}` });
+    }
+    const first = await service.list(ta(tenant), { limit: 3 });
+    expect(first.items.map((x) => x.sourceKey)).toEqual([1, 2, 3].map((n) => `page-${suffix}-${n}`));
+    const second = await service.list(ta(tenant), { limit: 3, cursor: first.nextCursor });
+    expect(second.items.map((x) => x.sourceKey)).toEqual([`page-${suffix}-4`]);
+    expect(second.nextCursor).toBeUndefined();
+  });
 });
