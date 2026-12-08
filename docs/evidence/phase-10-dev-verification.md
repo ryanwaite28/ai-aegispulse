@@ -112,3 +112,27 @@ Two earlier diagnoses were wrong or incomplete and are recorded as such in the C
 - **`verify:dev:*` run one at a time** (`resource_group: dev`), about 31 minutes in total.
 - **Not done in Phase 10:** prod promotion and `verify:prod:*`; a green `main` pipeline; protected branches and MR rules; third-party image mirroring; the CI tools image; console security headers (Phase 19); MB-17.
 - **Not run locally:** the E2E suite on the compose stack for the smoke-hook and test changes (the stack was down); they were verified on dev only.
+
+## Pipelines 172 and 173 (2026-12-08): promotion path, guardrail, custom SAST, SBOM attestation, runner cache
+
+Commits `2835194` (172) and `5f4806b` (173) on `feature/project`. Read with `scripts/ciops/pipeline.py`; nothing retried.
+
+| What | Pipeline | Result (from the job logs) |
+|---|---|---|
+| Pipeline-rule guardrail (`check:guardrails`) | 172, 173 | `pipeline-rules: 11 kinds of pipeline checked, no violation`; self-tests `91 passed, 0 failed` (the signing and prod-smoke cases ran with a real cosign) |
+| GitLab dry run of the pushed configuration for `main` (lint endpoint, read-only) | after 172's push | `valid: true`, 28 jobs, among them `deploy:prod`, `verify:prod:smoke`, `verify:prod:zap`, `verify:prod:rollback`, `plan:images`; no build, sign or dev job. Before the fix: `valid: false` (`'test:integration:node' job needs 'plan:images' job, but 'plan:images' does not exist in the pipeline`) |
+| Project SAST rules (`sast:custom`) | 172, 173 | success (rule tests 8 of 8, scan without finding) |
+| Runner cache, MB-26 (`scan:images`, 15 jobs) | 172 | all 15 success; `Successfully extracted cache`; `digest unchanged and passed within 1440 min: report and SBOM reused` |
+| SBOM attestation (`sign:images`) | 172 | `sign: 15 image digest(s) carry a signature (6 new); SBOM attestations: 15 new, 0 already present` |
+| Node integration suites on the cluster | 172 | success, 1982 s: 17 test files, 135 tests (contracts 5, migrations 33, platform kit 28, events 32, files 21, ingestion 16) |
+| Deploy and dev verification | 173 | `deploy:dev`, `verify:dev:smoke`, `verify:dev:netpol`, `verify:dev:zap` success |
+| Promotion record (`record:dev:release`, ADR-0026) | 173 | `release-record: 5f4806b4: 15 images, verified by jobs {'smoke': '2845', 'netpol': '2846', 'zap': '2847'}` then `release-record [dev]: 5f4806b4 recorded and signed; read back and verified` |
+
+Failures in these two pipelines:
+- **172, SonarQube gate:** one new issue (`python:S5843`, a token pattern in `ci/lib/pipeline_rules.py`). Fixed in `5f4806b`; 173's gate passed. Because of it 172 did not deploy.
+- **172, `test:integration:python` (allowed to fail):** events in `aegispulse-ci-it` show `FailedScheduling ... Insufficient cpu` on the worker node while the three integration jobs ran together. Pod requests lowered from 250m to 100m. 173 ran only the Python suite (path rules), which passed, so the three jobs together are **not yet proven**.
+
+Not proven by these pipelines:
+- The prod jobs against prod. The prod namespace is empty; they first run at the release.
+- `cosign verify-attestation` on a dev digest from outside the signing job (the job only reports that it attested).
+- SonarQube coverage as a stable number: 82.6% overall in 172 with all three runtimes reporting. 173 ran no Node tests and took its kept Node coverage from the last successful pipeline (171, before the Node integration suites passed), so its analysis shows Node at 39.9%. The carry-over depends on the last successful pipeline, which is a weakness to fix before a coverage gate is enforced.
