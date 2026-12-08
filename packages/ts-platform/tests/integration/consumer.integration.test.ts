@@ -336,7 +336,9 @@ describe("consumeEnvelopes (FR-MSG-01) as a configure-'^$' runtime user", () => 
     client = undefined;
     expect(finished).toBe(true);
     expect(c.state).toBe("closed");
-    expect(await depth(QUEUE)).toEqual({ ready: 0, consumers: 0 });
+    // The broker drops the consumer when it has processed the close, which another connection (this check) can observe
+    // a moment later (pipeline 174: consumers 1 right after close()). The message must be acked and the consumer gone.
+    await expect.poll(() => depth(QUEUE), { timeout: 5000, interval: 100 }).toEqual({ ready: 0, consumers: 0 });
   });
 });
 
