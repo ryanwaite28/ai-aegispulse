@@ -44,8 +44,9 @@ async def test_invoke_posts_the_action_with_token_and_correlation_and_returns_da
 @pytest.mark.parametrize("status", [500, 502, 503, 408, 429])
 async def test_server_errors_and_throttling_are_transient(status: int) -> None:
     transport = httpx.MockTransport(lambda _: httpx.Response(status, json={"error": {"code": "X"}}))
+    subject = client(transport)
     with pytest.raises(TransientError) as raised:
-        await client(transport).invoke("markProcessing", {})
+        await subject.invoke("markProcessing", {})
     assert raised.value.code == "DEPENDENCY_UNAVAILABLE"
 
 
@@ -57,15 +58,17 @@ async def test_timeouts_and_connection_errors_are_transient() -> None:
         raise httpx.ConnectError("refused", request=request)
 
     for handler in (timeout, refused):
+        subject = client(httpx.MockTransport(handler))
         with pytest.raises(TransientError):
-            await client(httpx.MockTransport(handler)).invoke("markProcessing", {})
+            await subject.invoke("markProcessing", {})
 
 
 async def test_other_4xx_are_permanent_and_carry_the_dependency_code_not_the_body() -> None:
     body = {"error": {"code": "FILE_STATE_CONFLICT", "message": "secret-looking detail"}}
     transport = httpx.MockTransport(lambda _: httpx.Response(409, json=body))
+    subject = client(transport)
     with pytest.raises(DependencyStatusError) as raised:
-        await client(transport).invoke("markProcessing", {})
+        await subject.invoke("markProcessing", {})
     error = raised.value
     assert isinstance(error, PermanentError)
     assert (error.code, error.status, str(error)) == ("FILE_STATE_CONFLICT", 409, "files.markProcessing answered 409")
@@ -73,16 +76,18 @@ async def test_other_4xx_are_permanent_and_carry_the_dependency_code_not_the_bod
 
 async def test_a_4xx_without_an_error_envelope_still_classifies() -> None:
     transport = httpx.MockTransport(lambda _: httpx.Response(404, text="not json"))
+    subject = client(transport)
     with pytest.raises(DependencyStatusError) as raised:
-        await client(transport).invoke("getFile", {})
+        await subject.invoke("getFile", {})
     assert raised.value.code == "DEPENDENCY_REJECTED"
 
 
 async def test_a_success_without_a_data_member_is_not_trusted() -> None:
     for response in (httpx.Response(200, text="<html>"), httpx.Response(200, json={"meta": {}})):
         transport = httpx.MockTransport(lambda _, response=response: response)
+        subject = client(transport)
         with pytest.raises(TransientError):
-            await client(transport).invoke("getFile", {})
+            await subject.invoke("getFile", {})
 
 
 async def test_only_idempotent_calls_are_retried_and_at_most_twice() -> None:
@@ -95,15 +100,17 @@ async def test_only_idempotent_calls_are_retried_and_at_most_twice() -> None:
     assert await client(httpx.MockTransport(handler)).invoke("getFile", {}, idempotent=True) == 7
     assert len(calls) == 3
     calls.clear()
+    subject = client(httpx.MockTransport(handler))
     with pytest.raises(TransientError):
-        await client(httpx.MockTransport(handler)).invoke("recordExtractionResult", {})
+        await subject.invoke("recordExtractionResult", {})
     assert len(calls) == 1  # a command is never repeated by the client
 
 
 async def test_redirects_are_not_followed() -> None:
     transport = httpx.MockTransport(lambda _: httpx.Response(302, headers={"location": "http://elsewhere/"}))
+    subject = client(transport)
     with pytest.raises(TransientError):  # a 3xx has no data member; the token is never sent on
-        await client(transport).invoke("getFile", {})
+        await subject.invoke("getFile", {})
 
 
 async def test_fr_ten_07_service_tokens_come_from_the_registry_with_the_internal_audience() -> None:

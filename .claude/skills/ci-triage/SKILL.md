@@ -51,6 +51,7 @@ Starting any other job (a manual job, a new pipeline) needs the owner's go-ahead
 | A service's API slow while it does background work | the pod at its CPU limit (`kubectl top` equals the limit, `/livez` slow) | pace the work (`services/files/src/domain/pacing.ts`), do not raise timeouts |
 | A test asserts a state right after an async trigger | the saga won the race | assert the set of valid states |
 | SonarQube gate fails on a small push | one new issue, or a duplicated block: "new code" is one push | fix the issue; shared code goes into the kit |
+| SonarQube gate fails on new Python tests (`python:S5778`, 16 issues in pipeline 175) or on a `# noqa` with trailing text (`python:S7632`) | the gate counts issues in test code too: a `with pytest.raises(...)` block may contain exactly one call, and a suppression is `# noqa: CODE` with the reason on its own line | build the object under test and its arguments before the `with`; write this way from the start, the rules are active in the server's Sonar way profile |
 | SonarQube coverage swings between pushes | only the runtimes tested in that pipeline report | `ci/coverage-carry.sh` (kept reports travel as the job's artifact) |
 | `Cache file does not exist` | the runners have no shared cache | use artifacts, or accept the download |
 | "waiting for resource: dev" | `resource_group: dev` serializes deploy, smoke, ZAP, netpol and the drill | by design |

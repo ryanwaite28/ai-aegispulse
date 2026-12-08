@@ -117,8 +117,10 @@ async def test_fr_doc_01_a_file_that_is_gone_or_not_processable_is_skipped(statu
 
 async def test_fr_doc_01_other_rejections_by_files_stay_permanent() -> None:
     files = Files(mark_error=DependencyStatusError("files", "markProcessing", 403, "FORBIDDEN"))
+    subject = ProcessFileService(files, Downloads(), Store())
+    the_job = job()
     with pytest.raises(PermanentError):
-        await ProcessFileService(files, Downloads(), Store()).process_file(job())
+        await subject.process_file(the_job)
 
 
 async def test_fr_doc_01_hash_mismatch_is_permanent_and_writes_nothing() -> None:
@@ -149,8 +151,9 @@ async def test_fr_doc_01_a_file_of_another_tenant_fails_permanently_without_a_do
 async def test_fr_doc_05_budget_exceeded_is_retryable() -> None:
     files, store = Files(), Store()
     service = ProcessFileService(files, Downloads(delay=0.2), store, budget_seconds=0.02)
+    the_job = job()
     with pytest.raises(TransientError) as raised:
-        await service.process_file(job())
+        await service.process_file(the_job)
     assert raised.value.code == "EXTRACTION_TIMEOUT"
     assert "failure" not in [name for name, _ in files.calls]  # the queue retries; the file is not failed
     assert store.writes == 0
@@ -177,32 +180,34 @@ async def test_fr_doc_01_download_streams_hashes_and_keeps_only_the_head() -> No
 
 
 async def test_fr_doc_01_download_refuses_another_host_and_never_quotes_the_url() -> None:
+    subject = downloader(lambda _: httpx.Response(200))
     with pytest.raises(PermanentError) as raised:
-        await downloader(lambda _: httpx.Response(200)).fetch(
-            "http://169.254.169.254/latest?sig=secret", keep_bytes=1, max_bytes=1
-        )
+        await subject.fetch("http://169.254.169.254/latest?sig=secret", keep_bytes=1, max_bytes=1)
     assert raised.value.code == "DOWNLOAD_HOST_NOT_ALLOWED"
     assert "secret" not in str(raised.value)
 
 
 async def test_fr_doc_01_download_limits_and_classification() -> None:
+    subject = downloader(lambda _: httpx.Response(200, content=b"x" * 11))
     with pytest.raises(PermanentError, match="larger"):
-        await downloader(lambda _: httpx.Response(200, content=b"x" * 11)).fetch(URL, keep_bytes=1, max_bytes=10)
+        await subject.fetch(URL, keep_bytes=1, max_bytes=10)
+    subject = downloader(lambda _: httpx.Response(503))
     with pytest.raises(TransientError):
-        await downloader(lambda _: httpx.Response(503)).fetch(URL, keep_bytes=1, max_bytes=10)
+        await subject.fetch(URL, keep_bytes=1, max_bytes=10)
+    subject = downloader(lambda _: httpx.Response(403))
     with pytest.raises(PermanentError) as raised:
-        await downloader(lambda _: httpx.Response(403)).fetch(URL, keep_bytes=1, max_bytes=10)
+        await subject.fetch(URL, keep_bytes=1, max_bytes=10)
     assert "secret" not in str(raised.value)
+    subject = downloader(lambda _: httpx.Response(302, headers={"location": "http://elsewhere/"}))
     with pytest.raises(PermanentError):  # a redirect is not followed
-        await downloader(lambda _: httpx.Response(302, headers={"location": "http://elsewhere/"})).fetch(
-            URL, keep_bytes=1, max_bytes=10
-        )
+        await subject.fetch(URL, keep_bytes=1, max_bytes=10)
 
     def refused(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
+    subject = downloader(refused)
     with pytest.raises(TransientError):
-        await downloader(refused).fetch(URL, keep_bytes=1, max_bytes=10)
+        await subject.fetch(URL, keep_bytes=1, max_bytes=10)
 
 
 async def test_fr_doc_05_the_artifact_store_writes_only_under_its_prefix() -> None:
@@ -274,5 +279,6 @@ async def test_fr_doc_01_the_consumer_maps_the_payload_to_one_service_call() -> 
 )
 async def test_fr_doc_01_a_message_that_is_not_a_valid_doc_file_ready_is_poison(changes: dict[str, Any]) -> None:
     handler = doc_extraction_handler(ProcessFileService(Files(), Downloads(), Store()))
+    message = envelope(**changes)
     with pytest.raises(PoisonMessageError):
-        await handler(envelope(**changes), CONTEXT)
+        await handler(message, CONTEXT)

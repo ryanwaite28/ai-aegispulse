@@ -123,7 +123,8 @@ class InternalServiceClient:
             except TransientError:
                 if attempt == attempts - 1:
                     raise
-                await self._sleep(random.uniform(0, RETRY_BASE_S * 2**attempt))  # noqa: S311 - jitter, not security
+                # jitter between retries, not a security decision
+                await self._sleep(random.uniform(0, RETRY_BASE_S * 2**attempt))  # noqa: S311
         raise AssertionError("unreachable")
 
 
