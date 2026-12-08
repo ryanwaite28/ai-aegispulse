@@ -16,6 +16,7 @@ describe("scheduler-trigger job catalog (§5.1, §5.7.4)", () => {
     const config = loadConfig(configSchema, {
       AEGIS_ENV: "local",
       REGISTRY_URL: "http://registry:8084",
+      EVENTS_URL: "http://events:8083",
       SERVICE_CLIENT_ID: "svc-scheduler-trigger",
       SERVICE_CLIENT_SECRET: "0".repeat(32),
     });

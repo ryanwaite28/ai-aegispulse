@@ -16,6 +16,7 @@ const valid = {
   JWT_AUDIENCE: "aegispulse",
   SERVICE_CLIENT_ID: "svc-events",
   SERVICE_CLIENT_SECRET: "0".repeat(32),
+  SCANNER_URL: "http://sensitivity-scanner:8087",
 };
 
 describe("events config (§6.9, §10.4, NFR-11)", () => {
@@ -35,6 +36,7 @@ describe("events config (§6.9, §10.4, NFR-11)", () => {
     const keys = (caught as ConfigError).issues.map((i) => i.key);
     expect(keys).toContain("AEGIS_ENV");
     expect(keys).toContain("AMQP_URL");
+    expect(keys).toContain("SCANNER_URL"); // no built-in address: every deployment names its scanner
     expect(JSON.stringify((caught as ConfigError).issues)).not.toContain("topsecret");
   });
 });

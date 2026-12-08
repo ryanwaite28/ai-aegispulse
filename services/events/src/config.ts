@@ -19,6 +19,6 @@ export const configSchema = platformEnvSchema
   .extend(authEnvSchema.shape)
   .extend({
     // FR-CLS-03: Stage 2 scans
-    SCANNER_URL: z.url().default("http://sensitivity-scanner:8087"),
+    SCANNER_URL: z.url(),
   });
 export type Config = z.output<typeof configSchema>;
