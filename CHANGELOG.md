@@ -12,6 +12,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Docs
+- **Release policy (owner decision 2026-12-08, §9.8 rule 2).** The merge to `main` waits until the full implementation works in dev and exists for the prod deployment. Phases end at `COMPLETE (dev)`; the prod steps of Phase 10 (first `deploy:prod`, prod smoke, rollback, first tag) move to that final release and do not block Phase 11.
+
 ### Status
 - **Pipeline 173 green without a retry: the first signed promotion record.** `record:dev:release` recorded commit `5f4806b` (15 images; verified by smoke, netpol and ZAP), signed it, stored it and read it back. The job is now blocking (a commit whose record cannot be written cannot be released). Evidence: [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md).
 - **Pipeline 172 (first run of the promotion path's dev side):** `check:guardrails` (rule check and the signing self-tests with a real cosign), `sast:custom`, all 15 `scan:images` with the runner cache (MB-26 verified), `sign:images` (15 SBOM attestations) and `test:integration:node` (17 files, 135 tests) passed. SonarQube overall coverage 82.6%. The pipeline failed at the SonarQube gate on one new issue, so the deploy, dev verification and `record:dev:release` did not run.

@@ -2730,6 +2730,7 @@ Rules:
    - When a phase reaches `COMPLETE` (from Phase 9: `COMPLETE (dev)`), the agent may open a **draft** merge request `feature/project` → `main` titled `Release candidate: <phases> (<sha>)`, linking the phase evidence, the dev verification and the pipeline.
    - The owner decides whether and when to merge it, fast-forward only, and when to tag.
    - The agent never merges, approves or tags.
+   - **Owner decision (2026-12-08):** the merge to `main` waits until the full project implementation works in dev; it exists for the prod deployment. Phases therefore end at `COMPLETE (dev)` and the next phase starts without a release. Everything that needs prod (the first `deploy:prod`, prod smoke, prod rollback, the first `v*` tag) is done once, at that final release. The agent opens no per-phase release-candidate merge request.
 3. **Releases:**
    - After a fast-forward, prod receives exactly the digests dev verified for that SHA.
    - The release evidence (`docs/evidence/release-vX.Y.Z.md`) records the prod smoke for every phase it carries. That moves those phases from `COMPLETE (dev)` to `RUNTIME-VERIFIED`.
@@ -3409,7 +3410,7 @@ The FR-MSG-04 alert firing to ntfy in dev stays a Phase 18 item, as planned. Ope
 | 6 | Syft SBOM as a cosign attestation: **done in the pipeline** (172: `sign:images` attested all 15 images, `15 new`). Left for the evidence file: `cosign verify-attestation` output for one dev digest (needs the public key; a pipeline job or the owner) | agent |
 | 7 | Runner cache (MB-26): **verified in pipeline 172** on the `aegis-build` runner: `Successfully extracted cache` (Trivy database) with the 2Gi helper limit, and unchanged digests reused their scan report and SBOM. Left: decide whether the lint and test jobs move to that runner (the shared runner still has no cache) | agent proposes, owner decides |
 | 8 | LAN registry fallback demonstration (remove the override, show the Cloudflare path) | owner with agent |
-| 9 | Release candidate MR, owner's fast-forward to `main`, the `main` pipeline (Gitleaks full history), prod deploy, prod smoke, prod signature verification, prod rollback drill, first `v*` tag exercising `ci/release.sh` | owner merges and tags; agent verifies read-only |
+| 9 | Release: owner's fast-forward to `main`, the `main` pipeline (Gitleaks full history), prod deploy, prod smoke, prod signature verification, prod rollback, first `v*` tag exercising `ci/release.sh`. **Deferred by the owner (2026-12-08) to the final release, after the full implementation works in dev (§9.8 rule 2); it does not block Phase 11** | owner merges and tags; agent verifies read-only |
 
 #### Workstream: Pipeline
 - [ ] 10d — LAN registry path ([ADR-0023](docs/adr/0023-internal-registry-path.md), MB-20). CI pushes and node pulls reach `registry.rmwhs.com` over the LAN with valid TLS (split-horizon DNS + DNS-01 certificate), removing the Cloudflare 524 upload timeouts (pipeline 94) and the slow first pulls (pipeline 95: 7 min for one image).
