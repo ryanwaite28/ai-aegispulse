@@ -33,8 +33,11 @@ import { WebhookDeliveryRepository } from "./db/webhook-deliveries.repository.js
 import { IngestWebhookUseCase } from "./service/orchestrators/ingest-webhook.usecase.js";
 import { ProcessDeliveryAttachmentsUseCase } from "./service/orchestrators/process-delivery-attachments.usecase.js";
 import { FilesRemoteFiles, S3RawBodyReader } from "./storage/attachments-infra.js";
+import { GuardedFeedFetcher } from "./storage/feed-fetcher.js";
 import { RedisNonceStore, RegistryTenantStatus, S3RawStore, S3RawSweeper } from "./storage/webhook-infra.js";
+import { RunConnectorUseCase } from "./service/orchestrators/run-connector.usecase.js";
 import { WebhookMaintenanceService } from "./service/webhook-maintenance.service.js";
+import { ConnectorRunRepository } from "./db/connector-runs.repository.js";
 import { ConnectorRepository } from "./db/connectors.repository.js";
 import { WebhookSourceRepository } from "./db/webhook-sources.repository.js";
 import { parseKek } from "./domain/crypto.js";
@@ -146,6 +149,16 @@ async function main(): Promise<void> {
     logger,
   });
 
+  const connectorRuns = new RunConnectorUseCase({
+    pool: pg,
+    runs: new ConnectorRunRepository(),
+    connectors: new ConnectorRepository(),
+    outbox,
+    feeds: new GuardedFeedFetcher({ timeoutMs: config.CONNECTOR_FETCH_TIMEOUT_MS }),
+    tenants: tenantStatus,
+    version,
+    logger,
+  });
   const maintenance = new WebhookMaintenanceService({
     pool: pg,
     repository: new WebhookMaintenanceRepository(),
@@ -156,7 +169,7 @@ async function main(): Promise<void> {
   const app = createHttpServer({ logger });
   registerHealthRoutes(app, health);
   registerWebhookSourceRoutes(app, verifier, sources);
-  registerConnectorRoutes(app, verifier, connectors);
+  registerConnectorRoutes(app, verifier, connectors, connectorRuns);
   registerWebhookDeliveryRoutes(app, verifier, ingest);
   registerMaintenanceRoutes(app, verifier, maintenance);
   const transactionDeps = {

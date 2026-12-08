@@ -8,6 +8,7 @@ import { z } from "zod";
 import { CONNECTOR_KINDS, MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES } from "../../domain/connector.js";
 import { CATEGORIES } from "../../domain/market-event.js";
 import type { ConnectorService } from "../../service/connectors.service.js";
+import type { RunConnectorUseCase } from "../../service/orchestrators/run-connector.usecase.js";
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const trust = z.enum(["TRUSTED", "UNTRUSTED"]);
@@ -55,6 +56,8 @@ const schemas = {
     .strict()
     .refine((v) => Object.keys(v).length >= 2, { message: "at least one field to change is required" }),
   deleteConnector: z.object({ connectorId: uuid }).strict(),
+  runDueConnectors: z.object({}).strict(),
+  runConnectorNow: z.object({ connectorId: uuid }).strict(),
 };
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -82,7 +85,12 @@ const idemKey = (headers: Record<string, unknown>): string | undefined => {
   return typeof v === "string" ? v : undefined;
 };
 
-export function registerConnectorRoutes(app: HttpServer, verifier: JwtVerifier, connectors: ConnectorService): void {
+export function registerConnectorRoutes(
+  app: HttpServer,
+  verifier: JwtVerifier,
+  connectors: ConnectorService,
+  runs: RunConnectorUseCase,
+): void {
   const auth = (headers: Record<string, unknown>, action: string): Promise<Principal> =>
     verifier.authorizeInternal(
       typeof headers["authorization"] === "string" ? headers["authorization"] : undefined,
@@ -107,5 +115,16 @@ export function registerConnectorRoutes(app: HttpServer, verifier: JwtVerifier, 
     const principal = await auth(req.headers, "deleteConnector");
     await connectors.remove(principal, parse(schemas.deleteConnector, req.body).connectorId);
     return success({});
+  });
+  // FR-CON-04: the manual run (1/min per connector).
+  app.post("/internal/v1/runConnectorNow", async (req) => {
+    const principal = await auth(req.headers, "runConnectorNow");
+    return success(await runs.runNow(principal, parse(schemas.runConnectorNow, req.body).connectorId));
+  });
+  // FR-CON-02: scheduler-trigger only (SERVICE token with act ingestion.runDueConnectors).
+  app.post("/internal/v1/runDueConnectors", async (req) => {
+    const principal = await auth(req.headers, "runDueConnectors");
+    parse(schemas.runDueConnectors, req.body ?? {});
+    return success(await runs.runDue(principal));
   });
 }

@@ -10,7 +10,7 @@ interface JobBase {
 
 /** Discriminated on the owning service so the trigger can use that service's typed client. */
 export type JobDefinition =
-  | (JobBase & { readonly service: "ingestion"; readonly action: "expirePreviousSecrets" })
+  | (JobBase & { readonly service: "ingestion"; readonly action: "expirePreviousSecrets" | "runDueConnectors" })
   | (JobBase & { readonly service: "files"; readonly action: "sweepOrphans" | "purgeRetention" })
   | (JobBase & { readonly service: "events"; readonly action: "sweepPendingScans" })
   | (JobBase & {
@@ -25,6 +25,13 @@ export const JOBS = {
     action: "expirePreviousSecrets",
     baseUrl: (c) => c.INGESTION_URL,
     timeoutMs: 300_000,
+  },
+  /** FR-CON-02, every 15 min: every due connector is fetched once (at most 60 a call, each at most 10 s). */
+  "connectors-run-due": {
+    service: "ingestion",
+    action: "runDueConnectors",
+    baseUrl: (c) => c.INGESTION_URL,
+    timeoutMs: 720_000,
   },
   /** FR-FILE-10, every 15 min: INITIATED files older than 1 h → EXPIRED, objects deleted. */
   "files-orphan-sweep": {

@@ -62,3 +62,59 @@ export function buildWebhookEnvelope(i: WebhookEnvelopeInput): CanonicalEnvelope
     payload,
   } as CanonicalEnvelope;
 }
+
+export interface ConnectorEnvelopeInput {
+  readonly eventId: string;
+  readonly correlationId: string;
+  readonly tenantId: string;
+  readonly connectorId: string;
+  readonly connectorKey: string;
+  readonly fetchedAt: string;
+  readonly producer: string;
+  /** §1.4.3: the connector's trust at ingest. A feed states no severity, so this matters only if one is mapped later. */
+  readonly trustLevel: "TRUSTED" | "UNTRUSTED";
+  readonly event: MarketEventV1;
+}
+
+/** FR-CON-03: `connector:{connectorKey}:{externalId}:v1`, the key of ingestion.connector_items and of the envelope. */
+export function connectorIdempotencyKey(connectorKey: string, event: MarketEventV1): string {
+  return `connector:${connectorKey}:${event.externalId}:v${String(event.version)}`;
+}
+
+/**
+ * Canonical envelope for a feed item (FR-CON-03, §6.4): the same event types and payload fields as a webhook's, with
+ * `connectorId` in place of the delivery pointers and `source = connector:{connectorKey}`.
+ */
+export function buildConnectorEnvelope(i: ConnectorEnvelopeInput): CanonicalEnvelope {
+  const e = i.event;
+  const payload: Record<string, unknown> = {
+    externalId: e.externalId,
+    category: e.category,
+    title: e.title,
+    publishedAt: e.publishedAt,
+    version: e.version,
+    connectorId: i.connectorId,
+  };
+  if (e.summary !== undefined) payload["summary"] = e.summary;
+  if (e.url !== undefined) payload["url"] = e.url;
+  return {
+    eventId: i.eventId,
+    correlationId: i.correlationId,
+    causationId: null,
+    tenantId: i.tenantId,
+    schemaVersion: "1.0.0",
+    eventType: EVENT_TYPE[e.category],
+    source: `connector:${i.connectorKey}`,
+    producer: i.producer,
+    occurredAt: e.publishedAt,
+    ingestedAt: i.fetchedAt,
+    idempotencyKey: connectorIdempotencyKey(i.connectorKey, e),
+    classification: {
+      sensitivity: "UNCLASSIFIED",
+      status: "INGESTED",
+      classification_source: "PRODUCER",
+      source_trust_level: i.trustLevel,
+    },
+    payload,
+  } as CanonicalEnvelope;
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example Exchange Notices</title>
+  <id>urn:example:exchange:notices</id>
+  <updated>2026-12-08T08:00:00Z</updated>
+  <entry>
+    <id>urn:example:exchange:notice:9001</id>
+    <title type="html">Trading halt: ACMH &amp;mdash; pending news</title>
+    <updated>2026-12-08T07:45:00Z</updated>
+    <link rel="self" href="https://exchange.example.org/api/notices/9001"/>
+    <link rel="alternate" type="text/html" href="https://exchange.example.org/notices/9001"/>
+    <summary type="html">&lt;p&gt;Trading in ACMH is halted.&lt;/p&gt;</summary>
+  </entry>
+  <entry>
+    <id>urn:example:exchange:notice:9000</id>
+    <title>Index rebalance effective 15 December</title>
+    <published>2026-12-05T16:00:00Z</published>
+    <link href="https://exchange.example.org/notices/9000"/>
+    <content type="text">Twelve constituents change.</content>
+  </entry>
+</feed>

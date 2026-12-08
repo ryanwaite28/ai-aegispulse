@@ -81,7 +81,7 @@ const IMPLEMENTED: Record<string, readonly string[]> = {
     "recordDisposition",
     "requestCaseReevaluation",
   ],
-  "Phase 13": ["listConnectors", "createConnector", "updateConnector", "deleteConnector"],
+  "Phase 13": ["listConnectors", "createConnector", "updateConnector", "deleteConnector", "runConnectorNow"],
 };
 const implemented = new Set(Object.values(IMPLEMENTED).flat());
 const phase2 = Object.entries(routes).filter(([id]) => implemented.has(id));

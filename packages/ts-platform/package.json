@@ -45,6 +45,10 @@
       "types": "./dist/amqp/index.d.ts",
       "default": "./dist/amqp/index.js"
     },
+    "./remote-fetch": {
+      "types": "./dist/remote-fetch/index.d.ts",
+      "default": "./dist/remote-fetch/index.js"
+    },
     "./outbox": {
       "types": "./dist/outbox/index.d.ts",
       "default": "./dist/outbox/index.js"

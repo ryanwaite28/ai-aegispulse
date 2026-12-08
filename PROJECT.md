@@ -2979,7 +2979,7 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 | 10 | CI/CD & DevSecOps Gates | IN PROGRESS (2026-12-07, checklist reconciled): build, scan, sign, deploy-dev, verify-dev and the rollback drill RUNTIME-VERIFIED on dev (pipelines 163, 165, 166, 167 green without a retry). Left: slice 10h, the coverage gate, `deploy:prod`/`verify:prod`, guardrail assertions, custom SAST rules, SBOM attestation, runner cache, and the release to `main` (table in the phase) | [phase-10abd](docs/evidence/phase-10abd.md), [phase-10-dev-verification](docs/evidence/phase-10-dev-verification.md) |
 | 11 | Document ETL & Extraction | IN PROGRESS (2026-12-08): slice 11a (FR-DOC-01/05) unit- and integration-verified and proven on dev (pipeline 177: smoke 368 of 368 with its journey); slices 11b (FR-DOC-02), 11c1 (review saga) and 11c2 (FR-DOC-03/04/06) proven on dev (pipeline 180: smoke 370 of 370 with their three journeys; [evidence](docs/evidence/phase-11abc.md)); slice 11d (FR-TXN-02) proven on dev (pipeline 182: smoke 371 of 371 with its journey; [evidence](docs/evidence/phase-11d.md)); slice 11e1 (FR-FILE-11) unit- and integration-verified on the workstation; slice 11e2 (FR-WHK-06, ADR-0027) unit- and integration-verified on the workstation, MB-09 run again for dev, dev run open | — |
 | 12 | AI Scanner, Stage-2 Classification & ML Scoring | IN PROGRESS (2026-12-08): slice 12a (FR-CLS-03..06 with the lexicon stub `sensitivity-stub-v0`) unit- and integration-verified on the workstation, dev run open; slice 12b1 (trained classifier `sensitivity-clf-v1.0.0`, golden set) unit-verified on the workstation, dev run open; 12b2 (optional adjudicator, off by default) and 12c (anomaly model `risk-iforest-v1.0.0`, not switched on) unit-verified on the workstation | — |
-| 13 | Connectors | IN PROGRESS (2026-12-08): slice 13a (FR-CON-01 management) verified on the workstation and the compose stack | — |
+| 13 | Connectors | COMPLETE (local) (2026-12-08): FR-CON-01..04 unit- and integration-verified on the workstation, journeys on the compose stack. Open for the dev stage: a successful fetch of a real public feed and the auto-pause demo on it | [spec](docs/specs/FR-CON-01-04-connectors.md) |
 | 14 | Cross-Domain Correlation & Notifications | PENDING | — |
 | 15 | Replay & Cold Tier | PENDING | — |
 | 16 | Data Intelligence & Evaluation | PENDING | — |
@@ -3636,21 +3636,24 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 #### FR-CON-01 — Connector management
 - [x] Migration `V5__connectors.sql` (`connectors`, `connector_items`)
   - **Slice 13a, 2026-12-08, source-implemented, unit- and integration-verified on the workstation** ([spec](docs/specs/FR-CON-01-04-connectors.md)): the migration is `V8__connectors.sql` (V5 to V7 were taken), with RLS on both tables and one more index for the list.
-- [ ] `ConnectorService` CRUD; gateway routes `/v1/connectors*`
-- [ ] Tests: http URL rejected; interval bounds
-  - **Slice 13a:** management only (`createConnector`, `listConnectors`, `updateConnector`, `deleteConnector`); `runConnectorNow` comes with FR-CON-04. Decisions in the spec: the mapping's JSONPath subset; a duplicate key answers `CONFLICT`; a connector's trust change is audited with `ops.audit.source_trust_changed`. Verified on the compose stack (connector journeys and role matrix in two E2E runs); the second and third boxes stay open for `runConnectorNow` (13c).
+- [x] `ConnectorService` CRUD; gateway routes `/v1/connectors*`
+- [x] Tests: http URL rejected; interval bounds
+  - **Slice 13a:** management only (`createConnector`, `listConnectors`, `updateConnector`, `deleteConnector`); `runConnectorNow` comes with FR-CON-04. Decisions in the spec: the mapping's JSONPath subset; a duplicate key answers `CONFLICT`; a connector's trust change is audited with `ops.audit.source_trust_changed`. Verified on the compose stack (connector journeys and role matrix in two E2E runs); `runConnectorNow` came with 13c.
 
 #### FR-CON-02 / FR-CON-03 — Polling & normalization
-- [ ] `RunConnectorUseCase`: advisory lock, conditional GET, SSRF guard reuse, parsers (RSS 2.0, Atom, SEC EDGAR Atom, JSON Feed + JSONPath mapping), normalization to `AEGIS_MARKET_EVENT_V1`, shared persistence/outbox path, cursor advance post-commit
-- [ ] scheduler-trigger `connectors-run-due` (*/15)
-- [ ] Tests: recorded feed fixtures (no live network in CI); 304 handling; duplicate items no new events
+- [x] `RunConnectorUseCase`: advisory lock, conditional GET, SSRF guard reuse, parsers (RSS 2.0, Atom, SEC EDGAR Atom, JSON Feed + JSONPath mapping), normalization to `AEGIS_MARKET_EVENT_V1`, shared persistence/outbox path, cursor advance post-commit
+- [x] scheduler-trigger `connectors-run-due` (*/15)
+- [x] Tests: recorded feed fixtures (no live network in CI); 304 handling; duplicate items no new events
+  - **Slice 13b, 2026-12-08, source-implemented, unit- and integration-verified on the workstation** ([spec §2.2](docs/specs/FR-CON-01-04-connectors.md)). The SSRF guard moved into the kit (`@aegispulse/ts-platform/remote-fetch`) and is shared by files and ingestion. Migration `V9__connector_runs.sql` (definer function for the due list). The fixtures are synthetic documents shaped like the four kinds, not recordings. New dependency `fast-xml-parser` 5.12.1. Decisions: one run is one transaction holding a transaction-scoped advisory lock; the cursor is informational and the item table decides what is new; a `DOCTYPE` is refused; the raw feed is not stored.
 
 #### FR-CON-04 — Failure handling
-- [ ] Failure counters, auto-pause at 5, N-05 notification, manual run throttle
-- [ ] Tests: 5 consecutive 500s → PAUSED_ERROR + notification request
+- [x] Failure counters, auto-pause at 5, N-05 notification, manual run throttle
+- [x] Tests: 5 consecutive 500s → PAUSED_ERROR + notification request
+  - **Slice 13c, 2026-12-08, source-implemented, unit- and integration-verified on the workstation** ([spec §2.3](docs/specs/FR-CON-01-04-connectors.md)). Decisions: the manual-run limit reads `last_run_at` in PostgreSQL (no Redis key); a failing feed is the connector's state and not a failed job.
 
 **Phase 13 exit evidence:** connector against a fixture feed served in compose → events archived; auto-pause demo.
-**Phase note:** status `IN PROGRESS` (2026-12-08). Slices: 13a management (FR-CON-01), 13b polling and normalization (FR-CON-02/03), 13c failure handling and manual run (FR-CON-04).
+  - **Open, 2026-12-08:** the compose form of this evidence is not possible without weakening the SSRF guard (every compose address is private, and the guard takes https on 443 only). Local evidence is the integration suite (real PostgreSQL, fake feed port) and the fetcher suite (local server); the journey with a real public feed, and the auto-pause demo on it, are items of the dev stage.
+**Phase note:** status `COMPLETE (local)` (2026-12-08), dev items open (owner decision of that date). Slices: 13a management (FR-CON-01), 13b polling and normalization (FR-CON-02/03), 13c failure handling and manual run (FR-CON-04).
 
 ---
 

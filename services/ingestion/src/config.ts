@@ -25,5 +25,7 @@ export const configSchema = platformEnvSchema
     INGESTION_KEK_VERSION: z.coerce.number().int().min(1).default(1),
     // FR-WHK-06: files.registerRemoteFile for webhook attachments
     FILES_URL: z.url().default("http://files:8082"),
+    // FR-CON-02: one deadline for a feed fetch, redirects included
+    CONNECTOR_FETCH_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(10_000),
   });
 export type Config = z.output<typeof configSchema>;

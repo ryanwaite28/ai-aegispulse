@@ -43,6 +43,12 @@ describe("scheduler-trigger job catalog (§5.1, §5.7.4)", () => {
     expect(`${job.service}.${job.action}`).toBe("events.sweepPendingScans");
   });
 
+  it("FR-CON-02 maps the connector poll to ingestion.runDueConnectors", () => {
+    const job = resolveJob("connectors-run-due");
+    expect(`${job.service}.${job.action}`).toBe("ingestion.runDueConnectors");
+    expect(job.timeoutMs).toBeGreaterThanOrEqual(60 * 10_000); // 60 connectors, 10 s each
+  });
+
   it("refuses unknown jobs (usage error, exit 2)", () => {
     expect(() => resolveJob("drop-everything")).toThrow(UsageError);
     expect(() => resolveJob(undefined)).toThrow(UsageError);

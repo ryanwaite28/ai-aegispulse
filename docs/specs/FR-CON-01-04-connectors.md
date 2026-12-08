@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 13 — Connectors (`PROJECT.md` §11); slices 13a (FR-CON-01), 13b (FR-CON-02/03), 13c (FR-CON-04) |
 | Owner runtime(s) | `services/ingestion` (+ gateway `/v1/connectors*`, `workers/scheduler-trigger` `connectors-run-due`) |
-| Status | **13a** RUNTIME-VERIFIED on the compose stack (2026-12-08): 14 unit tests, 5 integration tests against PostgreSQL 18, its E2E journeys in two runs (see §8). **13b**, **13c** NOT STARTED |
+| Status | **13a** RUNTIME-VERIFIED on the compose stack (2026-12-08): 14 unit tests, 5 integration tests against PostgreSQL 18, its E2E journeys in two runs (see §8). **13b**, **13c** INTEGRATION-VERIFIED on the workstation (2026-12-08): 20 more unit tests, 11 integration tests against PostgreSQL 18; compose run in §8. A successful fetch of a real public feed has not been run anywhere (see §8) |
 | Related NFRs | NFR-02 (idempotency), NFR-04 (layering), NFR-06 (RLS) |
 | Related ADRs | ADR-0016 (tenant RLS), ADR-0027 (remote attachments) |
 
@@ -30,17 +30,40 @@
 - **Duplicate key in the tenant:** `CONFLICT` (409). §8.4 has no connector-specific code for it.
 - **List:** keyset pages by `(created_at, id)`, compared at millisecond precision (see defect below).
 
-### 2.2 Polling and normalization (slice 13b) — not started
-### 2.3 Failure handling and manual run (slice 13c) — not started
+### 2.2 Polling and normalization (slice 13b, FR-CON-02/03)
+- **Poll:** `runDueConnectors` (SERVICE token of scheduler-trigger, CronJob `aegispulse-cron-connectors`, every 15 minutes) lists the due connectors of all tenants through a definer function that returns ids only, and runs them one after the other, at most 60 a call. The rest are still due at the next call.
+- **One run is one tenant transaction:** advisory lock → the connector, if `ACTIVE`, not deleted and due → fetch → parse and normalize → per item a `connector_items` row and, when that row is new, the envelope in the outbox → validators, cursor and schedule. Items, events and cursor commit together, so the cursor never runs ahead of what was stored; a failure while storing rolls all of it back and the connector is still due.
+- **Advisory lock:** `pg_try_advisory_xact_lock` on the connector id. A second replica (or a manual run) gets `locked` at once and does nothing; the lock goes with the transaction, so a crashed process leaves none behind. The transaction stays open during the fetch, for at most the fetch timeout, one connector at a time.
+- **Fetch (the FR-FILE-11 guard, reused):** the guard moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`); files and ingestion now use the same code. https on port 443 to the connector's allowlisted host only, every resolved address public, the connection pinned to the checked address and re-checked on connect, at most 3 redirects inside the allowlist. One deadline for the whole exchange (`CONNECTOR_FETCH_TIMEOUT_MS`, 10 s), body cap 5 MiB (declared or while reading). No credentials or cookies; the only caller headers are `Accept` and the two validators.
+- **Conditional requests:** the `ETag` and `Last-Modified` of the last successful fetch go back as `If-None-Match` and `If-Modified-Since`. `304` is a successful run with nothing new. A validator longer than 512 characters or not printable ASCII is not kept.
+- **Tenant status:** a suspended or deactivated tenant's connectors are passed by, without a failure count.
+- **Normalization** (pure, `domain/feed.ts`): RSS 2.0 (`guid`, `title`, `description`, `pubDate` or `dc:date`, `link`), Atom (`id`, `title`, `summary` or `content`, `updated` or `published`, the alternate link), SEC EDGAR Atom (Atom, with the accession number as the id and "Form 8-K." leading the summary), JSON through the mapping.
+  - `externalId` is the item's guid or id, else the SHA-256 of its link; an id over 128 characters is hashed.
+  - HTML is stripped from titles and summaries; the title is cut to 500 and the summary to 4,000 characters; a link that is not https is dropped, the item kept.
+  - An item without an id and link, without a title or without a usable date is skipped and counted. The same id twice in a document is one item. At most 200 items of one document are read.
+  - Every event passes the same `marketEventV1` schema as a webhook's payload.
+- **XML safety:** a document with a `DOCTYPE` is refused before parsing, so no entity a feed defines is ever expanded; only the five predefined entities are decoded. JSON paths read own members only (never `constructor` or `__proto__`).
+- **Envelope (the FR-WHK-05 path):** the same event types, exchange (`aegispulse.ingress`) and outbox as a webhook; `source = connector:{connectorKey}`, `idempotencyKey = connector:{connectorKey}:{externalId}:v1`, payload with `connectorId` instead of the delivery pointers, `source_trust_level` from the connector. A feed states no severity.
+- **Cursor (a decision of this slice):** `last_item_published_at` is the newest item seen and never moves backwards. It is not used to drop items: the `connector_items` table decides what is new, so an item a publisher adds late with an old date is still ingested.
+- **The raw feed document is not stored.** §7 defines a raw object key for webhooks only; an event carries its fields and the connector id.
+
+### 2.3 Failure handling and manual run (slice 13c, FR-CON-04)
+- **A failed run:** an HTTP status other than 200 or 304, a timeout, a guard refusal, a body over the cap, or a document that is not the expected kind. It adds one to `consecutive_failures`, stores a fixed reason code in `last_error` (`HTTP_503`, `TIMEOUT`, `TOO_LARGE`, `BLOCKED_ADDRESS_NOT_PUBLIC`, `PARSE_NOT_A_FEED`, `FETCH_FAILED`, …; never the URL or the server's text), keeps cursor and validators, and schedules the next run one interval later. A successful run sets the count to 0.
+- **Auto-pause:** the fifth failure in a row sets `PAUSED_ERROR` in the same statement and, in the same transaction, requests `notification.requested` with template N-05 (`connectorKey`, `failures`; severity `MEDIUM`; one per pause, keyed by the connector and the time of that run). A paused connector is not polled and cannot be run by hand; a TENANT_ADMIN resumes it by setting `ACTIVE` (FR-CON-01), which clears the count.
+- **The job's result:** a feed that fails is that connector's state, so it counts as processed. `failedCount` (which makes the scheduler exit non-zero) counts only runs that could not be carried out at all.
+- **Manual run:** `POST /v1/connectors/{id}/run` (TENANT_ADMIN) runs an `ACTIVE` connector at once, whether due or not, and answers the connector after the run. A failing feed shows in `lastError` and `consecutiveFailures`, not as an error of the call.
+  - **1 per minute per connector (a decision of this slice):** refused with `CONNECTOR_RUN_THROTTLED` (429) when the connector's last run of any kind started less than 60 s ago, or when another run holds it right now. The limit reads `last_run_at` in PostgreSQL: it holds across replicas and needs no Redis key (§7.7 defines none for it).
+  - Not `ACTIVE`: `CONFLICT` (409). Another tenant's or a deleted connector: `NOT_FOUND`.
 
 ## 3. Data & migrations
+- `V9__connector_runs.sql`: definer function `ingestion.due_connectors(now, limit)` (owner `ingestion_platform`, EXECUTE for `svc_ingestion` only), returning connector and tenant ids. No table change.
 - `V8__connectors.sql`: `ingestion.connectors`, `ingestion.connector_items` as in §7.2, plus `ix_connectors_tenant_created` for the list and the `updated_at` trigger. §11 names the file `V5__connectors.sql`; V5 to V7 were taken.
 - Both tables: RLS enabled and forced, policy `tenant_isolation`. DML for `svc_ingestion` through default privileges.
 
 ## 4. Contracts
-- Internal: `ingestion.createConnector`, `listConnectors`, `updateConnector`, `deleteConnector` (`ingestion.internal.yaml`, unchanged). `runConnectorNow` and `runDueConnectors` come with 13c and 13b.
-- Public: `GET/POST /v1/connectors`, `PATCH/DELETE /v1/connectors/{id}` (🔒 TENANT_ADMIN). Errors: `VALIDATION_ERROR`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `IDEMPOTENCY_KEY_REUSED`.
-- Events: `ops.audit.source_trust_changed` (existing schema).
+- Internal: `ingestion.createConnector`, `listConnectors`, `updateConnector`, `deleteConnector`, `runConnectorNow`, `runDueConnectors` (`ingestion.internal.yaml`, unchanged).
+- Public: `GET/POST /v1/connectors`, `PATCH/DELETE /v1/connectors/{id}`, `POST /v1/connectors/{id}/run` (🔒 TENANT_ADMIN). Errors: `VALIDATION_ERROR`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `CONNECTOR_RUN_THROTTLED`.
+- Events: `ops.audit.source_trust_changed`, the five `external.*` events with `connectorId`, `notification.requested` (N-05). All existing schemas; ingestion's broker principal already publishes these keys.
 
 ## 5. Layer placement
 | Piece | File |
@@ -50,7 +73,14 @@
 | Service | `src/service/connectors.service.ts` |
 | Adapter | `src/adapters/http/connectors.routes.ts` |
 | Gateway | `gateway/nest-http/src/modules/connectors/connectors.controller.ts` |
-| Migration | `services/ingestion/db/migrations/V8__connectors.sql` |
+| Migration | `services/ingestion/db/migrations/V8__connectors.sql`, `V9__connector_runs.sql` |
+| Kit (13b) | `packages/ts-platform/src/remote-fetch/` (`rules.ts`, `client.ts`); `services/files/src/domain/remote-fetch.ts` re-exports the rules |
+| Domain, feeds (pure) | `src/domain/feed.ts`, `src/domain/envelope-builder.ts` (`buildConnectorEnvelope`) |
+| Run repository | `src/db/connector-runs.repository.ts` |
+| Use case | `src/service/orchestrators/run-connector.usecase.ts` (`runDue`, `run`, `runNow`); ports in `src/service/ports.ts` |
+| Outbound adapter | `src/storage/feed-fetcher.ts` |
+| Scheduler | `workers/scheduler-trigger/src/jobs.ts` (`connectors-run-due`), `deploy/k8s/base/cronjobs/resources.yaml` (`aegispulse-cron-connectors`, minutes 3, 18, 33, 48) |
+| Config | `CONNECTOR_FETCH_TIMEOUT_MS` (ingestion, default 10000) |
 
 ## 6. Security & observability
 - The URL rules refuse the obvious SSRF targets at registration; the fetch-time guard is the control that counts (13b).
@@ -61,11 +91,18 @@
 |---|---|---|
 | Unit | `FR-CON-01 …` in `connector.test.ts` (14) | https and host rules (9 refused URLs), interval bounds, mapping rules per kind, the JSONPath subset, rescheduling |
 | Integration (PostgreSQL 18) | `connectors.integration.test.ts` (5) | defaults; http URL, interval bounds and missing mapping refused and the table's own checks; role and tenant isolation, key conflict; resume, new URL, trust audit in the outbox; idempotency, soft delete, keyset paging |
-| E2E | `tests/e2e/connectors.e2e.test.ts` (2), role matrix (4 routes × 6 roles) | the journey through the gateway; refusals with their codes |
+| Unit (13b) | `FR-CON-03 …` in `feed.test.ts` (8) | the four kinds on fixture documents; ids, dates, HTML, skipped items; mapping paths read own members only; wrong kind and DOCTYPE refused; caps; the envelope |
+| Unit (13b) | `FR-CON-02 …`, `FR-CON-04 …` in `feed-fetcher.test.ts` (12) | through the kit client against a local server: validators and 304; each bad status its code; size cap both ways; the deadline; redirects inside the allowlist and at most three; a private resolution never contacted; no URL in a failure |
+| Unit (files) | the existing 16 guard tests, unchanged in substance | the guard after its move to the kit |
+| Integration (PostgreSQL 18) | `connector-runs.integration.test.ts` (11) | a due connector end to end; 304; duplicates publish nothing; all four kinds; failures counted with cursor kept; the advisory lock under two concurrent runs; only ACTIVE, due connectors of active tenants; rollback leaves no item, event or cursor; five 500s → `PAUSED_ERROR` + N-05; run now, its limit and who may |
+| E2E | `tests/e2e/connectors.e2e.test.ts` (3), role matrix (5 routes × 6 roles) | the journeys through the gateway; refusals with their codes; run now against a name that never resolves, then 429 |
 
 ## 8. Acceptance (runtime evidence required)
 - [x] Unit and integration suites green with the FR ids visible (workstation).
 - [x] E2E on the compose stack (2026-12-08): both connector journeys and the 24 role-matrix cases pass in two full runs. Each run was 398 of 400 with one timing failure in a different, unrelated test (run 1: a settings change reached scoring after 234 s while the orchestrator logged 15 failed registry calls; run 2: OCR of a scanned PDF passed its 150 s limit), with the workstation at a load of about 14 on 10 cores. No clean full run was obtained.
+- [x] 13b, 13c on the compose stack (2026-12-08): `make trigger JOB=connectors-run-due` called `ingestion.runDueConnectors` with the scheduler's SERVICE token, 10 due connectors were run, each failure recorded, exit 0 (`processedCount` 10, `failedCount` 0). The three connector E2E journeys passed, among them run now → recorded failure → 429.
+- [ ] 13c role matrix for `runConnectorNow` on the compose stack: not run. In the one full E2E run after 13c the platform-admin login of that file answered 503 and its 367 cases were skipped; three unrelated tests timed out in the same run. The workstation was at a load of 22 to 28 on 10 cores, with other applications using about three cores besides the stack.
+- [ ] **A successful fetch of a real feed.** The phase exit asks for "a fixture feed served in compose". The guard refuses every address a compose service has (private) and every scheme but https on 443, and no test seam bypasses it, so the fetch is proven against a local server in the unit tests and the run against PostgreSQL with a fake feed port. The journey with a real public feed belongs to the dev stage (a static fixture feed on the console's public host, as the attachment journey does).
 - [ ] Dev (after the last phase, owner decision 2026-12-08).
 
 ## 9. Defects found

@@ -113,6 +113,15 @@ export class ConnectorRepository {
     }
   }
 
+  /** Non-deleted connector by id. */
+  async get(tx: SqlExecutor, id: string): Promise<Connector | undefined> {
+    const r = await tx.query<ConnectorRow>(
+      `SELECT ${COLUMNS} FROM ingestion.connectors WHERE id = $1 AND deleted_at IS NULL`,
+      [id],
+    );
+    return r.rows[0] === undefined ? undefined : map(r.rows[0]);
+  }
+
   /** Non-deleted connector by id, locked for update. */
   async lock(tx: SqlExecutor, id: string): Promise<Connector | undefined> {
     const r = await tx.query<ConnectorRow>(

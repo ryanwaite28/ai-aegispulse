@@ -122,7 +122,9 @@ describe("guarded remote fetch (FR-FILE-11)", () => {
   });
 
   it("FR-FILE-11 the production fetcher has no seams set: real DNS, the real address policy, TLS", () => {
-    const plain = new GuardedRemoteFetcher() as unknown as Record<string, unknown>;
+    // The guard is the kit's client since slice 13b; the fetcher holds one and passes it no seams.
+    const fetcherWithDefaults = new GuardedRemoteFetcher() as unknown as { client: Record<string, unknown> };
+    const plain = fetcherWithDefaults.client;
     expect((plain["transport"] as { name: string }).name).toBe("request");
     expect((plain["isAllowedAddress"] as (a: string) => boolean)("127.0.0.1")).toBe(false);
     expect((plain["isAllowedAddress"] as (a: string) => boolean)("169.254.169.254")).toBe(false);

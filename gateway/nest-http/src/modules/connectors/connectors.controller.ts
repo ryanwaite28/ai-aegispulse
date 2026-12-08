@@ -52,6 +52,18 @@ export class ConnectorsController {
     return success(r.data);
   }
 
+  @Operation("runConnectorNow")
+  @Post(":id/run")
+  @HttpCode(200)
+  async run(@Headers() headers: H, @Param("id") id: string): Promise<Success<Connector>> {
+    const r = await this.ingestion.call<"runConnectorNow", Connector>(
+      "runConnectorNow",
+      { connectorId: uuidParam(id, "id") },
+      forwardFrom(headers),
+    );
+    return success(r.data);
+  }
+
   @Operation("deleteConnector")
   @Delete(":id")
   async remove(@Headers() headers: H, @Param("id") id: string): Promise<Success<unknown>> {

@@ -53,6 +53,45 @@ export function sourceTrustChanged(args: {
   return { exchange, routingKey: envelope.eventType, envelope };
 }
 
+/**
+ * notification.requested N-05 "Connector {connectorKey} paused after {failures} failures." (FR-CON-04, FR-NOTIF-01)
+ * on aegispulse.intelligence. One per pause: the key carries the time of the run that paused it, so a connector that
+ * is resumed and pauses again notifies again.
+ */
+export function connectorPausedNotice(args: {
+  version: string;
+  tenantId: string;
+  connectorId: string;
+  connectorKey: string;
+  failures: number;
+  pausedAt: Date;
+}): OutboxMessage {
+  const eventId = uuidv7();
+  const now = args.pausedAt.toISOString();
+  const envelope = {
+    eventId,
+    correlationId: correlationId(eventId),
+    causationId: null,
+    tenantId: args.tenantId,
+    schemaVersion: "1.0.0",
+    eventType: "notification.requested",
+    source: "service:ingestion",
+    producer: producer(args.version),
+    occurredAt: now,
+    ingestedAt: now,
+    idempotencyKey: `notification.requested:N-05:${args.connectorId}:${now}`,
+    classification: { sensitivity: "INTERNAL", status: "INGESTED", classification_source: "PRODUCER" },
+    payload: {
+      templateId: "N-05",
+      severity: "MEDIUM",
+      notificationKey: `N-05:${args.connectorId}:${now}`,
+      vars: { connectorKey: args.connectorKey, failures: args.failures },
+    },
+  } as CanonicalEnvelope;
+  const exchange: ExchangeName = "aegispulse.intelligence";
+  return { exchange, routingKey: envelope.eventType, envelope };
+}
+
 /** txn.submitted (FR-TXN-01 → ScoreTransactionSaga, FR-TXN-03) on aegispulse.ingress. Ids and transaction fields only. */
 export function txnSubmitted(args: {
   version: string;

@@ -1,0 +1,26 @@
+{
+  "meta": { "generated": "2026-12-08T09:00:00Z" },
+  "data": {
+    "alerts": [
+      {
+        "ref": "ALERT-7781",
+        "headline": "Unusual volume in ACMH options",
+        "published": "2026-12-08T08:55:00Z",
+        "links": { "web": "https://alerts.example.org/a/7781" },
+        "detail": {
+          "short": "Volume is nine times the 30-day average.",
+          "long": "Calls expiring Friday lead the move."
+        }
+      },
+      {
+        "ref": 7780,
+        "headline": "Halt lifted in GLBX",
+        "published": "2026-12-08T08:10:00Z",
+        "links": {},
+        "detail": { "short": "Trading resumed at 08:10." }
+      },
+      { "ref": "ALERT-7779", "headline": "", "published": "2026-12-08T07:00:00Z" },
+      { "ref": "ALERT-7778", "headline": "No date here" }
+    ]
+  }
+}

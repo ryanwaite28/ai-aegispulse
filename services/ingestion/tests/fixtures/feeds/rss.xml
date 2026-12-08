@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Example Regulator: Press Releases</title>
+    <link>https://regulator.example.org/press</link>
+    <description>Synthetic fixture shaped like a regulator's RSS 2.0 press feed.</description>
+    <item>
+      <title>Regulator issues cease and desist order against Northwind Capital</title>
+      <link>https://regulator.example.org/press/2026-231</link>
+      <guid isPermaLink="false">press-2026-231</guid>
+      <pubDate>Mon, 07 Dec 2026 14:30:00 GMT</pubDate>
+      <description><![CDATA[<p>The order takes effect <b>immediately</b> &amp; covers all retail accounts.</p>]]></description>
+    </item>
+    <item>
+      <title>Consultation opens on liquidity reporting</title>
+      <link>https://regulator.example.org/press/2026-230</link>
+      <pubDate>Fri, 04 Dec 2026 09:00:00 +0100</pubDate>
+      <description>Comments are due by 31 January.</description>
+    </item>
+    <item>
+      <title>Speech: market structure after T+1</title>
+      <link>http://regulator.example.org/speeches/44</link>
+      <guid>speech-44</guid>
+      <dc:date>2026-12-01T10:00:00Z</dc:date>
+    </item>
+    <item>
+      <title>An item without any date is skipped</title>
+      <guid>press-undated</guid>
+    </item>
+    <item>
+      <guid>press-untitled</guid>
+      <pubDate>Mon, 07 Dec 2026 14:30:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Repeated guid is one item</title>
+      <guid isPermaLink="false">press-2026-231</guid>
+      <pubDate>Mon, 07 Dec 2026 15:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>
