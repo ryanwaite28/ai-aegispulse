@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 11 — Document ETL & Extraction (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/doc-extraction` (reads the file, chunks, artifacts); `services/ingestion` (`submitTransactionBatch`: validation, rows, outbox); `services/files` (no document event for a batch file) |
-| Status | UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08): Ingestion against real PostgreSQL 18 (10,000 rows with 3% invalid: 9,700 accepted, 300 rejected, the same again on reprocessing with no new row or event; both passes in 8.8 s; a chunk of 500 rows under 0.5 s), Files against PostgreSQL, Redis and the object store, and the doc-extraction unit suite. Open: the pipeline's integration jobs and the dev run of the journey |
+| Status | **DEV-VERIFIED (pipeline 182, 2026-12-08; [evidence](../evidence/phase-11d.md))**. UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08): Ingestion against real PostgreSQL 18 (10,000 rows with 3% invalid: 9,700 accepted, 300 rejected, the same again on reprocessing with no new row or event; both passes in 8.8 s; a chunk of 500 rows under 0.5 s), Files against PostgreSQL, Redis and the object store, and the doc-extraction unit suite. Open: the compose run and the prod smoke |
 | Related NFRs | NFR-02 (redelivery and replay), NFR-10 (dependency calls) |
 | Related ADRs | ADR-0004 (outbox), ADR-0009 (pointers on the broker), ADR-0010 (SERVICE tokens) |
 | Builds on | [11a](FR-DOC-01-05-extraction-consumer-artifacts.md) (consumer, download, artifacts, budget); [FR-TXN-01/06](FR-TXN-01-06-transaction-intake.md) (the single-transaction rules) |
@@ -76,4 +76,4 @@ None. `ingestion.transaction_submissions.source_file_id` / `source_row` and `fil
 
 ## 8. Acceptance (runtime evidence required)
 - [x] Unit and integration suites green with the FR id visible (workstation; figures in the status line).
-- [ ] Dev: the journey above.
+- [x] Dev: the journey above (pipeline 182).

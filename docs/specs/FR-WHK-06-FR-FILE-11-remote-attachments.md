@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 11 — Document ETL & Extraction (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/files` (`registerRemoteFile`, the guard); `services/ingestion` (attachment handling, slice 11e2) |
-| Status | **11e1 (FR-FILE-11)** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08): 16 unit tests of the rules and the fetcher (the SSRF suite among them) and 4 integration tests of `registerRemoteFile` against real PostgreSQL and the object store. **11e2 (FR-WHK-06)** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08; owner decision: option A, ADR-0027): the use case, the Files client and the allowlist rule in unit tests, and one integration test through a real broker with the generated grants, PostgreSQL and the object store. Open: dev (MB-09 must be run again first) |
+| Status | **11e1 (FR-FILE-11)** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08): 16 unit tests of the rules and the fetcher (the SSRF suite among them) and 4 integration tests of `registerRemoteFile` against real PostgreSQL and the object store. **11e2 (FR-WHK-06)** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-08; owner decision: option A, ADR-0027): the use case, the Files client and the allowlist rule in unit tests, and one integration test through a real broker with the generated grants, PostgreSQL and the object store. Open: dev (MB-09 was run again for dev on 2026-12-08) |
 | Related NFRs | NFR-01 (no ingress request waits on a fetch), NFR-02 (idempotency), NFR-10 (retry and DLQ) |
 | Related ADRs | ADR-0027 (attachments from Ingestion's own queue), ADR-0009 (pointers on the broker), ADR-0010 (SERVICE tokens), ADR-0018 (broker grants) |
 
@@ -111,7 +111,7 @@ None for 11e1: `RegisterRemoteFileInput`, the route and its error codes are alre
 ## 8. Acceptance (runtime evidence required)
 - [x] 11e1 unit and integration suites green with the FR id visible (workstation).
 - [x] 11e2 unit and integration suites green with the FR id visible (workstation).
-- [ ] Dev: MB-09 run again, then the two journeys of `tests/security/ssrf.spec.ts`.
+- [ ] Dev: the two journeys of `tests/security/ssrf.spec.ts`.
 
 ## 9. Decided (owner, 2026-12-08): option A, ADR-0027. The question as it was put
 `PROJECT.md` says Ingestion requests `registerRemoteFile`, and NFR-01 says no webhook request waits (p95 ≤ 150 ms): a fetch of up to 30 s per attachment cannot run inside the delivery. No queue, event or job is defined that would run it afterwards, and `svc_ingestion` owns no queue prefix. Any asynchronous path is a new queue, which needs an ADR, an amendment and the owner's choice:
