@@ -7,7 +7,19 @@ from aegis_extract.config import PORT, Settings
 from aegis_extract.main import create_app
 from aegis_platform.config import ConfigError, load_settings
 
-VALID = {"AEGIS_ENV": "local", "AMQP_URL": "amqp://u:p@rabbitmq:5672/aegispulse-local"}
+VALID = {
+    "AEGIS_ENV": "local",
+    "AMQP_URL": "amqp://u:p@rabbitmq:5672/aegispulse-local",
+    "REGISTRY_URL": "http://registry:8084",
+    "FILES_URL": "http://files:8082",
+    "SERVICE_CLIENT_ID": "svc-doc-extraction",
+    "SERVICE_CLIENT_SECRET": "x" * 32,
+    "S3_ENDPOINT": "http://objectstore:8333",
+    "S3_REGION": "us-east-1",
+    "S3_ACCESS_KEY_ID": "k" * 10,
+    "S3_SECRET_ACCESS_KEY": "s" * 32,
+    "S3_BUCKET_PREFIX": "aegispulse-local",
+}
 
 
 def test_accepts_documented_variables_and_uses_the_5_4_port() -> None:

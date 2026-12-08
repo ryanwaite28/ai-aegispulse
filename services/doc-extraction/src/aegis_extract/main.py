@@ -1,24 +1,35 @@
-"""doc-extraction composition root (Phase 1e skeleton): settings → telemetry → logs → owned clients → probes.
+"""doc-extraction composition root: settings → telemetry → logs → owned clients → consumer → probes.
 
 Run: ``uvicorn aegis_extract.main:app --host 0.0.0.0 --port 8088``.
-No business logic: service actions and adapters arrive with their FRs.
+No business logic: it wires the ``doc.extraction.q`` consumer (FR-DOC-01) to the ``processFile`` use case.
 Uvicorn delivers SIGTERM as lifespan shutdown, which runs the ordered NFR-11 stages.
 """
 
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
+import boto3
+from botocore.config import Config as BotoConfig
 from fastapi import FastAPI
 
 from aegis_contracts.topology import QueueName
+from aegis_extract.adapters.amqp.doc_extraction import doc_extraction_handler
 from aegis_extract.config import PORT, SERVICE, Settings
+from aegis_extract.service.process_file import ProcessFileService
+from aegis_extract.storage.artifact_store import S3ArtifactStore
+from aegis_extract.storage.download import PresignedDownloader
+from aegis_extract.storage.files_client import FilesClient
 from aegis_platform.amqp import AmqpClient
 from aegis_platform.build_info import build_version
 from aegis_platform.config import ConfigError, load_settings
 from aegis_platform.health import HealthRegistry, Lifecycle, Phase, Stage, connect_with_retry, health_router
 from aegis_platform.logging import configure_logging, get_logger
+from aegis_platform.service_client import InternalServiceClient, registry_service_tokens
 from aegis_platform.telemetry import start_telemetry
+
+FILES_TIMEOUT_S = 5.0  # per attempt; the whole use case has a 120 s budget (FR-DOC-05)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -49,6 +60,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycle) -> None:
+    tokens = registry_service_tokens(
+        str(settings.REGISTRY_URL), settings.SERVICE_CLIENT_ID, settings.SERVICE_CLIENT_SECRET.get_secret_value()
+    )
+    files_http = InternalServiceClient("files", str(settings.FILES_URL), timeout_s=FILES_TIMEOUT_S, token=tokens.token)
+    downloads = PresignedDownloader(urlsplit(str(settings.S3_ENDPOINT)).netloc)
+    s3 = boto3.client(
+        "s3",
+        endpoint_url=str(settings.S3_ENDPOINT),
+        region_name=settings.S3_REGION,
+        aws_access_key_id=settings.S3_ACCESS_KEY_ID.get_secret_value(),
+        aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY.get_secret_value(),
+        config=BotoConfig(
+            s3={"addressing_style": "path" if settings.S3_FORCE_PATH_STYLE else "auto"}, retries={"max_attempts": 2}
+        ),
+    )
+    store = S3ArtifactStore(s3, f"{settings.S3_BUCKET_PREFIX}-artifacts")
+    # No object-store readiness probe: this identity may only read and write objects under artifacts/ (§5.7), not
+    # inspect the bucket. A failed write is a transient failure and the queue retries it.
+    lifecycle.on_shutdown(Stage.POOLS, "files-client", files_http.close)
+    lifecycle.on_shutdown(Stage.POOLS, "downloads", downloads.close)
+    lifecycle.on_shutdown(Stage.POOLS, "service-tokens", tokens.close)
+    service = ProcessFileService(FilesClient(files_http), downloads, store)
+
     amqp = AmqpClient(
         settings.AMQP_URL.get_secret_value(),
         service="aegispulse-doc-extraction",
@@ -58,6 +92,7 @@ async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycl
     await connect_with_retry("rabbitmq", amqp.connect)
     health.add_check("rabbitmq", amqp.ready_check)
     lifecycle.on_shutdown(Stage.CONSUMERS, "rabbitmq", amqp.close)
+    await amqp.consume(QueueName.DOC_EXTRACTION_Q, doc_extraction_handler(service))
 
 
 def _app() -> FastAPI:

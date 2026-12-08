@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 11 — Document ETL & Extraction (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/doc-extraction` (consumer adapter, service, domain, storage) |
-| Status | PENDING |
+| Status | UNIT-VERIFIED (2026-12-08). Open: the integration test, and the runtime runs (compose could not be run on the workstation: Docker's 8 GB is shared with the local k3d cluster and the data stores did not stay up; dev verification through the pipeline is the first runtime proof) |
 | Related NFRs | NFR-02 (idempotency under redelivery and replay), NFR-07 (observability), NFR-11 (startup and shutdown) |
 | Related ADRs | ADR-0004 (outbox), ADR-0009 (pointers on the broker), ADR-0010 (SERVICE tokens), ADR-0017 (service secrets) |
 
@@ -25,17 +25,18 @@
 ## 2. Behavior
 Happy path (`process_file`, one service use case per delivery):
 1. The consumer adapter validates the canonical envelope and the `doc.file.ready` payload, then calls `process_file(envelope)`. Nothing else happens in the adapter.
-2. `files.markProcessing(fileId, extractorVersion)` (idempotent: a file already `PROCESSING` for this version is accepted).
-3. `files.getInternalDownloadUrl(fileId)`, then a streamed download with a size cap (the file's validated size limit, 512 MiB) into a temporary file that is removed afterwards. The sha256 of the downloaded bytes must equal the payload's `sha256`; a mismatch is a permanent failure.
-4. Route by `purpose`: `TRANSACTION_BATCH` goes to the batch use case (slice 11d; until then a permanent failure `UNSUPPORTED_PURPOSE`, never silently skipped). Every other purpose goes to the document path.
-5. Document path in this slice: text from `text/plain`, `text/csv` and `application/json` (preview as text); other content types are a permanent failure `UNSUPPORTED_CONTENT_TYPE` until slice 11b. The result carries event type `OTHER`, no entities, no red flags, and a confidence below the review threshold, so it is recorded as `REVIEW_REQUIRED`: this slice never claims an extraction it did not do.
+2. Route by `purpose` and content type, from the message, before anything is changed: `TRANSACTION_BATCH` belongs to the batch use case (slice 11d) and PDF and HTML to slice 11b. Until those slices exist such a file is **skipped and left `VALIDATED`** (logged and counted): failing a valid file because its extractor is not built yet would be wrong, and it stays downloadable.
+3. `files.markProcessing(fileId, extractorVersion)` (idempotent: a file already `PROCESSING` for this version is accepted; one already `PROCESSED` ends the use case as a duplicate).
+4. `files.getInternalDownloadUrl(fileId)`, then a streamed download with a size cap (512 MiB, the largest object Files accepts). The SHA-256 covers every byte and must equal the payload's `sha256`; only the leading 8 MiB are kept in memory as text (a larger file is recorded as truncated). A mismatch is a permanent failure.
+5. Document path in this slice: text from `text/plain`, `text/csv` and `application/json` (preview as text). The result carries event type `OTHER`, no entities, no red flags, and a confidence below the review threshold, so it is recorded as `REVIEW_REQUIRED`: this slice never claims an extraction it did not do.
 6. Artifacts are written to `artifacts/{tenantId}/{fileId}/{extractorVersion}/text.txt`, `chunks.jsonl` and `extraction.json`. Content is a pure function of the input bytes and the extractor version (no timestamps, sorted keys), so a redelivery writes identical objects.
 7. `files.recordExtractionResult(...)` with the artifact keys. Files persists the artifact row and emits `doc.extraction.completed` or `doc.extraction.review_required` through its outbox (it owns the event; doc-extraction publishes nothing).
 
 Alternate and forbidden paths:
 - **Redelivery and replay (NFR-02):** steps 2, 6 and 7 are idempotent by `(fileId, extractorVersion)`. A redelivered message produces the same artifacts and Files emits a single completion event (its own idempotency; proven there in Phase 5, re-proven here from this side).
 - **Budget:** the whole use case runs under a 120 s deadline. Exceeding it cancels the work and raises a retryable failure; the kit's retry chain (5 s / 30 s / 30 s) and then the DLQ apply. `recordProcessingFailure(retryable=true)` is not called for a timeout that will be retried by the queue; it is called with `retryable=false` when the failure is permanent.
-- **Permanent failures** (hash mismatch, unsupported purpose or content type, file not in a processable state, tenant mismatch between envelope and file): `files.recordProcessingFailure(fileId, reason, retryable=false)`, then the message is acknowledged. The reason is a stable code, never file content.
+- **Permanent failures** (hash mismatch, tenant mismatch between envelope and file): `files.recordProcessingFailure(fileId, reason, retryable=false)`, then the message is acknowledged. The reason is a stable code, never file content.
+- **File gone or not processable** (Files answers 404 or 409 to `markProcessing`, for example a file deleted since the event): skipped and acknowledged; there is nothing to do and nothing to dead-letter.
 - **Dependency failures** (Files unavailable, object store unavailable, token issuance): retryable.
 - **Tenant:** the artifact prefix uses the envelope's `tenantId`; Files rejects a `fileId` of another tenant, which is a permanent failure.
 
@@ -68,7 +69,7 @@ Alternate and forbidden paths:
 | Level | Test name (includes FR id) | Proves |
 |---|---|---|
 | Unit | `test_fr_doc_05_artifact_keys_are_deterministic` | keys and serialized content depend only on input and version |
-| Unit | `test_fr_doc_01_routes_by_purpose_and_content_type` | routing table, unsupported cases are permanent failures |
+| Unit | `test_fr_doc_01_routes_by_purpose_and_content_type`, `test_fr_doc_01_a_file_without_an_extractor_yet_is_left_untouched` | routing table; a file without an extractor is not touched |
 | Unit | `test_fr_doc_01_process_file_calls_files_in_order` | markProcessing → download → artifacts → recordExtractionResult, with fakes |
 | Unit | `test_fr_doc_01_hash_mismatch_is_permanent` | a tampered download is recorded as a failure, no artifacts |
 | Unit | `test_fr_doc_05_budget_exceeded_is_retryable` | the deadline cancels the work and classifies it retryable |

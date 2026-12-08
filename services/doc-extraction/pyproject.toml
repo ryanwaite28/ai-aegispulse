@@ -1,9 +1,9 @@
-# doc-extraction (PROJECT.md §6.1): consumer + parsing/NER/clauses (§2.7). Phase 1e: skeleton (config, logs, traces, probes).
+# doc-extraction (PROJECT.md §6.1): consumer + parsing/NER/clauses (§2.7). Phase 11: extraction consumer and artifacts (FR-DOC-01/05).
 [project]
 name = "doc-extraction"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["aegis-platform", "aegis-contracts", "uvicorn==0.54.0"]
+dependencies = ["aegis-platform", "aegis-contracts", "uvicorn==0.54.0", "boto3==1.44.9"]
 
 [tool.uv.sources]
 aegis-platform = { workspace = true }

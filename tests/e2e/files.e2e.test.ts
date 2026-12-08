@@ -221,7 +221,47 @@ describe("file uploads over the gateway (FR-FILE-01..04)", () => {
         expect({ status: poll.status, error: poll.body.error?.code }).toEqual({ status: 200, error: undefined });
         status = String(poll.body.data?.["status"]);
       }
-      expect(status).toBe("VALIDATED"); // full SHA-256 + clamd scan of 200 MiB
+      // full SHA-256 + clamd scan of 200 MiB passed. A text file then moves on to extraction (FR-DOC-01), so the
+      // poll may already see a later state; every one of them means validation succeeded.
+      expect(["VALIDATED", "PROCESSING", "PROCESSED"]).toContain(status);
     },
   );
+
+  it("FR-DOC-01 / FR-DOC-05 a text file is extracted: VALIDATED → PROCESSED with one artifact record", async () => {
+    const w = await world();
+    const token = w.a.users.ANALYST.token;
+    const body = Buffer.from(`Quarterly  filing ${randomUUID()}\r\nAcme Corp announces results.\n`);
+    const init = await call("POST", "/v1/files/uploads/init", {
+      token,
+      body: {
+        filename: "filing.txt",
+        contentType: "text/plain",
+        sizeBytes: body.length,
+        sha256: createHash("sha256").update(body).digest("hex"),
+        purpose: "FILING",
+        allowDuplicate: true,
+      },
+    });
+    expect(init.status).toBe(201);
+    const data = init.body.data as unknown as { fileId: string; upload: Upload };
+    expect((await fetch(data.upload.url, { method: "PUT", headers: data.upload.headers, body })).status).toBe(200);
+    expect((await call("POST", `/v1/files/uploads/${data.fileId}/complete`, { token })).status).toBe(200);
+    let file: Record<string, unknown> = {};
+    for (let i = 0; i < 120 && file["status"] !== "PROCESSED"; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      file = (await call("GET", `/v1/files/${data.fileId}`, { token })).body.data ?? {};
+      expect(["UPLOADED", "VALIDATED", "PROCESSING", "PROCESSED"]).toContain(file["status"]); // never FAILED
+    }
+    expect(file["status"]).toBe("PROCESSED");
+    const artifacts = file["artifacts"] as Record<string, unknown>[];
+    expect(artifacts).toHaveLength(1);
+    // Nothing is extracted yet beyond the text, so the result asks for review instead of claiming completion. The
+    // artifact keys are internal pointers and are not part of the public view.
+    expect(artifacts[0]).toMatchObject({
+      extractorVersion: expect.stringMatching(/^extract-\d+\.\d+\.\d+$/) as unknown,
+      resultStatus: "REVIEW_REQUIRED",
+      confidence: 0.2,
+      summary: { eventTypeGuess: "OTHER", entityCount: 0, redFlags: [] },
+    });
+  });
 });

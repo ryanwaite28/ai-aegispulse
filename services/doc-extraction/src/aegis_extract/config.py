@@ -1,12 +1,14 @@
 """doc-extraction settings (PROJECT.md §6.9, §10.4): env only, validated once at startup."""
 
-from aegis_platform.config import AmqpSettings, PlatformSettings
+from pydantic import AnyHttpUrl
+
+from aegis_platform.config import AmqpSettings, ObjectStoreSettings, PlatformSettings, ServiceCredentialsSettings
 
 SERVICE = "doc-extraction"
 PORT = 8088  # §5.4
 
 
-class Settings(PlatformSettings, AmqpSettings):
+class Settings(PlatformSettings, AmqpSettings, ServiceCredentialsSettings, ObjectStoreSettings):
     """All variables this runtime reads."""
 
-    pass
+    FILES_URL: AnyHttpUrl

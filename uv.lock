@@ -541,6 +541,7 @@ source = { editable = "services/doc-extraction" }
 dependencies = [
     { name = "aegis-contracts" },
     { name = "aegis-platform" },
+    { name = "boto3" },
     { name = "uvicorn" },
 ]
 
@@ -548,6 +549,7 @@ dependencies = [
 requires-dist = [
     { name = "aegis-contracts", editable = "packages/contracts" },
     { name = "aegis-platform", editable = "packages/py-platform" },
+    { name = "boto3", specifier = "==1.44.9" },
     { name = "uvicorn", specifier = "==0.54.0" },
 ]
 

@@ -12,6 +12,14 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- **FR-DOC-01 / FR-DOC-05: extraction consumer and artifacts (Phase 11, slice 11a).** `services/doc-extraction` consumes `doc.file.ready` and runs one use case per file: mark it processing in Files, download it through Files' presigned URL (streamed, SHA-256 checked against the event, object-store host only, no redirects), write `text.txt`, `chunks.jsonl` and `extraction.json` under `artifacts/{tenantId}/{fileId}/{extractorVersion}/`, and record the result in Files, which emits the completion event.
+  - Artifacts are a pure function of the input and the extractor version, so a redelivery writes identical objects.
+  - The whole use case has a 120 s budget; exceeding it is a retryable failure.
+  - This slice reads `text/plain`, `text/csv` and `application/json`. It extracts nothing beyond the text yet, so every result is recorded as `REVIEW_REQUIRED`, never as a completed extraction.
+  - Files it cannot read yet (PDF, HTML, transaction batches) are skipped and stay `VALIDATED` and downloadable.
+- **Python platform kit: calls to other services' internal actions (`aegis_platform.service_client`, §6.5, FR-TEN-07).** SERVICE tokens from the registry, correlation id and trace context on every call, a per-attempt timeout, retries only for calls marked idempotent, and failure classification for the consumer kit (5xx, 408, 429, timeouts: transient; other 4xx: permanent, with the dependency's error code and never its body). No redirect is followed. doc-extraction is its first user.
+
 ### Docs
 - **Release policy (owner decision 2026-12-08, §9.8 rule 2).** The merge to `main` waits until the full implementation works in dev and exists for the prod deployment. Phases end at `COMPLETE (dev)`; the prod steps of Phase 10 (first `deploy:prod`, prod smoke, rollback, first tag) move to that final release and do not block Phase 11.
 

@@ -70,6 +70,25 @@ class JwtVerifySettings(AegisSettings):
     JWT_AUDIENCE: str = Field(min_length=1)
 
 
+class ServiceCredentialsSettings(AegisSettings):
+    """A runtime that only calls other services (it verifies no inbound token): the registry and its SERVICE login."""
+
+    REGISTRY_URL: AnyHttpUrl
+    SERVICE_CLIENT_ID: str = Field(pattern=r"^svc-[a-z-]+$")
+    SERVICE_CLIENT_SECRET: SecretStr = Field(min_length=16)
+
+
+class ObjectStoreSettings(AegisSettings):
+    """S3-compatible object store for the owning service's prefix (§10.4)."""
+
+    S3_ENDPOINT: AnyHttpUrl
+    S3_REGION: str = Field(min_length=1)
+    S3_FORCE_PATH_STYLE: bool = True
+    S3_ACCESS_KEY_ID: SecretStr
+    S3_SECRET_ACCESS_KEY: SecretStr
+    S3_BUCKET_PREFIX: str = Field(pattern=r"^aegispulse-(local|dev|prod)$")
+
+
 class AuthSettings(JwtVerifySettings):
     """Token verification + the runtime's SERVICE credentials (§10.4, FR-TEN-07)."""
 
