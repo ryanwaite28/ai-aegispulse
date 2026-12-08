@@ -721,8 +721,9 @@ async def test_fr_txn_02_ingestion_down_is_transient_and_other_rejections_stay_p
     body = csv_file(3)
     for error in (TransientError("DEPENDENCY_UNAVAILABLE", "ingestion is down"), PermanentError("FORBIDDEN", "no")):
         files, store = Files(), Store()
+        extraction, job = service(files, Downloads(body=body), store, ingestion=Ingestion(error)), batch_job(body)
         with pytest.raises(type(error)):
-            await service(files, Downloads(body=body), store, ingestion=Ingestion(error)).process_file(batch_job(body))
+            await extraction.process_file(job)
         assert [name for name, _ in files.calls] == ["mark", "url"]  # nothing recorded: the queue decides
         assert store.writes == 0
 
@@ -734,6 +735,7 @@ async def test_fr_txn_02_a_verdict_for_another_number_of_rows_is_not_recorded() 
 
     body = csv_file(3)
     files = Files()
+    extraction, job = service(files, Downloads(body=body), Store(), ingestion=Short()), batch_job(body)
     with pytest.raises(PermanentError, match="another number of rows"):
-        await service(files, Downloads(body=body), Store(), ingestion=Short()).process_file(batch_job(body))
+        await extraction.process_file(job)
     assert [name for name, _ in files.calls] == ["mark", "url"]

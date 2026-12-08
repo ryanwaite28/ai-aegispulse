@@ -95,7 +95,7 @@ export class TransactionBatchService {
         country: v.input.country,
         channel: v.input.channel,
         occurredAt: new Date(v.input.occurredAt),
-        metadata: { ...(v.input.metadata ?? {}) },
+        metadata: { ...v.input.metadata },
         sourceRow: v.rowNumber,
       };
     });

@@ -223,6 +223,7 @@ describe("guarded remote fetch (FR-FILE-11)", () => {
   });
 
   it("FR-FILE-11 a redirect is followed only to an allowed target: a private address, another host or a fourth hop is refused", async () => {
+    let loopHops = 0; // the endless redirect counts its own hops: nothing of the request goes into a header
     handler = (req, res) => {
       if (req.url === "/start") res.writeHead(302, { location: "/moved.pdf", "set-cookie": "session=abc" }).end();
       else if (req.url === "/moved.pdf") res.writeHead(200, { "content-type": "application/pdf" }).end(PDF);
@@ -231,7 +232,7 @@ describe("guarded remote fetch (FR-FILE-11)", () => {
       else if (req.url === "/to-other-host") res.writeHead(301, { location: "https://evil.example.net/x" }).end();
       else if (req.url === "/to-http") res.writeHead(308, { location: "http://files.example.org/x" }).end();
       else if (req.url === "/no-location") res.writeHead(302).end();
-      else res.writeHead(302, { location: `/loop-${String(Number(req.url?.split("-")[1] ?? 0) + 1)}` }).end();
+      else res.writeHead(302, { location: `/loop-${String((loopHops += 1))}` }).end();
     };
     const ok = await fetcher().fetch("https://files.example.org/start", ALLOWED);
     expect(ok.url.pathname).toBe("/moved.pdf");

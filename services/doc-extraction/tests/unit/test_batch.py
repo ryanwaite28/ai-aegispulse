@@ -196,5 +196,6 @@ async def test_fr_txn_02_the_client_treats_an_answer_without_a_verdict_as_transi
     def empty(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": {"rowsAccepted": True}, "meta": {}})
 
+    client = ingestion_client(empty)
     with pytest.raises(TransientError):
-        await ingestion_client(empty).submit_batch(TENANT, FILE, 1, [{}])
+        await client.submit_batch(TENANT, FILE, 1, [{}])

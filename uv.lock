@@ -84,6 +84,9 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+contracts = [
+    { name = "datamodel-code-generator" },
+]
 dev = [
     { name = "boto3" },
     { name = "coverage" },
@@ -115,6 +118,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+contracts = [{ name = "datamodel-code-generator", specifier = "==0.100.0" }]
 dev = [
     { name = "boto3", specifier = "==1.44.9" },
     { name = "coverage", extras = ["toml"], specifier = "==7.17.3" },

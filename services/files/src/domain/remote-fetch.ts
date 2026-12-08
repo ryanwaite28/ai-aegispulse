@@ -141,11 +141,7 @@ export function storedSourceUrl(url: URL): string {
 
 /** A display name from the URL's last path segment, when the caller gave none. */
 export function filenameFromUrl(url: URL): string {
-  const last =
-    url.pathname
-      .split("/")
-      .filter((s) => s !== "")
-      .pop() ?? "";
+  const last = url.pathname.split("/").findLast((s) => s !== "") ?? "";
   try {
     return decodeURIComponent(last);
   } catch {

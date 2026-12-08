@@ -7,7 +7,11 @@ requires-python = ">=3.13,<3.14"
 dependencies = ["aegis-contracts", "aegis-platform", "risk-scoring", "sensitivity-scanner", "doc-extraction", "data-intel"]
 
 [dependency-groups]
+# The contract job installs this group alone (ci/contract.sh): it runs on Alpine, where the workspace's scientific
+# packages have no wheels.
+contracts = ["datamodel-code-generator==0.100.0"]
 dev = [
+  { include-group = "contracts" },
   "ruff==0.17.6",
   "mypy==2.4.1",
   "pytest==9.2.0",
@@ -18,7 +22,6 @@ dev = [
   "requests==2.34.2",
   "pyyaml==6.0.4",
   "types-PyYAML==6.0.12.20261122",
-  "datamodel-code-generator==0.100.0",
   "jsonschema[format]==4.26.0",
   "types-jsonschema==4.26.0.20261006",
   "pytest-asyncio==1.5.0",

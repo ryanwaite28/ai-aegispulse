@@ -27,7 +27,7 @@ export const transactionShape = z
     accountId: z.string().min(1).max(64),
     counterpartyId: z.string().min(1).max(64),
     counterpartyName: z.string().min(1).max(200),
-    amount: z.string().regex(/^(?=.*[1-9])[0-9]{1,18}\.[0-9]{2,4}$/, "decimal string > 0 with 2–4 decimals"),
+    amount: z.string().regex(/^(?=.*[1-9])\d{1,18}\.\d{2,4}$/, "decimal string > 0 with 2–4 decimals"),
     currency: z.string().regex(/^[A-Z]{3}$/, "three upper-case letters (ISO 4217)"),
     country: z.string().regex(/^[A-Z]{2}$/, "two upper-case letters (ISO 3166-1 alpha-2)"),
     channel: z.enum(["WIRE", "ACH", "CARD", "CRYPTO", "INTERNAL"]),
