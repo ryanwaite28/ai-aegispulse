@@ -53,12 +53,15 @@ def test_a_built_record_validates_and_returns_the_dev_digests() -> None:
 
 def test_markers_must_all_be_present_for_this_commit(tmp_path: Path) -> None:
     assert rr.read_markers(markers(tmp_path / "ok"), SHA) == VERIFIED
+    no_zap = markers(tmp_path / "nozap", skip="zap")
     with pytest.raises(rr.IncompleteError, match="zap"):
-        rr.read_markers(markers(tmp_path / "nozap", skip="zap"), SHA)
+        rr.read_markers(no_zap, SHA)
+    other_commit = markers(tmp_path / "old", sha=OTHER)  # another commit's passes do not count
     with pytest.raises(rr.IncompleteError, match="smoke, netpol, zap"):
-        rr.read_markers(markers(tmp_path / "old", sha=OTHER), SHA)  # another commit's passes do not count
+        rr.read_markers(other_commit, SHA)
+    missing = tmp_path / "missing"
     with pytest.raises(rr.IncompleteError):
-        rr.read_markers(tmp_path / "missing", SHA)
+        rr.read_markers(missing, SHA)
 
 
 @pytest.mark.parametrize(
@@ -95,8 +98,9 @@ def test_build_refuses_a_release_file_that_is_not_this_commits_dev_release(
     ],
 )
 def test_validate_refuses_every_claim_that_does_not_hold(changes: dict[str, Any], message: str) -> None:
+    changed = record(**changes)
     with pytest.raises(rr.RecordError, match=message):
-        rr.validate(record(**changes), SHA, NAMES, REGISTRY)
+        rr.validate(changed, SHA, NAMES, REGISTRY)
 
 
 def test_validate_refuses_things_that_are_not_records() -> None:

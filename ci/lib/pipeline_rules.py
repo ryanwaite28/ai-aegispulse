@@ -31,20 +31,24 @@ RESERVED = {"stages", "workflow", "default", "variables", "include", "image", "s
 PROD_STAGES = {"deploy-prod", "verify-prod"}
 
 FEATURE = "feature/project"
+FEATURE_PUSH = "feature push"
+HOTFIX_PUSH = "hotfix push"
+DEPLOY_PROD = "deploy:prod"
+PROD = "prod"
 SCENARIOS: dict[str, dict[str, str]] = {
     "main push": {"CI_COMMIT_BRANCH": "main", "CI_PIPELINE_SOURCE": "push"},
     "main schedule": {"CI_COMMIT_BRANCH": "main", "CI_PIPELINE_SOURCE": "schedule"},
     "main web": {"CI_COMMIT_BRANCH": "main", "CI_PIPELINE_SOURCE": "web"},
     "tag": {"CI_COMMIT_TAG": "v1.2.3", "CI_PIPELINE_SOURCE": "push"},
-    "feature push": {"CI_COMMIT_BRANCH": FEATURE, "CI_PIPELINE_SOURCE": "push"},
+    FEATURE_PUSH: {"CI_COMMIT_BRANCH": FEATURE, "CI_PIPELINE_SOURCE": "push"},
     "feature schedule": {"CI_COMMIT_BRANCH": FEATURE, "CI_PIPELINE_SOURCE": "schedule"},
     "feature web": {"CI_COMMIT_BRANCH": FEATURE, "CI_PIPELINE_SOURCE": "web"},
     "feature full": {"CI_COMMIT_BRANCH": FEATURE, "CI_PIPELINE_SOURCE": "push", "FULL_PIPELINE": "1"},
-    "hotfix push": {"CI_COMMIT_BRANCH": "hotfix/1", "CI_PIPELINE_SOURCE": "push"},
+    HOTFIX_PUSH: {"CI_COMMIT_BRANCH": "hotfix/1", "CI_PIPELINE_SOURCE": "push"},
     "merge request": {"CI_PIPELINE_SOURCE": "merge_request_event"},
     "other branch": {"CI_COMMIT_BRANCH": "spike/x", "CI_PIPELINE_SOURCE": "push"},
 }
-DEV_KINDS = {"feature push", "feature schedule", "feature web", "feature full", "hotfix push"}
+DEV_KINDS = {FEATURE_PUSH, "feature schedule", "feature web", "feature full", HOTFIX_PUSH}
 PROD_KINDS = {"main push", "main schedule", "main web", "tag"}
 NO_ENVIRONMENT_KINDS = {"merge request", "other branch"}
 
@@ -72,25 +76,33 @@ def _construct_reference(loader: yaml.SafeLoader, node: yaml.Node) -> _Reference
 _Loader.add_constructor("!reference", _construct_reference)
 
 
+def _target(reference: _Reference, root: Mapping[str, Any]) -> Any:
+    target: Any = root
+    for part in reference.path:
+        if not isinstance(target, Mapping) or part not in target:
+            raise RulesError(f"!reference {reference.path} does not exist")
+        target = target[part]
+    return target
+
+
+def _resolve_list(items: list[Any], root: Mapping[str, Any]) -> list[Any]:
+    out: list[Any] = []
+    for item in items:
+        resolved = _resolve(item, root)
+        if isinstance(item, _Reference) and isinstance(resolved, list):
+            out.extend(resolved)  # GitLab flattens a referenced list into the list that holds it
+        else:
+            out.append(resolved)
+    return out
+
+
 def _resolve(node: Any, root: Mapping[str, Any]) -> Any:
     if isinstance(node, _Reference):
-        target: Any = root
-        for part in node.path:
-            if not isinstance(target, Mapping) or part not in target:
-                raise RulesError(f"!reference {node.path} does not exist")
-            target = target[part]
-        return _resolve(target, root)
+        return _resolve(_target(node, root), root)
     if isinstance(node, dict):
         return {key: _resolve(value, root) for key, value in node.items()}
     if isinstance(node, list):
-        out: list[Any] = []
-        for item in node:
-            resolved = _resolve(item, root)
-            if isinstance(item, _Reference) and isinstance(resolved, list):
-                out.extend(resolved)  # GitLab flattens a referenced list into the list that holds it
-            else:
-                out.append(resolved)
-        return out
+        return _resolve_list(node, root)
     return node
 
 
@@ -292,11 +304,11 @@ def _definition_problems(jobs: Mapping[str, Mapping[str, Any]]) -> list[str]:
     """What is wrong whatever the kind of pipeline: prod stages and the prod environment belong together."""
     problems = []
     for name, job in jobs.items():
-        if job.get("stage") in PROD_STAGES and environment_name(job) != "prod":
+        if job.get("stage") in PROD_STAGES and environment_name(job) != PROD:
             problems.append(f"{name}: a job of stage {job['stage']} must declare the prod environment")
-        if environment_name(job) == "prod" and job.get("stage") not in PROD_STAGES:
+        if environment_name(job) == PROD and job.get("stage") not in PROD_STAGES:
             problems.append(f"{name}: the prod environment belongs to the prod stages only")
-    if "deploy:prod" not in jobs or "deploy:dev" not in jobs:
+    if DEPLOY_PROD not in jobs or "deploy:dev" not in jobs:
         problems.append("deploy:dev and deploy:prod must both be defined")
     return problems
 
@@ -313,7 +325,7 @@ def _job_problems(
     environment = environment_name(job)
     if touches_dev(name, job) and kind not in DEV_KINDS:
         problems.append(f"{name} touches dev outside feature/project and hotfix/*")
-    if environment == "prod" and kind not in PROD_KINDS:
+    if environment == PROD and kind not in PROD_KINDS:
         problems.append(f"{name} touches prod outside main and v* tags")
     if name.startswith("build:") and kind in PROD_KINDS:
         problems.append(f"{name} builds an image on the release line")
@@ -325,7 +337,7 @@ def _job_problems(
 def _deploy_prod_problems(kind: str, included: Mapping[str, str]) -> list[str]:
     if kind not in PROD_KINDS:
         return []
-    when = included.get("deploy:prod")
+    when = included.get(DEPLOY_PROD)
     if when is None:
         return ["deploy:prod is missing"]
     if kind != "tag" and when != "manual":
@@ -342,7 +354,7 @@ def _pipeline_problems(doc: Mapping[str, Any], kind: str, changes_match: bool) -
     problems = []
     for name in included:
         problems += _job_problems(kind, name, jobs[name], included, set(jobs))
-    if "deploy:prod" in jobs:
+    if DEPLOY_PROD in jobs:
         problems += _deploy_prod_problems(kind, included)
     return [f"{label}: {problem}" for problem in problems]
 
@@ -354,7 +366,7 @@ def check(doc: Mapping[str, Any]) -> list[str]:
         for changes_match in (True, False):
             problems += _pipeline_problems(doc, kind, changes_match)
     # the dev class must not be empty, or the checks above prove nothing
-    for kind in ("feature push", "hotfix push"):
+    for kind in (FEATURE_PUSH, HOTFIX_PUSH):
         included = pipeline(doc, SCENARIOS[kind], changes_match=True) or {}
         if not any(touches_dev(name, jobs[name]) for name in included):
             problems.append(f"{kind}: no job touches dev (deploy:dev lost its rule?)")

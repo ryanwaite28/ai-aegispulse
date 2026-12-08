@@ -265,6 +265,8 @@ RELEASE
   sed -i.bak 's/"zap": "3"/"zap": "4"/' "$store/$sha/dev.json"
   expect_says "release-record: a record changed after signing is refused" 1 "signature check failed" rrrun "$sha" "$rr/keys" fetch
   expect "release-record: a refused fetch writes no digests" 1 test -e "$rr/repo/ci-out/digests/gateway"
+elif [[ -n "${CI:-}" ]]; then # the pipeline installs cosign for check:guardrails: never skip there
+  fail=$((fail+1)); echo "FAIL - release-record: cosign is missing in CI (12 cases not run)"
 else
   echo "skip - release-record: cosign is not installed here (12 cases not run)"
 fi

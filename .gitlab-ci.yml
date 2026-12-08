@@ -270,6 +270,9 @@ lint:java:
 check:guardrails:
   <<: *python
   stage: lint
+  before_script: # curl and cosign: the promotion-record and prod-smoke self-tests sign and verify for real here
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
+    - INSTALL_ONLY="cosign" ./ci/install-k8s-tools.sh
   script:
     - ./ci/check-boundaries.sh
     - ./ci/check-migrations.sh
@@ -857,6 +860,7 @@ drill:dev:rollback:
 # §9.2 / ADR-0026 promotion record: once smoke, netpol and ZAP have all passed for this commit, the digest set dev runs
 # is signed with the project key and stored per commit (ci/release-record.sh). It is the only thing deploy:prod accepts.
 # Exit 2 = a verification did not run or pass (for example MB-21 missing): nothing is recorded, shown as a warning.
+# allow_failure until its first runs have passed on the cluster (the package registry path is new); then exit 2 only.
 record:dev:release:
   <<: *deploy_tools
   stage: verify-dev
@@ -864,8 +868,7 @@ record:dev:release:
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
     - INSTALL_ONLY="cosign" ./ci/install-k8s-tools.sh
-  allow_failure:
-    exit_codes: [2]
+  allow_failure: true
   rules:
     - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
