@@ -23,5 +23,7 @@ export const configSchema = platformEnvSchema
     // FR-WHK-01: KEK wrapping webhook-secret data keys (Infisical /ingestion; local: ensure-local-vars.sh)
     INGESTION_KEK_BASE64: z.string().min(1, "is required"),
     INGESTION_KEK_VERSION: z.coerce.number().int().min(1).default(1),
+    // FR-WHK-06: files.registerRemoteFile for webhook attachments
+    FILES_URL: z.url().default("http://files:8082"),
   });
 export type Config = z.output<typeof configSchema>;

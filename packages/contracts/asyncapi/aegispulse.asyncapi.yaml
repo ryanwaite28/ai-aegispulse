@@ -1600,6 +1600,86 @@ operations:
     x-aegis-prefetch: 4
     x-aegis-retry-tiers: 1s/5s/30s
     x-aegis-dlq: files.validation.q.dlq
+  ingestion.attachments.q.external.regulatory.published:
+    action: receive
+    channel:
+      $ref: "#/channels/external.regulatory.published"
+    title: ingestion.attachments.q consumes external.regulatory.published (binding external.#, FR-WHK-06)
+    messages:
+      - $ref: "#/channels/external.regulatory.published/messages/external.regulatory.published"
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: 0.3.0
+    x-aegis-consumer: ingestion
+    x-aegis-queue: ingestion.attachments.q
+    x-aegis-prefetch: 2
+    x-aegis-retry-tiers: 5s/30s/30s
+    x-aegis-dlq: ingestion.attachments.q.dlq
+  ingestion.attachments.q.external.ipo.filed:
+    action: receive
+    channel:
+      $ref: "#/channels/external.ipo.filed"
+    title: ingestion.attachments.q consumes external.ipo.filed (binding external.#, FR-WHK-06)
+    messages:
+      - $ref: "#/channels/external.ipo.filed/messages/external.ipo.filed"
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: 0.3.0
+    x-aegis-consumer: ingestion
+    x-aegis-queue: ingestion.attachments.q
+    x-aegis-prefetch: 2
+    x-aegis-retry-tiers: 5s/30s/30s
+    x-aegis-dlq: ingestion.attachments.q.dlq
+  ingestion.attachments.q.external.acquisition.announced:
+    action: receive
+    channel:
+      $ref: "#/channels/external.acquisition.announced"
+    title: ingestion.attachments.q consumes external.acquisition.announced (binding external.#, FR-WHK-06)
+    messages:
+      - $ref: "#/channels/external.acquisition.announced/messages/external.acquisition.announced"
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: 0.3.0
+    x-aegis-consumer: ingestion
+    x-aegis-queue: ingestion.attachments.q
+    x-aegis-prefetch: 2
+    x-aegis-retry-tiers: 5s/30s/30s
+    x-aegis-dlq: ingestion.attachments.q.dlq
+  ingestion.attachments.q.external.market.alert:
+    action: receive
+    channel:
+      $ref: "#/channels/external.market.alert"
+    title: ingestion.attachments.q consumes external.market.alert (binding external.#, FR-WHK-06)
+    messages:
+      - $ref: "#/channels/external.market.alert/messages/external.market.alert"
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: 0.3.0
+    x-aegis-consumer: ingestion
+    x-aegis-queue: ingestion.attachments.q
+    x-aegis-prefetch: 2
+    x-aegis-retry-tiers: 5s/30s/30s
+    x-aegis-dlq: ingestion.attachments.q.dlq
+  ingestion.attachments.q.external.compliance.disclosed:
+    action: receive
+    channel:
+      $ref: "#/channels/external.compliance.disclosed"
+    title: ingestion.attachments.q consumes external.compliance.disclosed (binding external.#, FR-WHK-06)
+    messages:
+      - $ref: "#/channels/external.compliance.disclosed/messages/external.compliance.disclosed"
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: 0.3.0
+    x-aegis-consumer: ingestion
+    x-aegis-queue: ingestion.attachments.q
+    x-aegis-prefetch: 2
+    x-aegis-retry-tiers: 5s/30s/30s
+    x-aegis-dlq: ingestion.attachments.q.dlq
   doc.extraction.q.doc.file.ready:
     action: receive
     channel:

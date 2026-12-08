@@ -17,7 +17,8 @@ tags:
     description: AegisPulse Ingestion internal API
 security:
   - bearerJwt: []
-x-aegis-consumer-actions: []
+x-aegis-consumer-actions:
+  - processDeliveryAttachments
 paths:
   /internal/v1/ingestWebhookDelivery:
     post:

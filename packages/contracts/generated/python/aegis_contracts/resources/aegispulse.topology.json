@@ -176,6 +176,56 @@
       "fr": ["FR-MSG-02"]
     },
     {
+      "name": "ingestion.attachments.q",
+      "owner": "ingestion",
+      "type": "quorum",
+      "durable": true,
+      "prefetch": 2,
+      "retryTiers": ["5s", "30s", "30s"],
+      "deadLetterQueue": "ingestion.attachments.q.dlq",
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 10
+      },
+      "fr": ["FR-WHK-06"]
+    },
+    {
+      "name": "ingestion.attachments.q.retry.5s",
+      "owner": "ingestion",
+      "type": "classic",
+      "durable": true,
+      "role": "retry",
+      "arguments": {
+        "x-message-ttl": 5000,
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "ingestion.attachments.q"
+      }
+    },
+    {
+      "name": "ingestion.attachments.q.retry.30s",
+      "owner": "ingestion",
+      "type": "classic",
+      "durable": true,
+      "role": "retry",
+      "arguments": {
+        "x-message-ttl": 30000,
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "ingestion.attachments.q"
+      }
+    },
+    {
+      "name": "ingestion.attachments.q.dlq",
+      "owner": "ingestion",
+      "type": "quorum",
+      "durable": true,
+      "role": "dlq",
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-max-length": 100000,
+        "x-overflow": "reject-publish"
+      }
+    },
+    {
       "name": "files.validation.q",
       "owner": "files",
       "type": "quorum",
@@ -833,6 +883,26 @@
     },
     {
       "exchange": "aegispulse.ingress",
+      "queue": "ingestion.attachments.q",
+      "routingKey": "external.#"
+    },
+    {
+      "exchange": "aegispulse.retry",
+      "queue": "ingestion.attachments.q.retry.5s",
+      "routingKey": "ingestion.attachments.q.retry.5s"
+    },
+    {
+      "exchange": "aegispulse.retry",
+      "queue": "ingestion.attachments.q.retry.30s",
+      "routingKey": "ingestion.attachments.q.retry.30s"
+    },
+    {
+      "exchange": "aegispulse.dlx",
+      "queue": "ingestion.attachments.q.dlq",
+      "routingKey": "ingestion.attachments.q"
+    },
+    {
+      "exchange": "aegispulse.ingress",
       "queue": "files.validation.q",
       "routingKey": "file.uploaded"
     },
@@ -1157,7 +1227,7 @@
     {
       "name": "svc_ingestion",
       "service": "ingestion",
-      "queuePrefix": null,
+      "queuePrefix": "ingestion",
       "publishes": [
         {
           "exchange": "aegispulse.ingress",

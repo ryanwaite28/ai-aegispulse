@@ -79,8 +79,8 @@ class GeneratedContractsTest {
     assertThat(ExchangeName.values()).hasSize(6);
     assertThat(Topology.RETRY_EXCHANGE.wireName()).isEqualTo("aegispulse.retry");
     assertThat(Topology.DEAD_LETTER_EXCHANGE.wireName()).isEqualTo("aegispulse.dlx");
-    assertThat(QueueName.values()).hasSize(58);
-    assertThat(Topology.WORK_QUEUES).hasSize(13);
+    assertThat(QueueName.values()).hasSize(62);
+    assertThat(Topology.WORK_QUEUES).hasSize(14);
     assertThat(Topology.policy(QueueName.FILES_VALIDATION_Q))
         .isEqualTo(
             new Topology.QueuePolicy(

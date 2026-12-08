@@ -19,6 +19,7 @@ public final class Topology {
       java.util.Map.entry(QueueName.EVENTS_CLASSIFICATION_Q, new QueuePolicy(QueueName.EVENTS_CLASSIFICATION_Q, 5, java.util.List.of("1s", "5s", "30s"), true)),
       java.util.Map.entry(QueueName.EVENTS_DEADLETTER_Q, new QueuePolicy(QueueName.EVENTS_DEADLETTER_Q, 20, java.util.List.of(), false)),
       java.util.Map.entry(QueueName.FILES_VALIDATION_Q, new QueuePolicy(QueueName.FILES_VALIDATION_Q, 4, java.util.List.of("1s", "5s", "30s"), true)),
+      java.util.Map.entry(QueueName.INGESTION_ATTACHMENTS_Q, new QueuePolicy(QueueName.INGESTION_ATTACHMENTS_Q, 2, java.util.List.of("5s", "30s", "30s"), true)),
       java.util.Map.entry(QueueName.INTEL_FACTS_Q, new QueuePolicy(QueueName.INTEL_FACTS_Q, 50, java.util.List.of("1s", "5s", "30s"), true)),
       java.util.Map.entry(QueueName.ORCHESTRATOR_CORRELATION_REQUEST_Q, new QueuePolicy(QueueName.ORCHESTRATOR_CORRELATION_REQUEST_Q, 10, java.util.List.of("1s", "5s", "30s"), true)),
       java.util.Map.entry(QueueName.ORCHESTRATOR_CORRELATION_Q, new QueuePolicy(QueueName.ORCHESTRATOR_CORRELATION_Q, 10, java.util.List.of("1s", "5s", "30s"), true)),

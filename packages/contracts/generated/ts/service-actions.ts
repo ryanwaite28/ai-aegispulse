@@ -60,6 +60,7 @@ export type ServiceAction =
   | { service: "ingestion"; action: "submitTransaction"; payload: IngestionApi["schemas"]["SubmitTransactionInput"] }
   | { service: "ingestion"; action: "submitTransactionBatch"; payload: IngestionApi["schemas"]["SubmitTransactionBatchInput"] }
   | { service: "ingestion"; action: "getTransaction"; payload: IngestionApi["schemas"]["GetTransactionInput"] }
+  | { service: "ingestion"; action: "processDeliveryAttachments"; payload: { envelope: CanonicalEnvelope } }
   | { service: "files"; action: "initUpload"; payload: FilesApi["schemas"]["InitUploadInput"] }
   | { service: "files"; action: "completeUpload"; payload: FilesApi["schemas"]["CompleteUploadInput"] }
   | { service: "files"; action: "abortUpload"; payload: FilesApi["schemas"]["AbortUploadInput"] }
@@ -181,6 +182,7 @@ export const SERVICE_ACTIONS = [
   { service: "ingestion", action: "submitTransaction", transport: "http", method: "POST", path: "/internal/v1/submitTransaction" },
   { service: "ingestion", action: "submitTransactionBatch", transport: "http", method: "POST", path: "/internal/v1/submitTransactionBatch" },
   { service: "ingestion", action: "getTransaction", transport: "http", method: "POST", path: "/internal/v1/getTransaction" },
+  { service: "ingestion", action: "processDeliveryAttachments", transport: "consumer" },
   { service: "files", action: "initUpload", transport: "http", method: "POST", path: "/internal/v1/initUpload" },
   { service: "files", action: "completeUpload", transport: "http", method: "POST", path: "/internal/v1/completeUpload" },
   { service: "files", action: "abortUpload", transport: "http", method: "POST", path: "/internal/v1/abortUpload" },

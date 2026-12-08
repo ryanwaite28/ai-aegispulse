@@ -28,5 +28,6 @@
 | [0024](0024-ci-quality-reporting-shared-services.md) | CI quality reporting to the shared homelab SonarQube, DefectDojo and Allure (GitLab variables; in-cluster endpoints; reporting is not a gate) | Accepted |
 | [0025](0025-ci-integration-tests-kubedock.md) | Integration suites in CI through kubedock (Testcontainers without a Docker daemon; dedicated namespace and ServiceAccount) | Accepted |
 | [0026](0026-signed-promotion-record.md) | Signed promotion record: prod deploys only the digest set dev verified for the commit (cosign-signed, stored per commit; pipeline-rule guardrail) | Accepted |
+| [0027](0027-ingestion-consumes-its-own-events-for-attachments.md) | Ingestion handles webhook attachments from its own queue `ingestion.attachments.q` (after the delivery, never inside the webhook request) | Accepted |
 
 New ADRs: copy `0000-template.md`, take the next number, and amend `PROJECT.md` in the same MR (`/new-adr`).

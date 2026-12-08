@@ -2,7 +2,7 @@
 // No business logic here: services own it; adapters only parse and dispatch.
 import { AmqpPublisher, amqpReadyCheck, createAmqpClient } from "@aegispulse/ts-platform/amqp";
 import { JwtVerifier } from "@aegispulse/ts-platform/auth";
-import { registryAccess } from "@aegispulse/ts-platform/http-client";
+import { InternalServiceClient, registryAccess } from "@aegispulse/ts-platform/http-client";
 import { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
 import { buildVersion } from "@aegispulse/ts-platform/build-info";
 import { ConfigError, loadConfig } from "@aegispulse/ts-platform/config";
@@ -18,6 +18,7 @@ import { createLogger } from "@aegispulse/ts-platform/logging";
 import { IdempotencyRepository } from "@aegispulse/ts-platform/idempotency";
 import { OutboxRelay, OutboxRepository } from "@aegispulse/ts-platform/outbox";
 import { startTelemetry } from "@aegispulse/ts-platform/telemetry";
+import { consumeDeliveryAttachments } from "./adapters/amqp/attachments.consumer.js";
 import { registerMaintenanceRoutes } from "./adapters/http/maintenance.routes.js";
 import { registerTransactionRoutes } from "./adapters/http/transactions.routes.js";
 import { TransactionRepository } from "./db/transactions.repository.js";
@@ -29,6 +30,8 @@ import { registerWebhookSourceRoutes } from "./adapters/http/webhook-sources.rou
 import { WebhookMaintenanceRepository } from "./db/webhook-maintenance.repository.js";
 import { WebhookDeliveryRepository } from "./db/webhook-deliveries.repository.js";
 import { IngestWebhookUseCase } from "./service/orchestrators/ingest-webhook.usecase.js";
+import { ProcessDeliveryAttachmentsUseCase } from "./service/orchestrators/process-delivery-attachments.usecase.js";
+import { FilesRemoteFiles, S3RawBodyReader } from "./storage/attachments-infra.js";
 import { RedisNonceStore, RegistryTenantStatus, S3RawStore, S3RawSweeper } from "./storage/webhook-infra.js";
 import { WebhookMaintenanceService } from "./service/webhook-maintenance.service.js";
 import { WebhookSourceRepository } from "./db/webhook-sources.repository.js";
@@ -67,7 +70,7 @@ async function main(): Promise<void> {
     url: config.AMQP_URL,
     service: `aegispulse-${SERVICE}`,
     logger,
-    consumes: [],
+    consumes: ["ingestion.attachments.q"],
     publishesTo: ["aegispulse.ingress", "aegispulse.intelligence"],
     defaultPrefetch: config.AMQP_PREFETCH_DEFAULT,
   });
@@ -113,6 +116,24 @@ async function main(): Promise<void> {
     logger,
   });
 
+  // FR-WHK-06: attachments are handled after the delivery, from the service's own queue (ADR-0027). The timeout
+  // covers the 30 s Files allows itself for one fetch (FR-FILE-11); a repeat is the queue's decision, not the client's.
+  const files = new InternalServiceClient("files", {
+    name: "files",
+    baseUrl: config.FILES_URL,
+    timeoutMs: 40_000,
+    maxRetries: 0,
+    serviceToken: tokens.token,
+  });
+  lifecycle.onShutdown("pools", "files", () => files.close());
+  const attachments = new ProcessDeliveryAttachmentsUseCase({
+    pool: pg,
+    deliveries: new WebhookDeliveryRepository(),
+    raw: new S3RawBodyReader(s3, bucketName(config)),
+    files: new FilesRemoteFiles(files),
+    logger,
+  });
+
   const maintenance = new WebhookMaintenanceService({
     pool: pg,
     repository: new WebhookMaintenanceRepository(),
@@ -140,6 +161,7 @@ async function main(): Promise<void> {
     new TransactionService(transactionDeps),
     new TransactionBatchService(transactionDeps),
   );
+  consumeDeliveryAttachments(amqp, logger, attachments);
   await app.listen({ host: "0.0.0.0", port: PORT });
   lifecycle
     .onShutdown("http", "fastify", () => app.close())

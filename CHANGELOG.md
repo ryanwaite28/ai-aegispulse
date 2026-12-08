@@ -13,6 +13,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **FR-WHK-06 webhook attachments (Phase 11 slice 11e2, ADR-0027, [spec](docs/specs/FR-WHK-06-FR-FILE-11-remote-attachments.md)).** After a delivery is accepted, Ingestion handles its attachments from its own queue `ingestion.attachments.q`: an attachment on an allowlisted host is requested from Files (which fetches under the SSRF guard), any other is noted `attachment_rejected` and never requested. The delivery list shows one note per attachment (`registered` with the file id, `attachment_rejected`, or `failed` with a fixed reason), never the URL.
+  - The webhook still answers 202 without waiting. A Files outage is retried by the queue and ends in the DLQ; a repeat registers no second file (key `attachment:{deliveryUuid}:{index}`).
+  - New: queue with retry tiers and DLQ in the contract topology, `svc_ingestion` broker grants for its own queues (🛑 MB-09 is run again per environment), `FILES_URL` for ingestion, `tests/security/ssrf.spec.ts` through the deployed stack.
+  - Verified on the workstation: unit suites and one integration test through a real broker with the generated grants, PostgreSQL and the object store. Not yet on dev.
 - **FR-FILE-11 remote files with the SSRF guard (Phase 11 slice 11e1, [spec](docs/specs/FR-WHK-06-FR-FILE-11-remote-attachments.md)).** `files.registerRemoteFile` fetches an attachment or connector document and stores it at `UPLOADED`, from where validation and extraction treat it like an upload.
   - **The guard:** `https` on port 443 only, no credentials in the URL, the host by name and on the caller's allowlist. Every address the name resolves to must be public (IPv4 and IPv6; loopback, private, link-local with the metadata address, carrier NAT, unique-local, mapped and tunnelled forms are refused). The connection is pinned to the checked address and the peer is checked again once connected.
   - **Limits:** at most three redirects, each held to the same rules; one 30 s deadline; 64 MiB; a fixed set of request headers, so no credential or cookie is forwarded.
@@ -53,6 +57,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **Python platform kit: calls to other services' internal actions (`aegis_platform.service_client`, §6.5, FR-TEN-07).** SERVICE tokens from the registry, correlation id and trace context on every call, a per-attempt timeout, retries only for calls marked idempotent, and failure classification for the consumer kit (5xx, 408, 429, timeouts: transient; other 4xx: permanent, with the dependency's error code and never its body). No redirect is followed. doc-extraction is its first user.
 
 ### Docs
+- **ADR-0027** and `PROJECT.md` amendment (§4.4.1, §5.5, §6.2, §10.4): webhook attachments are handled from Ingestion's own queue (owner decision, option A).
 - **PROJECT.md §6.2, §10.4 (FR-TXN-02 clarifications).** The `submitTransactionBatch` payload carries `tenantId` (a SERVICE token names no tenant, and Ingestion cannot read a file's owner) and free-form `rows` that Ingestion validates one by one; `INGESTION_URL` is also read by doc-extraction. Contract: `SubmitTransactionBatchInput`.
 - **Release policy (owner decision 2026-12-08, §9.8 rule 2).** The merge to `main` waits until the full implementation works in dev and exists for the prod deployment. Phases end at `COMPLETE (dev)`; the prod steps of Phase 10 (first `deploy:prod`, prod smoke, rollback, first tag) move to that final release and do not block Phase 11.
 

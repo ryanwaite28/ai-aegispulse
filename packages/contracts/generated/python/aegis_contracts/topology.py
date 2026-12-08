@@ -36,6 +36,10 @@ class QueueName(StrEnum):
     FILES_VALIDATION_Q_RETRY_1S = "files.validation.q.retry.1s"
     FILES_VALIDATION_Q_RETRY_30S = "files.validation.q.retry.30s"
     FILES_VALIDATION_Q_RETRY_5S = "files.validation.q.retry.5s"
+    INGESTION_ATTACHMENTS_Q = "ingestion.attachments.q"
+    INGESTION_ATTACHMENTS_Q_DLQ = "ingestion.attachments.q.dlq"
+    INGESTION_ATTACHMENTS_Q_RETRY_30S = "ingestion.attachments.q.retry.30s"
+    INGESTION_ATTACHMENTS_Q_RETRY_5S = "ingestion.attachments.q.retry.5s"
     INTEL_FACTS_Q = "intel.facts.q"
     INTEL_FACTS_Q_DLQ = "intel.facts.q.dlq"
     INTEL_FACTS_Q_RETRY_1S = "intel.facts.q.retry.1s"
@@ -100,6 +104,7 @@ WORK_QUEUES: dict[QueueName, QueuePolicy] = {
     QueueName.EVENTS_CLASSIFICATION_Q: QueuePolicy(QueueName.EVENTS_CLASSIFICATION_Q, 5, ("1s", "5s", "30s"), True),
     QueueName.EVENTS_DEADLETTER_Q: QueuePolicy(QueueName.EVENTS_DEADLETTER_Q, 20, (), False),
     QueueName.FILES_VALIDATION_Q: QueuePolicy(QueueName.FILES_VALIDATION_Q, 4, ("1s", "5s", "30s"), True),
+    QueueName.INGESTION_ATTACHMENTS_Q: QueuePolicy(QueueName.INGESTION_ATTACHMENTS_Q, 2, ("5s", "30s", "30s"), True),
     QueueName.INTEL_FACTS_Q: QueuePolicy(QueueName.INTEL_FACTS_Q, 50, ("1s", "5s", "30s"), True),
     QueueName.ORCHESTRATOR_CORRELATION_REQUEST_Q: QueuePolicy(QueueName.ORCHESTRATOR_CORRELATION_REQUEST_Q, 10, ("1s", "5s", "30s"), True),
     QueueName.ORCHESTRATOR_CORRELATION_Q: QueuePolicy(QueueName.ORCHESTRATOR_CORRELATION_Q, 10, ("1s", "5s", "30s"), True),

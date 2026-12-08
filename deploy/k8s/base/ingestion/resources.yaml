@@ -25,6 +25,7 @@ metadata:
     aegispulse.io/runtime: node
     aegispulse.io/tier: stateless
 data:
+  FILES_URL: http://aegispulse-files:8082
   INGESTION_KEK_VERSION: "1"
   PG_DATABASE: aegispulse
   PG_HOST: aegispulse-postgres

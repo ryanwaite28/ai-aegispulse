@@ -332,6 +332,7 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_INGESTION_SECRET_KEY:?run make env}
       S3_BUCKET_PREFIX: aegispulse-local
       REGISTRY_URL: http://registry:8084
+      FILES_URL: http://files:8082
       JWT_ISSUER: aegispulse-registry
       JWT_AUDIENCE: aegispulse
       SERVICE_CLIENT_ID: svc-ingestion

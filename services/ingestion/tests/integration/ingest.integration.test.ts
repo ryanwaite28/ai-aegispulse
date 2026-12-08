@@ -1,6 +1,7 @@
 // FR-WHK-02..05 end to end inside ingestion, against real PostgreSQL (svc_ingestion, RLS), Redis (ingestion ACL user),
 // SeaweedFS (ingestion's prefix-restricted identity) and RabbitMQ (contract topology, configure-'^$' runtime user).
-// Tenant status is a port (the registry call is covered by the compose E2E).
+// Tenant status is a port (the registry call is covered by the compose E2E). FR-WHK-06 runs through the service's own
+// queue with the broker user's generated grants; Files is a port here (its guard has its own suites, FR-FILE-11).
 import { randomBytes, randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
 import {
@@ -15,6 +16,7 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AmqpPublisher, createAmqpClient, type AegisAmqpClient } from "@aegispulse/ts-platform/amqp";
 import type { ServicePrincipal, UserPrincipal } from "@aegispulse/ts-platform/auth";
+import { TransientError } from "@aegispulse/ts-platform/errors";
 import { IdempotencyRepository } from "@aegispulse/ts-platform/idempotency";
 import { createLogger } from "@aegispulse/ts-platform/logging";
 import { OutboxRelay, OutboxRepository, withTenantTransaction } from "@aegispulse/ts-platform/outbox";
@@ -30,6 +32,7 @@ import {
   type PostgresEnv,
   type RedisEnv,
 } from "../../../../packages/ts-platform/tests/integration/env.js";
+import { consumeDeliveryAttachments } from "../../src/adapters/amqp/attachments.consumer.js";
 import { WebhookDeliveryRepository } from "../../src/db/webhook-deliveries.repository.js";
 import { WebhookMaintenanceRepository } from "../../src/db/webhook-maintenance.repository.js";
 import { rawWebhookKey } from "../../src/domain/raw-objects.js";
@@ -37,7 +40,12 @@ import { WebhookSourceRepository } from "../../src/db/webhook-sources.repository
 import { parseKek } from "../../src/domain/crypto.js";
 import { sign } from "../../src/domain/signature.js";
 import { IngestWebhookUseCase, type IngestInput } from "../../src/service/orchestrators/ingest-webhook.usecase.js";
+import {
+  ProcessDeliveryAttachmentsUseCase,
+  type RemoteFileRequest,
+} from "../../src/service/orchestrators/process-delivery-attachments.usecase.js";
 import { WebhookSourceService } from "../../src/service/webhook-source.service.js";
+import { S3RawBodyReader } from "../../src/storage/attachments-infra.js";
 import { RedisNonceStore, S3RawStore, S3RawSweeper } from "../../src/storage/webhook-infra.js";
 import { WebhookMaintenanceService } from "../../src/service/webhook-maintenance.service.js";
 
@@ -150,13 +158,15 @@ beforeAll(async () => {
   redis = new Redis(cache.url, { maxRetriesPerRequest: 1 });
   const url = await broker.addRuntimeUser({
     name: "svc_ingestion",
-    write: "^aegispulse\\.(ingress|intelligence)$",
-    read: "^$",
+    write: "^(aegispulse\\.dlx|aegispulse\\.ingress|aegispulse\\.intelligence|aegispulse\\.retry)$",
+    read: "^ingestion\\..*$",
+    topicWrite: { "aegispulse.retry": "^ingestion\\.", "aegispulse.dlx": "^ingestion\\." },
   });
   amqp = createAmqpClient({
     url,
     service: "ingestion-test",
     logger,
+    consumes: ["ingestion.attachments.q"],
     publishesTo: ["aegispulse.ingress", "aegispulse.intelligence"],
   });
   await amqp.init();
@@ -454,6 +464,97 @@ describe("webhook maintenance (FR-WHK-08)", () => {
       nowMs = Date.parse("2026-11-24T12:00:00Z");
     }
   });
+
+  it("FR-WHK-06 attachments are handled from the service's own queue: an allowlisted host is requested from Files, another is noted attachment_rejected, a Files outage is retried, and another tenant sees nothing", async () => {
+    const tenant = randomUUID();
+    const src = await sources.create(ta(tenant), undefined, {
+      sourceKey: `attach-${randomUUID().slice(0, 8)}`,
+      displayName: "S",
+      allowedAttachmentHosts: ["files.example.org"],
+    });
+    const requests: RemoteFileRequest[] = [];
+    const attachments = new ProcessDeliveryAttachmentsUseCase({
+      pool: db.pool,
+      deliveries: new WebhookDeliveryRepository(),
+      raw: new S3RawBodyReader(s3, BUCKET),
+      files: {
+        register: (request) => {
+          requests.push(request);
+          // The first answer is an outage: the message must come back through ingestion.attachments.q.retry.5s.
+          if (requests.length === 1) return Promise.reject(new TransientError("DEPENDENCY_UNAVAILABLE", "files down"));
+          return Promise.resolve({ fileId: "0193f0a0-0000-7000-8000-00000000f11e" });
+        },
+      },
+      logger,
+    });
+    const subscription = consumeDeliveryAttachments(amqp, logger, attachments);
+    const input = delivery(
+      src.sourceKey,
+      src.signingSecret,
+      event("with-attachments", {
+        attachments: [
+          { url: "https://files.example.org/r/q3.pdf?sig=s3cr3t", filename: "q3.pdf", contentType: "application/pdf" },
+          { url: "https://evil.example.net/x.pdf", filename: "x.pdf", contentType: "application/pdf" },
+        ],
+      }),
+    );
+    const started = Date.now();
+    await usecase.execute(gateway, input);
+    const relay = new OutboxRelay({
+      pool: db.pool,
+      repository: new OutboxRepository("ingestion"),
+      publisher: new AmqpPublisher(amqp),
+      logger,
+    });
+    relay.start();
+    await relay.runOnce();
+    await relay.stop();
+
+    const row = async (): Promise<{ id: string; raw_storage_key: string; attachment_notes: unknown[] }> => {
+      const r = await withTenantTransaction(db.pool, tenant, (tx) =>
+        tx.query<{ id: string; raw_storage_key: string; attachment_notes: unknown[] }>(
+          "SELECT id, raw_storage_key, attachment_notes FROM ingestion.webhook_deliveries WHERE source_id = $1",
+          [src.id],
+        ),
+      );
+      const first = r.rows[0];
+      if (first === undefined) throw new Error("no delivery row");
+      return first;
+    };
+    let stored = await row();
+    for (let i = 0; i < 120 && stored.attachment_notes.length < 2; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      stored = await row();
+    }
+    subscription.unsubscribe();
+
+    expect(stored.attachment_notes).toEqual([
+      {
+        index: 0,
+        host: "files.example.org",
+        filename: "q3.pdf",
+        status: "registered",
+        fileId: "0193f0a0-0000-7000-8000-00000000f11e",
+      },
+      {
+        index: 1,
+        host: "evil.example.net",
+        filename: "x.pdf",
+        status: "attachment_rejected",
+        reason: "HOST_NOT_ALLOWED",
+      },
+    ]);
+    expect(Date.now() - started).toBeGreaterThan(4_500); // it waited in the 5 s retry queue
+    expect(requests).toHaveLength(2); // the outage and the retry; the other host was never requested
+    expect(new Set(requests.map((r) => r.idempotencyKey))).toEqual(new Set([`attachment:${stored.id}:0`]));
+    expect(requests[1]).toMatchObject({ tenantId: tenant, allowedHosts: ["files.example.org"], filename: "q3.pdf" });
+
+    // Redelivery after completion asks for nothing; another tenant cannot reach the delivery by its key (RLS).
+    const again = await attachments.process({ tenantId: tenant, rawStorageKey: stored.raw_storage_key });
+    const foreign = await attachments.process({ tenantId: randomUUID(), rawStorageKey: stored.raw_storage_key });
+    expect([again.outcome, foreign.outcome]).toEqual(["ALREADY_DONE", "NO_DELIVERY"]);
+    expect(requests).toHaveLength(2);
+  }, 90_000);
 
   it("FR-WHK-08 the ingestion identity may list raw/webhooks/ only", async () => {
     const page = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: "raw/webhooks/" }));

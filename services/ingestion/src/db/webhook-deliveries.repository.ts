@@ -2,6 +2,7 @@
 // SECURITY DEFINER ingestion.webhook_source_for_delivery (ADR-0016); delivery rows are written and read under RLS.
 import { DomainError } from "@aegispulse/ts-platform/errors";
 import type { SqlExecutor } from "@aegispulse/ts-platform/outbox";
+import type { AttachmentNote } from "../domain/attachments.js";
 import type { SealedSecret } from "../domain/crypto.js";
 import type { SecretSlot, SourceStatus, TrustLevel } from "../domain/webhook-source.js";
 
@@ -58,6 +59,16 @@ export interface DeliveryRecord {
   readonly attachmentNotes: readonly Record<string, unknown>[];
   readonly receivedAt: string;
   readonly correlationId: string;
+}
+
+/** What attachment handling needs of an accepted delivery (FR-WHK-06), with its source's current allowlist. */
+export interface DeliveryForAttachments {
+  readonly id: string;
+  readonly rawStorageKey: string;
+  readonly rawSha256: string;
+  readonly correlationId: string;
+  readonly attachmentNotes: readonly AttachmentNote[];
+  readonly allowedAttachmentHosts: readonly string[];
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -200,6 +211,41 @@ export class WebhookDeliveryRepository {
       receivedAt: row.received_at.toISOString(),
       correlationId: row.correlation_id,
     }));
+  }
+
+  /** The accepted delivery whose body is stored under this key (ix_deliveries_raw_key), in the tenant's scope. */
+  async findForAttachments(tx: SqlExecutor, rawStorageKey: string): Promise<DeliveryForAttachments | undefined> {
+    const r = await tx.query<{
+      id: string;
+      raw_storage_key: string;
+      raw_sha256: string;
+      correlation_id: string;
+      attachment_notes: AttachmentNote[];
+      allowed_attachment_hosts: string[];
+    }>(
+      `SELECT d.id, d.raw_storage_key, d.raw_sha256, d.correlation_id, d.attachment_notes, s.allowed_attachment_hosts
+         FROM ingestion.webhook_deliveries d
+         JOIN ingestion.webhook_sources s ON s.id = d.source_id
+        WHERE d.raw_storage_key = $1 AND d.outcome = 'ACCEPTED'`,
+      [rawStorageKey],
+    );
+    const row = r.rows[0];
+    if (row === undefined) return undefined;
+    return {
+      id: row.id,
+      rawStorageKey: row.raw_storage_key,
+      rawSha256: row.raw_sha256,
+      correlationId: row.correlation_id,
+      attachmentNotes: row.attachment_notes,
+      allowedAttachmentHosts: row.allowed_attachment_hosts,
+    };
+  }
+
+  async setAttachmentNotes(tx: SqlExecutor, id: string, notes: readonly AttachmentNote[]): Promise<void> {
+    await tx.query("UPDATE ingestion.webhook_deliveries SET attachment_notes = $2::jsonb WHERE id = $1", [
+      id,
+      JSON.stringify(notes),
+    ]);
   }
 
   /** True when the source exists (non-deleted) in the caller's tenant scope. */
