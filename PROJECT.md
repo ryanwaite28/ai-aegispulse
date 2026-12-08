@@ -3590,8 +3590,9 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 #### FR-WHK-06 / FR-FILE-11 — Remote attachments with SSRF guard
 - [ ] `registerRemoteFile` with DNS resolution + private-range blocking (IPv4/IPv6, incl. `169.254.169.254`, `fd00::/8`), connect-time re-check, redirect limits, size/time caps
   - **Slice 11e1, 2026-12-08, source-implemented, unit- and integration-verified on the workstation** ([spec](docs/specs/FR-WHK-06-FR-FILE-11-remote-attachments.md)). Clarifications in the spec: port 443 only, at most three redirects within the allowlist (as FR-CON-02), the query is not stored in `source_url`.
-- [ ] Ingestion attachment handling per allowlist
+- [x] Ingestion attachment handling per allowlist
   - **Slice 11e2, 2026-12-08, source-implemented, unit- and integration-verified on the workstation** (owner decision: option A, ADR-0027). Attachments are handled after the delivery from `ingestion.attachments.q`; the notes are `registered`, `attachment_rejected` or `failed` per attachment. MB-09 was run again for dev on 2026-12-08 (verified read-only); the dev run is open.
+  - **Dev, pipeline 185 (2026-12-08):** proven on dev by the two attachment journeys of the smoke suite ([evidence](docs/evidence/phase-12ab-11e2-dev.md)).
 - [ ] Tests: SSRF suite (localhost, decimal IP, DNS rebinding fixture, redirect to private IP) all blocked
   - Slice 11e1: `services/files/src/domain/remote-fetch.test.ts` and `src/storage/remote-fetcher.test.ts` (16 tests). `tests/security/ssrf.spec.ts` (§14, through the deployed stack) comes with 11e2.
 
@@ -3608,13 +3609,15 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 - [ ] Tests: macro-F1 ≥ 0.80 on golden set; adjudicator disabled path deterministic
   - **Slice 12a, 2026-12-08:** the scan route and the deterministic stub `sensitivity-stub-v0` are implemented and unit-verified ([spec](docs/specs/FR-CLS-03-06-stage2-scan.md)). The trained classifier, its golden set and the adjudicator are slice 12b.
   - **Slice 12b1, 2026-12-08, source-implemented and unit-verified on the workstation** (spec §2.1b): the scanner answers with `sensitivity-clf-v1.0.0` combined with the lexicon; the artifact is JSON with a hash manifest in the image, reproduced by `train_scanner.py --check`. Golden set `eval/golden/scanner/v1` (350 seeded synthetic events): sensitivity macro-F1 0.9246 for the classifier alone, 1.0000 for the scanner. Synthetic and template-based, so the figures show that the scanner works as built. Open on the first item: the object-store copy of the artifact (§7 defines no key for it) and the dev run. Open: the adjudicator (slice 12b2).
+  - **Dev, pipeline 185 (2026-12-08):** slices 12a and 12b1 are proven on dev by the smoke journeys (RULES → AI_SCANNER with `rules-v1.0.0` and `sensitivity-clf-v1.0.0`), [evidence](docs/evidence/phase-12ab-11e2-dev.md). The first box stays open for the object-store copy of the artifact.
   - **Slice 12b2, 2026-12-08, source-implemented and unit-verified on the workstation** (spec §2.1c): `LlmAdjudicator` port with `ClaudeAdjudicator` (`claude-haiku-5-5`, SDK `anthropic` 2.13.0) and a deterministic stub; asked only for confidence 0.40 up to 0.60; a verdict can confirm or reduce the classifier's proposal, never exceed it; strict JSON validated by Pydantic; every failure path returns the classifier's answer. Budget counter in memory per process and UTC month (owner decision 2026-12-08), with the provider workspace's spend limit as the limit that survives restarts. Off by default and in CI. Open: a real request to the provider and the dev opt-in (flag, key, egress 443), both after MB-27.
 
 #### FR-CLS-05 / FR-CLS-06 — Stage-2 patching & degradation
-- [ ] Consumer `events.classification.q` → `runAiScan` with breaker; revision-guarded patch; restricted move in transaction; N-02 notification
-- [ ] `sweepPendingScans` scheduler job (*/15)
+- [x] Consumer `events.classification.q` → `runAiScan` with breaker; revision-guarded patch; restricted move in transaction; N-02 notification
+- [x] `sweepPendingScans` scheduler job (*/15)
 - [ ] Tests: scanner down → events remain RULE_SCANNED with rule severity, later healed by sweep; duplicate scan results no-op
   - **Slice 12a, 2026-12-08, source-implemented, unit- and integration-verified on the workstation** ([spec](docs/specs/FR-CLS-03-06-stage2-scan.md)): all three items, against a real MongoDB replica set. Boxes are ticked with the dev run. Decisions in the spec: a scanner outage is acknowledged and left to the sweep (no dead letters); an event without text is finalized with the rule result; N-02 also when the final severity becomes CRITICAL.
+  - **Dev, pipeline 185 (2026-12-08):** the consumer path and the sweep CronJob run on dev ([evidence](docs/evidence/phase-12ab-11e2-dev.md)); the outage and duplicate tests are integration tests (workstation).
 
 #### FR-TXN-04 (part 2) — Anomaly model
 - [ ] IsolationForest `risk-iforest-v1` trained on synthetic transactions; `RISK_MODEL=iforest`; combined factors in response
