@@ -11,7 +11,7 @@ from aegis_platform.db import tenant_transaction
 
 _CLASSIFICATION_COPY = (
     "subject_event_type, source, publisher_stated_severity, algorithm_severity, algorithm_confidence, "
-    "classifier_version, rule_version, ingest_latency_ms, archive_latency_ms"
+    "classifier_version, rule_version, ingest_latency_ms, archive_latency_ms, categories, entity_ids"
 )
 
 

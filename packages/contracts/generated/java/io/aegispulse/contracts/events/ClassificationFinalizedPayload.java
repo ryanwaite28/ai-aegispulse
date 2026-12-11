@@ -13,6 +13,7 @@ public record ClassificationFinalizedPayload(
     String eventType,
     io.aegispulse.contracts.envelope.Severity final_severity,
     java.util.@Nullable List<String> mentionedEntities,
+    java.util.@Nullable List<String> mentionedEntityIds, // Registry entities resolved from the mentioned names at archive time (ADR-0028); FR-INTEL-02 entity rollups.
     io.aegispulse.contracts.envelope.@Nullable Severity publisher_stated_severity,
     Long revision,
     @Nullable String rule_version,

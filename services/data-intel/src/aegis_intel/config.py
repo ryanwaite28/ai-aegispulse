@@ -2,13 +2,13 @@
 
 from pydantic import AnyHttpUrl, Field, SecretStr
 
-from aegis_platform.config import AmqpSettings, PlatformSettings, PostgresSettings
+from aegis_platform.config import AmqpSettings, JwtVerifySettings, PlatformSettings, PostgresSettings
 
 SERVICE = "data-intel"
 PORT = 8089  # §5.4
 
 
-class Settings(PlatformSettings, AmqpSettings, PostgresSettings):
+class Settings(PlatformSettings, AmqpSettings, PostgresSettings, JwtVerifySettings):
     """All variables this runtime reads."""
 
     S3_ENDPOINT: AnyHttpUrl

@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 public record RiskEvaluationRecordedPayload(
     io.aegispulse.contracts.events.RiskBand band,
     @Nullable String caseId, // Present when a case was opened (score ≥ 70).
+    java.util.@Nullable List<String> entityIds, // Registry entities linked to the transaction (its watchlist hits); FR-INTEL-02 entity rollups.
     String evaluationId,
     java.util.List<FactorsItem> factors,
     @Nullable String featureVersion,

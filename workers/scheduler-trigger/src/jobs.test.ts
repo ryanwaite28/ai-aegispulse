@@ -54,6 +54,14 @@ describe("scheduler-trigger job catalog (§5.1, §5.7.4)", () => {
     expect(`${job.service}.${job.action}`).toBe("events.purgeRetention");
   });
 
+  it("FR-INTEL-02 maps the rollup jobs to dataIntel.runRollups with their scope", () => {
+    const today = resolveJob("intel-rollups-today");
+    const nightly = resolveJob("intel-rollups-nightly");
+    expect(`${today.service}.${today.action}`).toBe("dataIntel.runRollups");
+    expect(today.service === "dataIntel" && today.payload).toEqual({ scope: "today" });
+    expect(nightly.service === "dataIntel" && nightly.payload).toEqual({ scope: "yesterday" });
+  });
+
   it("refuses unknown jobs (usage error, exit 2)", () => {
     expect(() => resolveJob("drop-everything")).toThrow(UsageError);
     expect(() => resolveJob(undefined)).toThrow(UsageError);

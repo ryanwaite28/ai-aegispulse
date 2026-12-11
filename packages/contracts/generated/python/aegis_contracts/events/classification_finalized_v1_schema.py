@@ -57,3 +57,8 @@ class ClassificationFinalizedPayloadV1(BaseModel):
     algorithm_confidence: float | None = Field(None, ge=0.0, le=1.0)
     rule_version: str | None = Field(None, min_length=1)
     classifier_version: str | None = None
+    mentionedEntityIds: list[canonical_envelope_v1_schema.Uuid] | None = Field(
+        None,
+        description='Registry entities resolved from the mentioned names at archive time (ADR-0028); FR-INTEL-02 entity rollups.',
+        max_length=200,
+    )

@@ -19,6 +19,9 @@ VALID = {
     "S3_ACCESS_KEY_ID": "k",
     "S3_SECRET_ACCESS_KEY": "s",
     "S3_BUCKET_PREFIX": "aegispulse-local",
+    "REGISTRY_URL": "http://registry:8084",
+    "JWT_ISSUER": "aegispulse-registry",
+    "JWT_AUDIENCE": "aegispulse",
 }
 
 

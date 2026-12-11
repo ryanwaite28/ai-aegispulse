@@ -1,4 +1,5 @@
-// Dispatch only: obtain the SERVICE token, call the job's one action with an empty payload, return the JobRunSummary.
+// Dispatch only: obtain the SERVICE token, call the job's one action (empty payload unless the job names one), return
+// the JobRunSummary.
 import { ServiceTokenProvider } from "@aegispulse/ts-platform/auth";
 import { InternalServiceClient } from "@aegispulse/ts-platform/http-client";
 import type { Config } from "./config.js";
@@ -78,6 +79,14 @@ export async function trigger(config: Config, job: JobDefinition): Promise<JobRu
             valid: v.valid,
             ...(v.firstBrokenSeq === undefined ? {} : { firstBrokenSeq: v.firstBrokenSeq }),
           };
+        } finally {
+          await target.close();
+        }
+      }
+      case "dataIntel": {
+        const target = new InternalServiceClient("dataIntel", { name: "data-intel", ...options });
+        try {
+          return await target.invoke<typeof job.action, JobRunSummary>(job.action, job.payload);
         } finally {
           await target.close();
         }

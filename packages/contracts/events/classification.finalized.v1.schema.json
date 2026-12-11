@@ -87,6 +87,15 @@
     },
     "classifier_version": {
       "type": ["string", "null"]
+    },
+    "mentionedEntityIds": {
+      "type": "array",
+      "items": {
+        "$ref": "../envelope/canonical-envelope.v1.schema.json#/$defs/uuid",
+        "description": "Archived event this classification applies to."
+      },
+      "maxItems": 200,
+      "description": "Registry entities resolved from the mentioned names at archive time (ADR-0028); FR-INTEL-02 entity rollups."
     }
   },
   "additionalProperties": true

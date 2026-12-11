@@ -55,6 +55,14 @@
     "suppressedReason": {
       "type": "string",
       "description": "e.g. TENANT_SUSPENDED (FR-TXN-05)."
+    },
+    "entityIds": {
+      "type": "array",
+      "items": {
+        "$ref": "../envelope/canonical-envelope.v1.schema.json#/$defs/uuid"
+      },
+      "maxItems": 200,
+      "description": "Registry entities linked to the transaction (its watchlist hits); FR-INTEL-02 entity rollups."
     }
   },
   "additionalProperties": true

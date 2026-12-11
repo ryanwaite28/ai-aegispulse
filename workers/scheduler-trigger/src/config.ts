@@ -11,5 +11,6 @@ export const configSchema = platformEnvSchema.extend(serviceCredentialsEnvSchema
   FILES_URL: z.url().default("http://files:8082"),
   EVENTS_URL: z.url(),
   CASES_URL: z.url().default("http://cases:8085"),
+  DATA_INTEL_URL: z.url().default("http://data-intel:8089"),
 });
 export type Config = z.output<typeof configSchema>;

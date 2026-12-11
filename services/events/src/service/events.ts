@@ -65,6 +65,7 @@ export function classificationFinalized(version: string, e: ArchivedEvent): Outb
     algorithm_confidence: c.algorithm_confidence,
     rule_version: c.rule_version,
     classifier_version: c.classifier_version,
+    mentionedEntityIds: e.mentionedEntityIds,
   });
 }
 

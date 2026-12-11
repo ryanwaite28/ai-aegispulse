@@ -26,5 +26,11 @@ export interface RiskEvaluationRecordedPayload {
    * e.g. TENANT_SUSPENDED (FR-TXN-05).
    */
   suppressedReason?: string;
+  /**
+   * Registry entities linked to the transaction (its watchlist hits); FR-INTEL-02 entity rollups.
+   *
+   * @maxItems 200
+   */
+  entityIds?: string[];
   [k: string]: unknown | undefined;
 }

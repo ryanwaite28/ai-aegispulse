@@ -338,6 +338,17 @@ class CasesIT {
             "case.escalated",
             "correlation.requested",
             "risk.evaluation.recorded");
+    // FR-INTEL-02: the event names the transaction's registry entities (its watchlist hits).
+    assertThat(
+            count(
+                tenant,
+                "SELECT count(*) FROM cases.outbox_events WHERE tenant_id = ? AND routing_key = 'risk.evaluation.recorded'"
+                    + " AND jsonb_array_length(envelope->'payload'->'entityIds') = 1"
+                    + " AND envelope->'payload'->'entityIds'->>0 = (SELECT watchlist_hits->0->>'entityId'"
+                    + " FROM cases.risk_evaluations WHERE tenant_id = ?)",
+                tenant,
+                tenant))
+        .isEqualTo(1);
     assertThat(
             count(
                 tenant,

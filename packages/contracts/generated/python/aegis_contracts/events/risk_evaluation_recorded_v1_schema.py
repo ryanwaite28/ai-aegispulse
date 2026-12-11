@@ -34,3 +34,8 @@ class RiskEvaluationRecordedPayloadV1(BaseModel):
     suppressedReason: str | None = Field(
         None, description='e.g. TENANT_SUSPENDED (FR-TXN-05).'
     )
+    entityIds: list[canonical_envelope_v1_schema.Uuid] | None = Field(
+        None,
+        description='Registry entities linked to the transaction (its watchlist hits); FR-INTEL-02 entity rollups.',
+        max_length=200,
+    )

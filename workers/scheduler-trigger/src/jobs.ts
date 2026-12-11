@@ -16,6 +16,11 @@ export type JobDefinition =
   | (JobBase & {
       readonly service: "cases";
       readonly action: "verifyAuditChain" | "runEnrichmentTimeouts" | "autoResolveCleared";
+    })
+  | (JobBase & {
+      readonly service: "dataIntel";
+      readonly action: "runRollups";
+      readonly payload: { readonly scope: "today" | "yesterday" };
     });
 
 export const JOBS = {
@@ -84,6 +89,22 @@ export const JOBS = {
     action: "verifyAuditChain",
     baseUrl: (c) => c.CASES_URL,
     timeoutMs: 900_000,
+  },
+  /** FR-INTEL-02, every 15 min: today's rollups for every tenant with facts (micro-batch). */
+  "intel-rollups-today": {
+    service: "dataIntel",
+    action: "runRollups",
+    payload: { scope: "today" },
+    baseUrl: (c) => c.DATA_INTEL_URL,
+    timeoutMs: 600_000,
+  },
+  /** FR-INTEL-02, nightly 02:00 UTC: the whole previous day's rollups. */
+  "intel-rollups-nightly": {
+    service: "dataIntel",
+    action: "runRollups",
+    payload: { scope: "yesterday" },
+    baseUrl: (c) => c.DATA_INTEL_URL,
+    timeoutMs: 1_800_000,
   },
 } as const satisfies Record<string, JobDefinition>;
 

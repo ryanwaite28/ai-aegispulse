@@ -1,7 +1,6 @@
-"""data-intel composition root (Phase 1e skeleton): settings → telemetry → logs → owned clients → probes.
+"""data-intel composition root: settings → telemetry → logs → owned clients → probes → consumers, relay, routes.
 
-Run: ``uvicorn aegis_intel.main:app --host 0.0.0.0 --port 8089``.
-No business logic: service actions and adapters arrive with their FRs.
+Run: ``uvicorn aegis_intel.main:app --host 0.0.0.0 --port 8089``. No business logic.
 Uvicorn delivers SIGTERM as lifespan shutdown, which runs the ordered NFR-11 stages.
 """
 
@@ -18,17 +17,23 @@ from psycopg_pool import AsyncConnectionPool
 
 from aegis_contracts.topology import ExchangeName, QueueName
 from aegis_intel.adapters.amqp.facts import facts_handler
+from aegis_intel.adapters.http.rollups import rollups_router
 from aegis_intel.config import PORT, SERVICE, Settings
 from aegis_intel.db.facts import PostgresFactStore
+from aegis_intel.db.rollups import PostgresRollupStore
 from aegis_intel.service.record_fact import RecordFactService
+from aegis_intel.service.run_rollups import RunRollupsService
 from aegis_platform.amqp import AmqpClient
+from aegis_platform.auth import JwtVerifier
 from aegis_platform.build_info import build_version
 from aegis_platform.checks import Check
 from aegis_platform.config import ConfigError, load_settings
 from aegis_platform.db import flyway_version_check, postgres_ping_check
 from aegis_platform.health import HealthRegistry, Lifecycle, Phase, Stage, connect_with_retry, health_router
 from aegis_platform.logging import configure_logging, get_logger
+from aegis_platform.outbox import OutboxRelay, OutboxRepository
 from aegis_platform.telemetry import start_telemetry
+from aegis_platform.web import install_http
 
 
 def _objectstore_check(s3: Any, bucket: str) -> Check:
@@ -59,7 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             namespace=loaded.OTEL_SERVICE_NAMESPACE,
         )
         configure_logging(service=SERVICE, version=version, env=loaded.AEGIS_ENV, level=loaded.LOG_LEVEL)
-        await _start(loaded, health, lifecycle)
+        await _start(loaded, app, health, lifecycle, version)
         lifecycle.on_shutdown(Stage.TELEMETRY, "otel", lambda: asyncio.to_thread(telemetry.shutdown))
         health.phase = Phase.RUNNING
         get_logger(SERVICE).info("data-intel ready", port=PORT)
@@ -67,15 +72,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await lifecycle.shutdown("SIGTERM")
 
     app = FastAPI(title=f"aegispulse-{SERVICE}", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    install_http(app)
     app.include_router(health_router(health))
     return app
 
 
-async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycle) -> None:
+async def _start(settings: Settings, app: FastAPI, health: HealthRegistry, lifecycle: Lifecycle, version: str) -> None:
     pool: AsyncConnectionPool = AsyncConnectionPool(settings.conninfo(), min_size=1, max_size=8, open=False)
     await connect_with_retry("postgres", lambda: pool.open(wait=True, timeout=5))
     health.add_check("postgres", postgres_ping_check(pool)).add_check(
-        "schema", flyway_version_check(pool, "analytics", "4")
+        "schema", flyway_version_check(pool, "analytics", "5")
     )
     lifecycle.on_shutdown(Stage.POOLS, "postgres", pool.close)
     s3 = boto3.client(
@@ -97,9 +103,21 @@ async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycl
     )
     await connect_with_retry("rabbitmq", amqp.connect)
     health.add_check("rabbitmq", amqp.ready_check)
-    lifecycle.on_shutdown(Stage.CONSUMERS, "rabbitmq", amqp.close)
+    # NFR-11: stop consuming, flush the outbox batch, then close the connection with the pools.
+    lifecycle.on_shutdown(Stage.CONSUMERS, "rabbitmq-consumers", amqp.stop_consuming)
+    lifecycle.on_shutdown(Stage.POOLS, "rabbitmq", amqp.close)
+    relay = OutboxRelay(pool, OutboxRepository("analytics"), amqp.publish_envelope)
+    relay.start()
+    lifecycle.on_shutdown(Stage.OUTBOX, "outbox", relay.stop)
     # FR-INTEL-01: facts from the domain events bound to intel.facts.q.
     await amqp.consume(QueueName.INTEL_FACTS_Q, facts_handler(RecordFactService(PostgresFactStore(pool))))
+    verifier = JwtVerifier(
+        issuer=settings.JWT_ISSUER,
+        audience=settings.JWT_AUDIENCE,
+        jwks_url=f"{str(settings.REGISTRY_URL).rstrip('/')}/.well-known/jwks.json",
+    )
+    # FR-INTEL-02: rollups, called by scheduler-trigger.
+    app.include_router(rollups_router(verifier, RunRollupsService(PostgresRollupStore(pool), version)))
 
 
 def _app() -> FastAPI:

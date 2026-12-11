@@ -62,6 +62,16 @@ public class CaseEvents {
     p.put("factors", e.factors());
     p.put("modelVersion", e.modelVersion());
     p.put("featureVersion", e.featureVersion());
+    // FR-INTEL-02: the registry entities linked to the transaction (its watchlist hits), for entity
+    // rollups.
+    p.put(
+        "entityIds",
+        e.watchlistHits().stream()
+            .map(h -> h.get("entityId"))
+            .filter(java.util.Objects::nonNull)
+            .map(String::valueOf)
+            .distinct()
+            .toList());
     if (e.caseId() != null) {
       p.put("caseId", e.caseId().toString());
     }

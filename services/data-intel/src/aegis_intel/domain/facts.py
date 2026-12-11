@@ -116,7 +116,7 @@ def fact_of(envelope: CanonicalEnvelope) -> Fact | OverrideFact:
                 "score": r.score,
                 "band": _value(r.band),
                 "model_version": _value(r.modelVersion),
-                "entity_ids": [],
+                "entity_ids": _uuids(r.entityIds),
                 # The payload does not carry the transaction's occurredAt (spec: open item), so no latency yet.
                 "latency_ms": None,
             },
@@ -138,6 +138,8 @@ def fact_of(envelope: CanonicalEnvelope) -> Fact | OverrideFact:
                 "classifier_version": _value(c.classifier_version),
                 "rule_version": _value(c.rule_version) or UNKNOWN_RULE_VERSION,
                 "overridden": False,
+                "categories": sorted({str(_value(x)) for x in c.categories}),
+                "entity_ids": _uuids(c.mentionedEntityIds),
                 "ingest_latency_ms": _ms(c.subjectIngestedAt, c.subjectOccurredAt),
                 "archive_latency_ms": _ms(c.subjectArchivedAt, c.subjectIngestedAt),
             },

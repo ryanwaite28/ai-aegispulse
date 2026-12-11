@@ -38,5 +38,13 @@ export interface ClassificationFinalizedPayload {
   algorithm_confidence?: number | null;
   rule_version?: string;
   classifier_version?: string | null;
+  /**
+   * Registry entities resolved from the mentioned names at archive time (ADR-0028); FR-INTEL-02 entity rollups.
+   *
+   * @maxItems 200
+   *
+   * Items: Archived event this classification applies to.
+   */
+  mentionedEntityIds?: string[];
   [k: string]: unknown | undefined;
 }

@@ -263,6 +263,7 @@ services:
       FILES_URL: http://files:8082
       EVENTS_URL: http://events:8083
       CASES_URL: http://cases:8085
+      DATA_INTEL_URL: http://data-intel:8089
       SERVICE_CLIENT_ID: svc-scheduler-trigger
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SECRET_SCHEDULER_TRIGGER:-} # empty → exit 2 naming the variable
     read_only: true
@@ -655,6 +656,9 @@ services:
       PG_USER: svc_analytics
       PG_PASSWORD: ${PG_SVC_PASSWORD_ANALYTICS:?run make env}
       AMQP_URL: amqp://svc_data_intel:${RABBITMQ_PASSWORD_DATA_INTEL:?run make env}@rabbitmq:5672/aegispulse-local
+      REGISTRY_URL: http://registry:8084
+      JWT_ISSUER: aegispulse-registry
+      JWT_AUDIENCE: aegispulse
       S3_ENDPOINT: http://objectstore:8333
       S3_REGION: us-east-1
       S3_FORCE_PATH_STYLE: "true"
