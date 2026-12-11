@@ -312,8 +312,9 @@ public class CaseRepository {
             "SELECT count(*) FROM cases.cases WHERE tenant_id = ? AND status <> 'RESOLVED'"
                 + " AND primary_entity_ids && ?::uuid[]")
         .params(tenantId, uuidArray(entityIds))
-        .query(Integer.class)
-        .single();
+        .query((rs, i) -> rs.getInt(1))
+        .optional()
+        .orElse(0);
   }
 
   /** Of the entities, those named by at least one case that is not RESOLVED (FR-COR-02). */

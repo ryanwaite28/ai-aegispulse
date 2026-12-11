@@ -3,6 +3,7 @@ import { Module } from "@nestjs/common";
 import { AuthController } from "./auth/auth.controller.js";
 import { EntitiesController } from "./entities/entities.controller.js";
 import { EventsController } from "./events/events.controller.js";
+import { ReplayController } from "./events/replay.controller.js";
 import { FilesController } from "./files/files.controller.js";
 import { DeadLettersController } from "./ops/dead-letters.controller.js";
 import { TransactionsController } from "./transactions/transactions.controller.js";
@@ -29,6 +30,7 @@ import { WellKnownController } from "./well-known/well-known.controller.js";
     ConnectorsController,
     WebhooksController,
     FilesController,
+    ReplayController,
     EventsController,
     DeadLettersController,
     TransactionsController,

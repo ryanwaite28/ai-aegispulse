@@ -1,6 +1,12 @@
 // events composition root: config → telemetry → logs → owned clients → probes → Mongo outbox relay → consumers → HTTP.
 // No business logic here: services own it; adapters only parse and dispatch.
-import { AmqpPublisher, amqpReadyCheck, createAmqpClient, workQueueNames } from "@aegispulse/ts-platform/amqp";
+import {
+  AmqpPublisher,
+  amqpReadyCheck,
+  createAmqpClient,
+  replayRoute,
+  workQueueNames,
+} from "@aegispulse/ts-platform/amqp";
 import { JwtVerifier } from "@aegispulse/ts-platform/auth";
 import { InternalServiceClient, registryAccess } from "@aegispulse/ts-platform/http-client";
 import { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
@@ -12,6 +18,9 @@ import { DeadLetterRepository } from "./db/dead-letter.repository.js";
 import { DeadLetterService } from "./service/dead-letter.service.js";
 import { TopologyReplayPublisher } from "./storage/dead-letter-replay.js";
 import { registerEventRoutes } from "./adapters/http/events.routes.js";
+import { registerReplayRoutes } from "./adapters/http/replay.routes.js";
+import { ReplayJobRepository } from "./db/replay-job.repository.js";
+import { ReplayService } from "./service/replay.service.js";
 import { EventQueryRepository } from "./db/event-query.repository.js";
 import { EventQueryService } from "./service/event-query.service.js";
 import { OverrideService } from "./service/override.service.js";
@@ -121,6 +130,16 @@ async function main(): Promise<void> {
     issuer: config.JWT_ISSUER,
     audience: config.JWT_AUDIENCE,
   });
+  registerReplayRoutes(
+    app,
+    verifier,
+    new ReplayService({
+      jobs: new ReplayJobRepository(db),
+      archive: new EventQueryRepository(db),
+      isReplayable: (queue) => replayRoute(queue) !== undefined,
+      logger,
+    }),
+  );
   registerEventRoutes(
     app,
     verifier,

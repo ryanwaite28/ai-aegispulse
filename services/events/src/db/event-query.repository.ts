@@ -1,5 +1,6 @@
 // Read side of the archive (FR-EVT-04..06). Every query goes through `scoped`, which refuses a missing tenant: there
 // is no code path that reads across tenants ("repository wrapper rejects tenantless queries", §11).
+import type { ReplayFilter } from "../domain/replay.js";
 import type { Collection, Db, Filter } from "mongodb";
 import { SEVERITIES, type Severity } from "../domain/classification/severity.js";
 import type { ArchivedEvent, EventStatus, Tier } from "./archive.repository.js";
@@ -37,6 +38,17 @@ export class EventQueryRepository {
   private scoped(tenantId: string, extra: Filter<ArchivedEvent>): Filter<ArchivedEvent> {
     if (typeof tenantId !== "string" || tenantId === "") throw new Error("tenantless archive query refused");
     return { ...extra, tenantId };
+  }
+
+  /** FR-RPL-01: how many archived events of both tiers a replay filter matches (counted up to `max`). */
+  async countForReplay(tenantId: string, filter: ReplayFilter, max: number): Promise<number> {
+    const f = replayMatch(filter);
+    let total = 0;
+    for (const tier of ["standard", "restricted"] as const) {
+      total += await this.cols[tier].countDocuments(this.scoped(tenantId, f), { limit: max - total });
+      if (total >= max) break;
+    }
+    return total;
   }
 
   /** FR-EVT-04: newest first, keyset on (occurredAt, eventId). */
@@ -106,4 +118,11 @@ export class EventQueryRepository {
       .limit(limit)
       .toArray();
   }
+}
+
+/** The archive filter of a replay filter mode (FR-RPL-01). An event type is matched exactly. */
+export function replayMatch(filter: ReplayFilter): Filter<ArchivedEvent> {
+  if (filter.mode === "correlation") return { correlationId: filter.correlationId };
+  const window = { occurredAt: { $gte: filter.from, $lt: filter.to } };
+  return filter.mode === "type" ? { ...window, eventType: filter.eventType } : window;
 }
