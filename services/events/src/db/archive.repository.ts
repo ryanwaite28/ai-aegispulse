@@ -140,6 +140,23 @@ export class ArchiveRepository {
     }
   }
 
+  /** FR-EVT-07: events of a tier that expire before `before` and are not ARCHIVED yet, by tenant and time. */
+  async nearingExpiry(tier: Tier, before: Date, limit: number): Promise<ArchivedEvent[]> {
+    return this.col(tier)
+      .find({ expireAt: { $lt: before }, status: { $ne: "ARCHIVED" } }, { projection: { _id: 0 } })
+      .sort({ tenantId: 1, occurredAt: 1, eventId: 1 })
+      .limit(limit)
+      .toArray();
+  }
+
+  /** FR-EVT-07: exported to the cold tier. */
+  async markArchived(tier: Tier, tenantId: string, eventIds: readonly string[], at: Date): Promise<void> {
+    await this.col(tier).updateMany(
+      { tenantId, eventId: { $in: [...eventIds] }, status: { $ne: "ARCHIVED" } },
+      { $set: { status: "ARCHIVED" }, $push: { statusHistory: { status: "ARCHIVED", at, by: "cold-tier" } } },
+    );
+  }
+
   /** Optimistic write (FR-CLS-05/07): replaces the record only while its classification revision is unchanged. */
   async replaceIfRevision(session: ClientSession, tier: Tier, revision: number, next: ArchivedEvent): Promise<boolean> {
     const r = await this.col(tier).replaceOne(

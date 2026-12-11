@@ -12,7 +12,7 @@ interface JobBase {
 export type JobDefinition =
   | (JobBase & { readonly service: "ingestion"; readonly action: "expirePreviousSecrets" | "runDueConnectors" })
   | (JobBase & { readonly service: "files"; readonly action: "sweepOrphans" | "purgeRetention" })
-  | (JobBase & { readonly service: "events"; readonly action: "sweepPendingScans" })
+  | (JobBase & { readonly service: "events"; readonly action: "sweepPendingScans" | "purgeRetention" })
   | (JobBase & {
       readonly service: "cases";
       readonly action: "verifyAuditChain" | "runEnrichmentTimeouts" | "autoResolveCleared";
@@ -53,6 +53,13 @@ export const JOBS = {
     action: "sweepPendingScans",
     baseUrl: (c) => c.EVENTS_URL,
     timeoutMs: 300_000,
+  },
+  /** FR-EVT-07 part 2, monthly: events expiring within 45 days → Parquet in the archive bucket, status ARCHIVED. */
+  "events-cold-tier": {
+    service: "events",
+    action: "purgeRetention",
+    baseUrl: (c) => c.EVENTS_URL,
+    timeoutMs: 1_800_000,
   },
   /** FR-CASE-02, every 5 min: ENRICHING cases past their 10-min enrichment deadline get their policy evaluation. */
   "cases-enrichment-timeouts": {

@@ -304,6 +304,88 @@ spec:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
+  name: aegispulse-cron-cold-tier
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-scheduler-trigger
+    app.kubernetes.io/component: cronjob
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+spec:
+  schedule: "41 3 1 * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: *id001
+        spec:
+          restartPolicy: Never
+          serviceAccountName: aegispulse-scheduler-trigger
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: node-role.kubernetes.io/worker
+                        operator: In
+                        values:
+                          - "true"
+          containers:
+            - name: trigger
+              image: aegispulse-scheduler-trigger
+              imagePullPolicy: IfNotPresent
+              args:
+                - events-cold-tier
+              envFrom:
+                - configMapRef:
+                    name: aegispulse-env-config
+                - configMapRef:
+                    name: aegispulse-scheduler-trigger-config
+              env:
+                - name: SERVICE_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: aegispulse-scheduler-trigger-secrets
+                      key: SERVICE_CLIENT_SECRET
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
   name: aegispulse-cron-connectors
   labels: &id001
     app.kubernetes.io/name: aegispulse-scheduler-trigger

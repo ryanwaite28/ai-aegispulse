@@ -43,7 +43,10 @@ import { createLogger } from "@aegispulse/ts-platform/logging";
 import { startTelemetry } from "@aegispulse/ts-platform/telemetry";
 import { configSchema, PORT, SERVICE } from "./config.js";
 import { connectMongo, DATABASE, mongoPingCheck, mongoSchemaCheck } from "./db/mongo.js";
-import { createObjectStore, objectStoreCheck } from "./storage/objectstore.js";
+import { bucketName, createObjectStore, objectStoreCheck } from "./storage/objectstore.js";
+import { registerColdTierRoutes } from "./adapters/http/cold-tier.routes.js";
+import { ColdTierService } from "./service/cold-tier.service.js";
+import { S3ColdTierStore } from "./storage/cold-tier-store.js";
 
 async function main(): Promise<void> {
   const config = loadConfig(configSchema);
@@ -148,6 +151,15 @@ async function main(): Promise<void> {
     issuer: config.JWT_ISSUER,
     audience: config.JWT_AUDIENCE,
   });
+  registerColdTierRoutes(
+    app,
+    verifier,
+    new ColdTierService({
+      archive: new ArchiveRepository(db),
+      store: new S3ColdTierStore(s3, bucketName(config)),
+      logger,
+    }),
+  );
   registerReplayRoutes(
     app,
     verifier,

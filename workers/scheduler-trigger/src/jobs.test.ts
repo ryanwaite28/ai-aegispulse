@@ -49,6 +49,11 @@ describe("scheduler-trigger job catalog (§5.1, §5.7.4)", () => {
     expect(job.timeoutMs).toBeGreaterThanOrEqual(60 * 10_000); // 60 connectors, 10 s each
   });
 
+  it("FR-EVT-07 maps the monthly cold-tier export to events.purgeRetention", () => {
+    const job = resolveJob("events-cold-tier");
+    expect(`${job.service}.${job.action}`).toBe("events.purgeRetention");
+  });
+
   it("refuses unknown jobs (usage error, exit 2)", () => {
     expect(() => resolveJob("drop-everything")).toThrow(UsageError);
     expect(() => resolveJob(undefined)).toThrow(UsageError);
