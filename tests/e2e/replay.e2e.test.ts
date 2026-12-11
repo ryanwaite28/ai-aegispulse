@@ -81,4 +81,113 @@ describe("replay jobs over the gateway (FR-RPL-01, FR-RPL-04)", () => {
     expect((await call("POST", `/v1/events/replay/${jobId}/cancel`, { token: other })).status).toBe(404);
     expect((await call("GET", `/v1/events/replay/${jobId}`, { token: w.token("ANALYST") })).status).toBe(403);
   });
+
+  it("FR-RPL-02 / FR-RPL-03 a transaction's chain replayed to its original route: consumers accept it, nothing is duplicated", async () => {
+    const w = await world();
+    const analyst = w.token("ANALYST");
+    const admin = w.token("TENANT_ADMIN");
+    const auditor = w.token("COMPLIANCE_AUDITOR");
+    // A scored transaction with a case: txn.submitted → saga → risk evaluation → case transitions → audit entries.
+    let caseId: string | null = null;
+    let eventId = "";
+    // One account: velocity grows with each transaction until the score opens a case.
+    const account = `acc-rpl-${randomUUID().slice(0, 8)}`;
+    for (let i = 0; i < 6 && caseId === null; i++) {
+      const tx = await call("POST", "/v1/transactions", {
+        token: analyst,
+        body: {
+          idempotencyKey: `e2e-${randomUUID()}`,
+          accountId: account,
+          counterpartyId: `cp-${randomUUID().slice(0, 8)}`,
+          counterpartyName: "E2E Replay Counterparty",
+          amount: "60000.00",
+          currency: "EUR",
+          country: "IR",
+          channel: "WIRE",
+          occurredAt: new Date().toISOString(),
+        },
+      });
+      const accepted = tx.body.data as unknown as { transactionId: string; eventId: string };
+      eventId = accepted.eventId;
+      for (let j = 0; j < 120; j++) {
+        const d = (await call("GET", `/v1/transactions/${accepted.transactionId}`, { token: analyst })).body
+          .data as unknown as { processingStatus: string; caseId: string | null };
+        if (d.processingStatus !== "ACCEPTED") {
+          caseId = d.caseId;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    if (caseId === null) throw new Error("no case after 6 transactions");
+    // Let the case settle, then count what exists.
+    await new Promise((r) => setTimeout(r, 5_000));
+    const transitions = async (): Promise<number> =>
+      (
+        (await call("GET", `/v1/cases/${String(caseId)}/timeline`, { token: analyst })).body.data as unknown as {
+          transitions: unknown[];
+        }
+      ).transitions.length;
+    const audit = async (): Promise<{ action: string; subjectType: string; subjectId?: string }[]> =>
+      (await call("GET", "/v1/audit?limit=100", { token: auditor })).body.data as unknown as {
+        action: string;
+        subjectType: string;
+        subjectId?: string;
+      }[];
+    // The replay itself is audited (FR-RPL-04); everything else must stay as it was.
+    const auditEntries = async (): Promise<number> =>
+      (await audit()).filter((e) => e.subjectType !== "REPLAY_JOB").length;
+    const before = { transitions: await transitions(), audit: await auditEntries() };
+    const event = await call("GET", `/v1/events/${eventId}`, { token: analyst });
+    const correlationId = String(event.body.data?.["correlationId"]);
+
+    const job = await call("POST", "/v1/events/replay", {
+      token: admin,
+      body: {
+        filter: { correlationId },
+        target: "ORIGINAL_ROUTE",
+        reason: "E2E replay of a scored transaction",
+        maxEvents: 100,
+      },
+    });
+    expect(job.status, JSON.stringify(job.body.error)).toBe(202);
+    const jobId = String(job.body.data?.["jobId"]);
+    let status = "";
+    for (let i = 0; i < 90 && !["COMPLETED", "FAILED", "CANCELLED"].includes(status); i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      status = String((await call("GET", `/v1/events/replay/${jobId}`, { token: admin })).body.data?.["status"]);
+    }
+    const done = (await call("GET", `/v1/events/replay/${jobId}`, { token: admin })).body.data as unknown as {
+      status: string;
+      publishedCount: number;
+      matchedCount: number;
+    };
+    expect(done.status).toBe("COMPLETED");
+    expect(done.publishedCount).toBe(done.matchedCount);
+    expect(done.publishedCount).toBeGreaterThan(1);
+    // Give the consumers time to take the copies, then nothing may have changed (FR-RPL-03).
+    await new Promise((r) => setTimeout(r, 10_000));
+    expect({ transitions: await transitions(), audit: await auditEntries() }).toEqual(before);
+    const replayAudit = (await audit()).filter((e) => e.subjectType === "REPLAY_JOB");
+    expect(replayAudit).toHaveLength(2);
+    const replayed = (await call("GET", `/v1/events/${eventId}`, { token: analyst })).body.data as unknown as {
+      status: string;
+      replay: { count: number; lastJobId: string };
+    };
+    expect(replayed).toMatchObject({ status: "REPLAYED", replay: { lastJobId: jobId } });
+    // No replayed copy was refused by a consumer: the dead-letter registry has nothing for this chain.
+    const dead = await call("GET", "/v1/ops/dead-letters?limit=100", { token: admin });
+    const chain = new Set<string>(
+      (
+        (await call("GET", `/v1/events/correlation/${correlationId}`, { token: analyst })).body.data as unknown as {
+          eventId: string;
+        }[]
+      ).map((e) => e.eventId),
+    );
+    expect(
+      (dead.body.data as unknown as { eventId: string | null }[]).filter(
+        (d) => d.eventId !== null && chain.has(d.eventId),
+      ),
+    ).toEqual([]);
+  }, 600_000);
 });

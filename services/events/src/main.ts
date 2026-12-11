@@ -1,3 +1,4 @@
+import { hostname } from "node:os";
 // events composition root: config → telemetry → logs → owned clients → probes → Mongo outbox relay → consumers → HTTP.
 // No business logic here: services own it; adapters only parse and dispatch.
 import {
@@ -21,6 +22,8 @@ import { registerEventRoutes } from "./adapters/http/events.routes.js";
 import { registerReplayRoutes } from "./adapters/http/replay.routes.js";
 import { ReplayJobRepository } from "./db/replay-job.repository.js";
 import { ReplayService } from "./service/replay.service.js";
+import { ReplayRunner } from "./service/replay-runner.js";
+import { TopologyReplayRunnerPublisher, topologyBindings } from "./storage/replay-publisher.js";
 import { EventQueryRepository } from "./db/event-query.repository.js";
 import { EventQueryService } from "./service/event-query.service.js";
 import { OverrideService } from "./service/override.service.js";
@@ -77,6 +80,21 @@ async function main(): Promise<void> {
   const outbox = new MongoOutboxRepository(db);
   const relay = new MongoOutboxRelay({ repository: outbox, publisher: new AmqpPublisher(amqp), logger });
   relay.start();
+  // FR-RPL-02: replay jobs; any number of replicas, one job per runner, leases in replay_jobs.
+  const replayRunner = new ReplayRunner({
+    client: mongo,
+    jobs: new ReplayJobRepository(db),
+    events: new EventQueryRepository(db),
+    archive: new ArchiveRepository(db),
+    outbox,
+    publisher: new TopologyReplayRunnerPublisher(amqp),
+    bindings: topologyBindings(),
+    owner: `${hostname()}:${String(process.pid)}`,
+    version,
+    logger,
+  });
+  replayRunner.start();
+  lifecycle.onShutdown("consumers", "replay-runner", () => replayRunner.stop());
   lifecycle.onShutdown("outbox", "relay", () => relay.stop());
 
   // Registry calls (tenant retentionDays, FR-EVT-03) use events' own SERVICE token (§5.7.4 registry.getTenantSettings).

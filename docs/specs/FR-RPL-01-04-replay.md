@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 15 — Replay & Cold Tier (`PROJECT.md` §11); slices 15a (FR-RPL-01/04 job API), 15b (FR-RPL-02/03 runner) |
 | Owner runtime(s) | `services/events` (+ gateway `/v1/events/replay*`) |
-| Status | **15a** RUNTIME-VERIFIED on the compose stack (2026-12-11): 4 unit tests, 4 integration tests against MongoDB 8, the E2E file and the role matrix (387 of 387). **15b** NOT STARTED |
+| Status | **15a** RUNTIME-VERIFIED on the compose stack (2026-12-11): 4 unit tests, 4 integration tests against MongoDB 8, the E2E file and the role matrix (387 of 387). **15b** RUNTIME-VERIFIED on the compose stack (2026-12-11): 4 unit tests, 4 runner integration tests against MongoDB 8 (5,000-event backfill with a recording publisher, resume after a kill, cancel, cap, rate), the original-route journey through real consumers |
 | Related | §6.5 consumer kit (replay headers, ADR-0018 replayer), §7 `replay_jobs`, `processed_messages` |
 
 ## 1. Requirement (verbatim from PROJECT.md §2)
@@ -27,7 +27,19 @@
 - **Cancel:** a `PENDING` job becomes `CANCELLED` at once; a `RUNNING` job gets `cancelRequested`, and the runner stops at its next checkpoint (15b). A job that has ended → `409 CONFLICT`.
 - **Logs:** `replay.job.created` (mode, target, count, actor), `replay.job.cancel_requested`. The `ops.replay.started` and `ops.replay.completed` audit events are emitted by the runner (15b).
 
-### 2.2 Runner and idempotent consumption (slice 15b) — not started
+### 2.2 Runner and idempotent consumption (slice 15b)
+- **Where it runs:** in every events replica (`ReplayRunner`), polling every 5 s. One job per runner at a time; any number of runners.
+- **Claim:** atomically the oldest job that is `PENDING`, or `RUNNING` with a lapsed lease (its runner died); dry runs never. The claim sets `RUNNING`, the runner's id and a 60 s lease; `startedAt` is kept from the first start.
+- **Audit:** `ops.replay.started` on the first start (not on a resume) and `ops.replay.completed` with the final status, through the events outbox; cases records both against the subject `REPLAY_JOB`. `requestedBy` and `actorId` carry the user's id.
+- **Order:** the matching archived events of both tiers in `(occurredAt, eventId)` order after the checkpoint, at most `maxEvents` in all.
+- **Publishing:** each copy goes out on `aegispulse.retry` to the shortest delay queue that dead-letters into the target queue, the mechanism the dead-letter replay uses, so events needs no new broker grant. Headers: `x-aegis-replay-job`, `x-aegis-replay-generation`, `x-aegis-producer` (the original producer's principal, from the archived `producer`, `aegispulse-{service}@…` → `svc_{service}`) and `x-aegis-replay-of: replay-job:{jobId}`, without which consumers do not accept another principal's events from the replayer (ADR-0018). Publisher confirms (the kit's confirm channel). The envelope keeps `eventId`, `correlationId`, `causationId`; its classification carries only the fields the envelope schema allows; its payload is the archived one, after Stage 1 redaction (a limitation: a consumer cannot get an unredacted value from a replay).
+- **ORIGINAL_ROUTE:** the work queues bound to the event's archived exchange with a key that matches its routing key (topic matching over the contract topology), except the archive and the dead-letter registry. The runner marks the archive record itself.
+- **Rate:** at most 200 messages per second over the run.
+- **Archive:** each published event gets `status = REPLAYED`, a `REPLAYED` entry in its status history, `replay.count` raised and `replay.lastJobId`.
+- **Checkpoint:** every 100 messages (and at the end): `publishedCount`, `lastCheckpoint {occurredAt, eventId}` and a renewed lease, only while this runner still holds the job. A cancelled job ends `CANCELLED` there.
+- **Resume:** a runner that dies holds the job until its lease lapses; the next runner resumes after the last checkpoint. At most the 100 copies since it go out twice, with the same generation, so consumers drop them (FR-RPL-03).
+- **Failure:** an error in the run ends the job `FAILED` with `error = REPLAY_FAILED` and the completed audit event.
+- **Consumers (FR-RPL-03):** the kits deduplicate on `(consumer, eventId, replayGeneration)` (Phase 1 kits; not changed here), and services keep their own idempotency.
 
 ## 3. Data & migrations
 None: `replay_jobs` and its indexes exist since the Phase 6 baseline. A job document adds `cancelRequested`.
@@ -50,9 +62,11 @@ None: `replay_jobs` and its indexes exist since the Phase 6 baseline. A job docu
 |---|---|---|
 | Unit | `replay.test.ts` (4) | the three modes and nine refused filters; targets and the allowlist; generations; which jobs can be cancelled |
 | Integration (MongoDB 8) | `replay-jobs.integration.test.ts` (4) | a dry run counts both tiers in the tenant only, capped by `maxEvents`; a real job waits `PENDING`; refused filters and targets record nothing; roles and tenants; cancel of a pending, a running and an ended job |
-| E2E | `tests/e2e/replay.e2e.test.ts` (2), role matrix (3 routes × 6 roles) | the journey through the gateway; the 422s; another tenant's admin gets 404 |
+| Unit (15b) | `replay-route.test.ts` (4) | topic matching; original queues from the contract topology; the producer principal; the rebuilt envelope passes the kit's envelope parser |
+| Integration (MongoDB 8, 15b) | `replay-runner.integration.test.ts` (4) | the 5,000-event backfill in order with generation and producer, marks and audit; resume after a kill; cancel at the checkpoint, `maxEvents`, empty jobs; original route and the 200/s rate |
+| E2E | `tests/e2e/replay.e2e.test.ts` (3), role matrix (3 routes × 6 roles) | the journeys through the gateway; the 422s; another tenant's admin gets 404; a scored transaction's chain replayed to its original route without duplicates |
 
 ## 8. Acceptance
 - [x] 15a: unit, integration and E2E on the workstation and the compose stack (2026-12-11).
-- [ ] 15b: the runner (5,000 events into a new queue processed once; ORIGINAL_ROUTE without duplicate case transitions; resume after a kill).
+- [x] 15b (2026-12-11): 5,000 events published in order, each once, to a queue (integration, with a recording publisher in place of the broker); a scored transaction's chain replayed to its original route through the real consumers on the compose stack: no dead letter, case transitions 4 → 4, audit entries unchanged apart from the replay's own two; a runner killed after 250 copies resumed after copy 200 and finished (integration). Not done: 5,000 events through the broker into a new consumer queue in one run.
 - [ ] Dev (after the last phase).

@@ -2981,7 +2981,7 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 | 12 | AI Scanner, Stage-2 Classification & ML Scoring | IN PROGRESS (2026-12-08): slice 12a (FR-CLS-03..06 with the lexicon stub `sensitivity-stub-v0`) unit- and integration-verified on the workstation, dev run open; slice 12b1 (trained classifier `sensitivity-clf-v1.0.0`, golden set) unit-verified on the workstation, dev run open; 12b2 (optional adjudicator, off by default) and 12c (anomaly model `risk-iforest-v1.0.0`, not switched on) unit-verified on the workstation | — |
 | 13 | Connectors | COMPLETE (local) (2026-12-08): FR-CON-01..04 unit- and integration-verified on the workstation, journeys on the compose stack. Open for the dev stage: a successful fetch of a real public feed and the auto-pause demo on it | [spec](docs/specs/FR-CON-01-04-connectors.md) |
 | 14 | Cross-Domain Correlation & Notifications | COMPLETE (local) (2026-12-11): FR-NOTIF-01/02, FR-COR-01..03 verified on the workstation and the compose stack; ADR-0028. Open for the dev stage: real pushes (MB-28 after Phase 18), the FR-DEMO-01 scenario on dev, push screenshots | [spec](docs/specs/FR-COR-01-03-correlation.md) |
-| 15 | Replay & Cold Tier | IN PROGRESS (2026-12-11): slice 15a (replay job API) verified on the workstation and the compose stack | — |
+| 15 | Replay & Cold Tier | IN PROGRESS (2026-12-11): slices 15a (replay job API) and 15b (replay runner) verified on the workstation and the compose stack; 15c (cold-tier export) next | — |
 | 16 | Data Intelligence & Evaluation | PENDING | — |
 | 17 | Gateway Completion & SSE | PENDING | — |
 | 18 | Observability, Synthetic Monitoring & Chaos | PENDING | — |
@@ -3685,14 +3685,15 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 ### Phase 15 — Replay & Cold Tier
 
 #### FR-RPL-01 / FR-RPL-04 — Replay job API
-- [ ] Mongo `replay_jobs`; `createReplayJob` (filter validation, allowlist, dry run count), `getReplayJob`, `cancelReplayJob`; gateway `/v1/events/replay*`; audit via `ops.replay.*`
+- [x] Mongo `replay_jobs`; `createReplayJob` (filter validation, allowlist, dry run count), `getReplayJob`, `cancelReplayJob`; gateway `/v1/events/replay*`; audit via `ops.replay.*`
   - **Slice 15a, 2026-12-11, verified on the workstation and the compose stack** ([spec](docs/specs/FR-RPL-01-04-replay.md)): everything but the `ops.replay.*` audit events, which the runner emits (15b). Decisions: the replay allowlist is the topology's work queues with a delay route back into them, minus the archive and dead-letter queues; the generation is the job's creation time in seconds; every job has a tenant.
 - [x] Tests: invalid filters 422; TA cannot replay another tenant
 
 #### FR-RPL-02 / FR-RPL-03 — Replay runner & idempotent consumption
-- [ ] Runner with Mongo lease, rate limit 200 msg/s, confirms, checkpoints, resume; generation headers; kits honor `replayGeneration` dedup
-- [ ] Runbook `docs/runbooks/replay.md`
-- [ ] Tests: replay 5,000 events into a new consumer queue (backfill) → processed once; replay into ORIGINAL_ROUTE → zero duplicate case transitions/audit entries; runner killed mid-job resumes
+- [x] Runner with Mongo lease, rate limit 200 msg/s, confirms, checkpoints, resume; generation headers; kits honor `replayGeneration` dedup
+  - **Slice 15b, 2026-12-11** ([spec §2.2](docs/specs/FR-RPL-01-04-replay.md)): the lease lives in `replay_jobs` (no separate lease document). Copies go through the delay routes as dead-letter replays do, so events needs no new broker grant; ORIGINAL_ROUTE is computed from the contract topology. Replays carry the archived (redacted) payload. The kits' generation dedup is the Phase 1 code, not changed here.
+- [x] Runbook `docs/runbooks/replay.md`
+- [x] Tests: replay 5,000 events into a new consumer queue (backfill) → processed once; replay into ORIGINAL_ROUTE → zero duplicate case transitions/audit entries; runner killed mid-job resumes (2026-12-11: the 5,000-event run is an integration test with a recording publisher; the ORIGINAL_ROUTE run is an E2E journey through the real consumers)
 
 #### FR-EVT-07 (part 2) — Cold-tier export
 - [ ] Monthly Parquet export of documents nearing expiry to `archive/` bucket, status `ARCHIVED`

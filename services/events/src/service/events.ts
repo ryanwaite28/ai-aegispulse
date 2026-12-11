@@ -185,3 +185,53 @@ export function deadLetterResolved(
     },
   );
 }
+
+/** FR-RPL-04: ops.replay.started / ops.replay.completed (audited by cases, FR-AUD-02). Ids, counts and status only. */
+export function replayAudit(
+  version: string,
+  eventType: "ops.replay.started" | "ops.replay.completed",
+  job: {
+    jobId: string;
+    tenantId: string;
+    requestedBy: string;
+    target: string;
+    reason: string;
+    dryRun: boolean;
+    generation: number;
+    publishedCount: number;
+    matchedCount: number;
+  },
+  status?: "COMPLETED" | "CANCELLED" | "FAILED",
+): OutboxMessage {
+  const now = new Date().toISOString();
+  const eventId = uuidv7();
+  // requestedBy is "user:{id}" (or "integration:{clientId}"); the audit carries the user's id when there is one.
+  const userId = /^user:([0-9a-f-]{36})$/.exec(job.requestedBy)?.[1];
+  const payload: Record<string, unknown> = {
+    jobId: job.jobId,
+    target: job.target,
+    reason: job.reason,
+    dryRun: job.dryRun,
+    generation: job.generation,
+    publishedCount: job.publishedCount,
+    matchedCount: job.matchedCount,
+    ...(userId === undefined ? {} : { requestedBy: userId, actorId: userId }),
+    ...(status === undefined ? {} : { status }),
+  };
+  const env = {
+    eventId,
+    correlationId: `corr-${eventId}`,
+    causationId: null,
+    tenantId: job.tenantId,
+    schemaVersion: "1.0.0",
+    eventType,
+    source: "service:events",
+    producer: producer(version),
+    occurredAt: now,
+    ingestedAt: now,
+    idempotencyKey: `${eventType}:${job.jobId}`,
+    classification: { sensitivity: "INTERNAL", status: "INGESTED", classification_source: "PRODUCER" },
+    payload,
+  } as CanonicalEnvelope;
+  return { exchange: "aegispulse.intelligence", routingKey: eventType, envelope: env };
+}

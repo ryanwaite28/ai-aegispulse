@@ -125,6 +125,21 @@ export class ArchiveRepository {
     return false;
   }
 
+  /** FR-RPL-04: a replayed event: status REPLAYED, the job and time recorded, the replay count raised. */
+  async markReplayed(tenantId: string, eventId: string, jobId: string, at: Date): Promise<void> {
+    for (const tier of ["standard", "restricted"] as const) {
+      const r = await this.col(tier).updateOne(
+        { tenantId, eventId },
+        {
+          $inc: { "replay.count": 1 },
+          $set: { status: "REPLAYED", "replay.lastReplayedAt": at, "replay.lastJobId": jobId },
+          $push: { statusHistory: { status: "REPLAYED", at, by: `replay:${jobId}` } },
+        },
+      );
+      if (r.matchedCount > 0) return;
+    }
+  }
+
   /** Optimistic write (FR-CLS-05/07): replaces the record only while its classification revision is unchanged. */
   async replaceIfRevision(session: ClientSession, tier: Tier, revision: number, next: ArchivedEvent): Promise<boolean> {
     const r = await this.col(tier).replaceOne(

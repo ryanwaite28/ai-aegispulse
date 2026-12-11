@@ -51,6 +51,41 @@ export class EventQueryRepository {
     return total;
   }
 
+  /**
+   * FR-RPL-02: the next matching events of both tiers after `after`, in (occurredAt, eventId) order, at most `limit`.
+   */
+  async replayBatch(
+    tenantId: string,
+    filter: ReplayFilter,
+    after: { occurredAt: Date; eventId: string } | null,
+    limit: number,
+  ): Promise<ArchivedEvent[]> {
+    const f: Filter<ArchivedEvent> = { ...replayMatch(filter) };
+    if (after !== null) {
+      f.$and = [
+        {
+          $or: [
+            { occurredAt: { $gt: after.occurredAt } },
+            { occurredAt: after.occurredAt, eventId: { $gt: after.eventId } },
+          ],
+        },
+      ];
+    }
+    const rows: ArchivedEvent[] = [];
+    for (const tier of ["standard", "restricted"] as const) {
+      rows.push(
+        ...(await this.cols[tier]
+          .find(this.scoped(tenantId, f), { projection: { _id: 0 } })
+          .sort({ occurredAt: 1, eventId: 1 })
+          .limit(limit)
+          .toArray()),
+      );
+    }
+    return rows
+      .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.eventId.localeCompare(b.eventId))
+      .slice(0, limit);
+  }
+
   /** FR-EVT-04: newest first, keyset on (occurredAt, eventId). */
   async search(
     tier: Tier,
