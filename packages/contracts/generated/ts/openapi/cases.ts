@@ -355,6 +355,8 @@ export type components = {
         AttachEvidenceInput: {
             caseId: components["schemas"]["Uuid"];
             items: components["schemas"]["EvidenceItem"][];
+            /** @description The case's tenant (a SERVICE caller names it; cases checks the case belongs to it). */
+            tenantId: components["schemas"]["Uuid"];
         };
         /** @description newCaseId is set when evidence on a RESOLVED case opened a new CORRELATED case (FR-CASE-08). */
         AttachEvidenceResult: {

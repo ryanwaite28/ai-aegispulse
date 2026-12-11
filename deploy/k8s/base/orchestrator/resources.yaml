@@ -26,6 +26,7 @@ metadata:
     aegispulse.io/tier: stateless
 data:
   CASES_URL: http://aegispulse-cases:8085
+  EVENTS_URL: http://aegispulse-events:8083
   REGISTRY_URL: http://aegispulse-registry:8084
   RISK_SCORING_URL: http://aegispulse-risk-scoring:8086
   SERVICE_CLIENT_ID: svc-orchestrator

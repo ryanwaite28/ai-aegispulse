@@ -13,6 +13,8 @@ export const configSchema = platformEnvSchema
   .extend({
     RISK_SCORING_URL: z.url().default("http://risk-scoring:8086"),
     CASES_URL: z.url().default("http://cases:8085"),
+    // FR-COR-01: events.searchEventsForEntities
+    EVENTS_URL: z.url(),
     // FR-NOTIF-01: the push service. Without NTFY_URL (or with the §10.4 placeholder host under .invalid) requests
     // are acknowledged and counted, and nothing is sent.
     NTFY_URL: z.url().optional(),

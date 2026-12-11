@@ -3,6 +3,12 @@
 import type { InternalServiceClient } from "@aegispulse/ts-platform/http-client";
 import type { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
 import type {
+  AttachResult,
+  CaseCorrelationPorts,
+  CorrelatedEvent,
+  EvidenceItem,
+} from "../service/orchestrators/case-correlation.saga.js";
+import type {
   ExtractionReviewPorts,
   OpenReviewCase,
   OpenedCase,
@@ -15,12 +21,13 @@ import type {
   WatchlistHit,
 } from "../service/orchestrators/score-transaction.saga.js";
 
-export class SagaClients implements ScoreTransactionPorts, ExtractionReviewPorts {
+export class SagaClients implements ScoreTransactionPorts, ExtractionReviewPorts, CaseCorrelationPorts {
   constructor(
     private readonly settings: TenantSettingsCache,
     private readonly registry: InternalServiceClient<"registry">,
     private readonly scoring: InternalServiceClient<"riskScoring">,
     private readonly cases: InternalServiceClient<"cases">,
+    private readonly events: InternalServiceClient<"events">,
   ) {}
 
   async tenantSettings(tenantId: string): Promise<TenantSettingsView> {
@@ -60,5 +67,29 @@ export class SagaClients implements ScoreTransactionPorts, ExtractionReviewPorts
   openCase(input: OpenReviewCase): Promise<OpenedCase> {
     // Opening is idempotent by (tenantId, openIdempotencyKey), so a transient failure may be retried by the client.
     return this.cases.invoke<"openCase", OpenedCase>("openCase", input as never, { idempotent: true });
+  }
+
+  searchEventsForEntities(input: {
+    tenantId: string;
+    entityIds: readonly string[];
+    eventTypes: readonly string[];
+    since: string;
+    limit: number;
+  }): Promise<readonly CorrelatedEvent[]> {
+    // A read: safe to repeat.
+    return this.events.invoke<"searchEventsForEntities", CorrelatedEvent[]>(
+      "searchEventsForEntities",
+      { ...input, entityIds: [...input.entityIds], eventTypes: [...input.eventTypes] },
+      { idempotent: true },
+    );
+  }
+
+  attachEvidence(input: { tenantId: string; caseId: string; items: readonly EvidenceItem[] }): Promise<AttachResult> {
+    // Idempotent by (caseId, evidenceType, evidenceRef) in cases.
+    return this.cases.invoke<"attachEvidence", AttachResult>(
+      "attachEvidence",
+      { tenantId: input.tenantId, caseId: input.caseId, items: [...input.items] },
+      { idempotent: true },
+    );
   }
 }

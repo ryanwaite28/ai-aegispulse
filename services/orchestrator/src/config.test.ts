@@ -11,6 +11,7 @@ const valid = {
   SERVICE_CLIENT_ID: "svc-orchestrator",
   SERVICE_CLIENT_SECRET: "x".repeat(32),
   PUBLIC_CONSOLE_URL: "http://localhost:5173",
+  EVENTS_URL: "http://events:8083",
 };
 
 describe("orchestrator config (§6.9, §10.4, NFR-11)", () => {

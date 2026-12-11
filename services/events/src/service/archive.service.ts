@@ -14,6 +14,7 @@ import type { ClientSession, MongoClient } from "mongodb";
 import { classifyStage1, RULE_VERSION } from "../domain/classification/rules-v1.js";
 import { resolveSeverity } from "../domain/classification/severity-resolver.js";
 import { isSeverity } from "../domain/classification/severity.js";
+import { mentionsOf, type Mentions } from "../domain/mentions.js";
 import { expireAt } from "../domain/retention.js";
 import { isDuplicateKey, type ArchiveRepository, type ArchivedEvent, type Tier } from "../db/archive.repository.js";
 import type { MongoOutboxRepository } from "../db/outbox.repository.js";
@@ -22,6 +23,11 @@ import { classificationFinalized, scanRequested } from "./events.js";
 export interface TenantRetentionPort {
   /** retentionDays from the registry (kit cache); the default (400) for tenantless envelopes. */
   retentionDays(tenantId: string | null): Promise<number>;
+}
+
+/** The tenant's entity ids for the names an event mentions (registry.resolveEntities, ADR-0028). */
+export interface EntityResolverPort {
+  resolve(tenantId: string, mentions: Mentions): Promise<string[]>;
 }
 
 export interface DeliveryMeta {
@@ -35,6 +41,7 @@ export interface ArchiveDeps {
   readonly archive: ArchiveRepository;
   readonly outbox: MongoOutboxRepository;
   readonly tenants: TenantRetentionPort;
+  readonly entities: EntityResolverPort;
   readonly version: string;
   readonly logger: Logger;
   readonly now?: () => Date;
@@ -44,6 +51,9 @@ export type ArchiveOutcome = "archived" | "duplicate" | "replay";
 
 export class ArchiveService {
   private readonly now: () => Date;
+  private readonly resolutionFailed = getMeter().createCounter("aegispulse_entity_resolution_failed_total", {
+    description: "Events archived without their mentioned entities because resolution failed (ADR-0028)",
+  });
   private readonly stage1Ms = getMeter().createHistogram("aegispulse_classification_stage1_seconds", {
     description: "Stage 1 rule classification time per event (FR-CLS-01 budget p95 ≤ 5 ms)",
     unit: "s",
@@ -82,6 +92,7 @@ export class ArchiveService {
     const finalNow = !stage1.needsStage2;
     const tier: Tier = stage1.sensitivity === "RESTRICTED" ? "restricted" : "standard";
     const retention = await this.deps.tenants.retentionDays(envelope.tenantId);
+    const mentionedEntityIds = await this.mentionedEntityIds(envelope.tenantId, stage1.payload);
 
     const doc: ArchivedEvent = {
       tenantId: envelope.tenantId,
@@ -131,7 +142,7 @@ export class ArchiveService {
       payload: stage1.payload,
       redactions: [...stage1.redactions],
       payloadSha256: createHash("sha256").update(JSON.stringify(original)).digest("hex"),
-      mentionedEntityIds: [],
+      mentionedEntityIds,
       pendingAiScan: stage1.needsStage2,
       replay: { count: 0, lastReplayedAt: null, lastJobId: null },
       expireAt: expireAt(archivedAt, tier, retention),
@@ -172,5 +183,24 @@ export class ArchiveService {
 
   private async inTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
     return this.deps.client.withSession((session) => session.withTransaction(() => work(session)));
+  }
+
+  /**
+   * ADR-0028: the payload's mentioned names (after Stage 1 redaction) as the tenant's entity ids. Best effort: when the
+   * registry cannot answer, the event is archived without them, and that is logged and counted.
+   */
+  private async mentionedEntityIds(tenantId: string | null, payload: Record<string, unknown>): Promise<string[]> {
+    const mentions = mentionsOf(payload);
+    if (tenantId === null || (mentions.mentions.length === 0 && mentions.tickers.length === 0)) return [];
+    try {
+      return await this.deps.entities.resolve(tenantId, mentions);
+    } catch (error: unknown) {
+      this.resolutionFailed.add(1);
+      this.deps.logger.warn(
+        { tenantId, mentions: mentions.mentions.length, err: (error as { code?: string }).code ?? "ERROR" },
+        "event.entity_resolution_failed",
+      );
+      return [];
+    }
   }
 }

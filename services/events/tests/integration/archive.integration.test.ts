@@ -25,6 +25,7 @@ import {
 import { consumeArchive } from "../../src/adapters/amqp/archive.consumer.js";
 import { ArchiveRepository } from "../../src/db/archive.repository.js";
 import { MongoOutboxRepository } from "../../src/db/outbox.repository.js";
+import type { Mentions } from "../../src/domain/mentions.js";
 import { ArchiveService } from "../../src/service/archive.service.js";
 import type { CanonicalEnvelope } from "@aegispulse/contracts/generated/ts/envelope.ts";
 import { MongoOutboxRelay } from "../../src/storage/mongo-outbox-relay.js";
@@ -103,6 +104,10 @@ const archived = (eventId: string, col = "events_archive"): Promise<Record<strin
 const outboxFor = (eventId: string): Promise<Record<string, unknown>[]> =>
   db.collection("outbox").find({ "envelope.causationId": eventId }).toArray();
 
+/** The registry's entity resolution as each test needs it (ADR-0028); none by default. */
+let resolver: (tenantId: string, m: Mentions) => Promise<string[]> = () => Promise.resolve([]);
+const resolved: { tenantId: string; mentions: Mentions }[] = [];
+
 beforeAll(async () => {
   [mongoEnv, broker] = await Promise.all([startMongo(), startBroker()]);
   mongo = new MongoClient(mongoEnv.uri);
@@ -133,6 +138,7 @@ beforeAll(async () => {
     client: mongo,
     archive: new ArchiveRepository(db),
     outbox,
+    entities: { resolve: (tenantId, mentions) => resolver(tenantId, mentions) },
     tenants: { retentionDays: (t) => Promise.resolve(t === null ? 400 : 30) },
     version: "abc1234",
     logger,
@@ -318,5 +324,59 @@ describe("archive consumer (FR-EVT-01..03, FR-CLS-01/02)", () => {
       "ENVELOPE_INVALID",
     ]);
     expect(dead.every((m) => (m.properties.headers?.["x-retry-count"] ?? 0) === 0)).toBe(true);
+  });
+
+  it("ADR-0028 / FR-EVT-03 the mentioned names and tickers are resolved to the tenant's entity ids when the event is archived", async () => {
+    const acme = "7b0e6f1c-0000-4000-8000-00000000aaaa";
+    const globex = "7b0e6f1c-0000-4000-8000-00000000bbbb";
+    resolver = (tenantId, m) => {
+      resolved.push({ tenantId, mentions: m });
+      return Promise.resolve([acme, globex]);
+    };
+    const env = envelope({
+      payload: {
+        externalId: "x-1",
+        category: "MARKET_ALERT",
+        title: "Acme and Globex",
+        publishedAt: new Date().toISOString(),
+        mentionedEntities: ["ACME Holdings", " ACME Holdings ", "Globex Corp", ""],
+        tickers: ["acmh", "GLBX", "not a ticker"],
+      },
+    });
+    const id = String(env["eventId"]);
+    publish("aegispulse.ingress", "external.market.alert", env);
+    const doc = await waitFor(() => archived(id), "archive document");
+    expect(doc?.["mentionedEntityIds"]).toEqual([acme, globex]);
+    expect(resolved.at(-1)).toEqual({
+      tenantId: TENANT,
+      mentions: { mentions: ["ACME Holdings", "Globex Corp"], tickers: ["ACMH", "GLBX"] },
+    });
+  });
+
+  it("ADR-0028 a registry that cannot resolve does not stop the archive: the event is stored without entity ids", async () => {
+    resolver = () => Promise.reject(Object.assign(new Error("registry down"), { code: "DEPENDENCY_UNAVAILABLE" }));
+    const env = envelope({
+      payload: {
+        externalId: "x-2",
+        category: "MARKET_ALERT",
+        title: "Acme again",
+        publishedAt: new Date().toISOString(),
+        mentionedEntities: ["ACME Holdings"],
+      },
+    });
+    const id = String(env["eventId"]);
+    publish("aegispulse.ingress", "external.market.alert", env);
+    const doc = await waitFor(() => archived(id), "archive document");
+    expect(doc?.["mentionedEntityIds"]).toEqual([]);
+    // An event without mentions does not ask at all.
+    const asked = resolved.length;
+    resolver = () => Promise.reject(new Error("must not be called"));
+    const quiet = envelope();
+    publish("aegispulse.ingress", "external.market.alert", quiet);
+    expect(
+      (await waitFor(() => archived(String(quiet["eventId"])), "archive document"))?.["mentionedEntityIds"],
+    ).toEqual([]);
+    expect(resolved).toHaveLength(asked);
+    resolver = () => Promise.resolve([]);
   });
 });

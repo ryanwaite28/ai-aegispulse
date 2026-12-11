@@ -21,6 +21,7 @@ import { AiScanService } from "./service/ai-scan.service.js";
 import { ArchiveService } from "./service/archive.service.js";
 import { MongoOutboxRelay } from "./storage/mongo-outbox-relay.js";
 import { ScannerClient } from "./storage/scanner-client.js";
+import { RegistryEntityResolver } from "./storage/entity-resolver.js";
 import { RegistryTenantRetention } from "./storage/tenant-retention.js";
 import { buildVersion } from "@aegispulse/ts-platform/build-info";
 import { ConfigError, loadConfig } from "@aegispulse/ts-platform/config";
@@ -80,6 +81,7 @@ async function main(): Promise<void> {
     archive: new ArchiveRepository(db),
     outbox,
     tenants: new RegistryTenantRetention(TenantSettingsCache.forRegistry(registry), logger),
+    entities: new RegistryEntityResolver(registry),
     version,
     logger,
   });

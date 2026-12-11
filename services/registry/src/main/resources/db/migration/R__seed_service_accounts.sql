@@ -12,7 +12,7 @@ INSERT INTO registry.service_accounts (client_id, name, kind, allowed_actions) V
          'events.searchEventsForEntities']),
   ('svc-ingestion', 'ingestion', 'SERVICE', ARRAY['files.registerRemoteFile', 'registry.getTenantSettings']),
   ('svc-files', 'files', 'SERVICE', ARRAY['registry.getTenantSettings']),
-  ('svc-events', 'events', 'SERVICE', ARRAY['scanner.scan', 'registry.getTenantSettings']),
+  ('svc-events', 'events', 'SERVICE', ARRAY['scanner.scan', 'registry.getTenantSettings', 'registry.resolveEntities']),
   ('svc-doc-extraction', 'doc-extraction', 'SERVICE',
    ARRAY['files.markProcessing', 'files.getInternalDownloadUrl', 'files.recordExtractionResult',
          'files.recordProcessingFailure', 'ingestion.submitTransactionBatch', 'registry.resolveEntities']),

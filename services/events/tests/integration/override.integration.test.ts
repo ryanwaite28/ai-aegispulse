@@ -85,7 +85,11 @@ beforeAll(async () => {
     version: "abc1234",
     logger,
   };
-  archive = new ArchiveService({ ...common, tenants: { retentionDays: () => Promise.resolve(400) } });
+  archive = new ArchiveService({
+    ...common,
+    entities: { resolve: () => Promise.resolve([]) },
+    tenants: { retentionDays: () => Promise.resolve(400) },
+  });
   overrides = new OverrideService(common);
 }, 600_000);
 

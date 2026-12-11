@@ -6,10 +6,12 @@ import { ConfigError, loadConfig } from "@aegispulse/ts-platform/config";
 import { connectWithRetry, HealthRegistry, Lifecycle } from "@aegispulse/ts-platform/health";
 import { createHttpServer, registerHealthRoutes } from "@aegispulse/ts-platform/http";
 import { createLogger } from "@aegispulse/ts-platform/logging";
-import { startTelemetry } from "@aegispulse/ts-platform/telemetry";
+import { getMeter, startTelemetry } from "@aegispulse/ts-platform/telemetry";
 import { configSchema, PORT, SERVICE, type Config } from "./config.js";
 
+import { consumeCorrelationRequests } from "./adapters/amqp/correlation-request.consumer.js";
 import { consumeNotifications } from "./adapters/amqp/notify.consumer.js";
+import { CaseCorrelationSaga } from "./service/orchestrators/case-correlation.saga.js";
 import { consumeExtractionReviews } from "./adapters/amqp/review.consumer.js";
 import { NtfyClient } from "./clients/ntfy.client.js";
 import { NotificationDispatch } from "./service/notification-dispatch.js";
@@ -59,6 +61,12 @@ async function main(): Promise<void> {
     timeoutMs: 2_000, // FR-TXN-03
     serviceToken: tokens.token,
   });
+  const events = new InternalServiceClient("events", {
+    name: "events",
+    baseUrl: config.EVENTS_URL,
+    timeoutMs: 3_000, // FR-COR-01: searchEventsForEntities
+    serviceToken: tokens.token,
+  });
   const cases = new InternalServiceClient("cases", {
     name: "cases",
     baseUrl: config.CASES_URL,
@@ -66,11 +74,19 @@ async function main(): Promise<void> {
     serviceToken: tokens.token,
   });
   lifecycle.onShutdown("pools", "clients", async () => {
-    await Promise.all([registry.close(), tokens.close(), scoring.close(), cases.close()]);
+    await Promise.all([registry.close(), tokens.close(), scoring.close(), cases.close(), events.close()]);
   });
-  const clients = new SagaClients(TenantSettingsCache.forRegistry(registry), registry, scoring, cases);
+  const clients = new SagaClients(TenantSettingsCache.forRegistry(registry), registry, scoring, cases, events);
   consumeTransactions(amqp, logger, new ScoreTransactionSaga(clients, logger));
   consumeExtractionReviews(amqp, logger, new ExtractionReviewSaga(clients, logger));
+  const truncated = getMeter().createCounter("aegispulse_correlation_truncated_total", {
+    description: "Entities or cases left out of a correlation by the fan-out bounds (FR-COR-03)",
+  });
+  consumeCorrelationRequests(
+    amqp,
+    logger,
+    new CaseCorrelationSaga(clients, logger, (count) => truncated.add(count, { saga: "case-correlation" })),
+  );
   const pushTo = pushTarget(config);
   logger.info({ enabled: pushTo !== undefined, topic: config.NTFY_TOPIC }, "notification dispatch");
   consumeNotifications(

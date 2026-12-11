@@ -1662,6 +1662,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        tenantId:
+          $ref: ./components/common.yaml#/components/schemas/Uuid
+          description: The case's tenant (a SERVICE caller names it; cases checks the case belongs to it).
         caseId:
           $ref: ./components/common.yaml#/components/schemas/Uuid
         items:
@@ -1669,7 +1672,9 @@ components:
           items:
             $ref: "#/components/schemas/EvidenceItem"
           minItems: 1
+          maxItems: 50
       required:
+        - tenantId
         - caseId
         - items
       description: Idempotent by (caseId, evidenceType, evidenceRef).

@@ -1373,6 +1373,7 @@ paths:
       x-aegis-allowed-callers:
         - orchestrator
         - doc-extraction
+        - events
       x-aegis-fr:
         - FR-ENT-03
       x-aegis-error-codes:

@@ -10,4 +10,5 @@ if [[ -z "${E2E_PA_PASSWORD:-}" ]]; then
   [[ -n "$E2E_PA_PASSWORD" ]] || { echo "test-e2e: PLATFORM_ADMIN_BOOTSTRAP_PASSWORD missing; run scripts/dev/ensure-local-vars.sh" >&2; exit 2; }
 fi
 export E2E_PA_PASSWORD
-cd "$root" && pnpm --filter @aegispulse/system-tests run test:e2e
+# Optional arguments are vitest filters, e.g. `scripts/dev/test-e2e.sh e2e/correlation.e2e.test.ts` runs one file.
+cd "$root" && pnpm --filter @aegispulse/system-tests run test:e2e "$@"

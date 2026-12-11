@@ -86,6 +86,7 @@ beforeAll(async () => {
     client: mongo,
     archive: new ArchiveRepository(db),
     outbox: new MongoOutboxRepository(db),
+    entities: { resolve: () => Promise.resolve([]) },
     tenants: { retentionDays: () => Promise.resolve(400) },
     version: "abc1234",
     logger,
