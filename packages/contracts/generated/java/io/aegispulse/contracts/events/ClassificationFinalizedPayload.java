@@ -5,16 +5,23 @@ import org.jspecify.annotations.Nullable;
 
 /** Authoritative classification snapshot after Stage 1/2 resolution (severity-resolver-v1). Never re-scanned (classification.* is exempt from Stage 2). Producer: events. Exchange: aegispulse.enrichment. FRs: FR-CLS-02, FR-CLS-05, FR-COR-02. Describes only the envelope `payload` (PROJECT.md §6.4, §6.7); consumers ignore unknown fields (NFR-13). */
 public record ClassificationFinalizedPayload(
+    java.math.@Nullable BigDecimal algorithm_confidence,
     io.aegispulse.contracts.envelope.Severity algorithm_severity,
     java.util.List<io.aegispulse.contracts.envelope.Category> categories,
+    @Nullable String classifier_version,
     String eventId, // Archived event this classification applies to.
     String eventType,
     io.aegispulse.contracts.envelope.Severity final_severity,
     java.util.@Nullable List<String> mentionedEntities,
     io.aegispulse.contracts.envelope.@Nullable Severity publisher_stated_severity,
     Long revision,
+    @Nullable String rule_version,
     io.aegispulse.contracts.envelope.Sensitivity sensitivity,
-    @Nullable Source source // classification_source of this result.
+    @Nullable Source source, // classification_source of this result.
+    java.time.@Nullable OffsetDateTime subjectArchivedAt, // When events archived the classified event (FR-INTEL-01 archive latency).
+    java.time.@Nullable OffsetDateTime subjectIngestedAt, // The classified event's ingestedAt.
+    java.time.@Nullable OffsetDateTime subjectOccurredAt, // The classified event's occurredAt (FR-INTEL-01 ingestion latency).
+    @Nullable String subjectSource // The classified event's source (FR-INTEL-01 facts and per-source drift).
 ) {
   /** classification_source of this result. */
   public enum Source {

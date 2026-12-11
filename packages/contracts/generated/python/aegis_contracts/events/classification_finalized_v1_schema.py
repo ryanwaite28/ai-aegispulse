@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel
 
 from ..envelope import canonical_envelope_v1_schema
 
@@ -38,3 +38,22 @@ class ClassificationFinalizedPayloadV1(BaseModel):
     )
     mentionedEntities: list[MentionedEntity] | None = None
     revision: int = Field(..., ge=0)
+    subjectOccurredAt: AwareDatetime | None = Field(
+        None,
+        description="The classified event's occurredAt (FR-INTEL-01 ingestion latency).",
+    )
+    subjectIngestedAt: AwareDatetime | None = Field(
+        None, description="The classified event's ingestedAt."
+    )
+    subjectArchivedAt: AwareDatetime | None = Field(
+        None,
+        description='When events archived the classified event (FR-INTEL-01 archive latency).',
+    )
+    subjectSource: str | None = Field(
+        None,
+        description="The classified event's source (FR-INTEL-01 facts and per-source drift).",
+        min_length=1,
+    )
+    algorithm_confidence: float | None = Field(None, ge=0.0, le=1.0)
+    rule_version: str | None = Field(None, min_length=1)
+    classifier_version: str | None = None

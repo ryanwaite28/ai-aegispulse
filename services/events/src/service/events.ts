@@ -57,6 +57,14 @@ export function classificationFinalized(version: string, e: ArchivedEvent): Outb
       ? mentioned.filter((m): m is string => typeof m === "string" && m !== "")
       : [],
     revision: c.revision,
+    // FR-INTEL-01: the classified event's own times, for ingestion and archive latency.
+    subjectOccurredAt: e.occurredAt.toISOString(),
+    subjectIngestedAt: e.ingestedAt.toISOString(),
+    subjectArchivedAt: e.archivedAt.toISOString(),
+    subjectSource: e.source,
+    algorithm_confidence: c.algorithm_confidence,
+    rule_version: c.rule_version,
+    classifier_version: c.classifier_version,
   });
 }
 

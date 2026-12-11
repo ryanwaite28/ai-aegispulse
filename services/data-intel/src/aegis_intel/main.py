@@ -17,7 +17,10 @@ from fastapi import FastAPI
 from psycopg_pool import AsyncConnectionPool
 
 from aegis_contracts.topology import ExchangeName, QueueName
+from aegis_intel.adapters.amqp.facts import facts_handler
 from aegis_intel.config import PORT, SERVICE, Settings
+from aegis_intel.db.facts import PostgresFactStore
+from aegis_intel.service.record_fact import RecordFactService
 from aegis_platform.amqp import AmqpClient
 from aegis_platform.build_info import build_version
 from aegis_platform.checks import Check
@@ -72,7 +75,7 @@ async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycl
     pool: AsyncConnectionPool = AsyncConnectionPool(settings.conninfo(), min_size=1, max_size=8, open=False)
     await connect_with_retry("postgres", lambda: pool.open(wait=True, timeout=5))
     health.add_check("postgres", postgres_ping_check(pool)).add_check(
-        "schema", flyway_version_check(pool, "analytics", "2")
+        "schema", flyway_version_check(pool, "analytics", "4")
     )
     lifecycle.on_shutdown(Stage.POOLS, "postgres", pool.close)
     s3 = boto3.client(
@@ -95,6 +98,8 @@ async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycl
     await connect_with_retry("rabbitmq", amqp.connect)
     health.add_check("rabbitmq", amqp.ready_check)
     lifecycle.on_shutdown(Stage.CONSUMERS, "rabbitmq", amqp.close)
+    # FR-INTEL-01: facts from the domain events bound to intel.facts.q.
+    await amqp.consume(QueueName.INTEL_FACTS_Q, facts_handler(RecordFactService(PostgresFactStore(pool))))
 
 
 def _app() -> FastAPI:

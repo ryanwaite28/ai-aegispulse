@@ -19,5 +19,24 @@ export interface ClassificationFinalizedPayload {
   source?: "PRODUCER" | "RULES" | "AI_SCANNER" | "ANALYST";
   mentionedEntities?: string[];
   revision: number;
+  /**
+   * The classified event's occurredAt (FR-INTEL-01 ingestion latency).
+   */
+  subjectOccurredAt?: string;
+  /**
+   * The classified event's ingestedAt.
+   */
+  subjectIngestedAt?: string;
+  /**
+   * When events archived the classified event (FR-INTEL-01 archive latency).
+   */
+  subjectArchivedAt?: string;
+  /**
+   * The classified event's source (FR-INTEL-01 facts and per-source drift).
+   */
+  subjectSource?: string;
+  algorithm_confidence?: number | null;
+  rule_version?: string;
+  classifier_version?: string | null;
   [k: string]: unknown | undefined;
 }

@@ -55,6 +55,38 @@
     "revision": {
       "type": "integer",
       "minimum": 0
+    },
+    "subjectOccurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The classified event's occurredAt (FR-INTEL-01 ingestion latency)."
+    },
+    "subjectIngestedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The classified event's ingestedAt."
+    },
+    "subjectArchivedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When events archived the classified event (FR-INTEL-01 archive latency)."
+    },
+    "subjectSource": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The classified event's source (FR-INTEL-01 facts and per-source drift)."
+    },
+    "algorithm_confidence": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "rule_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "classifier_version": {
+      "type": ["string", "null"]
     }
   },
   "additionalProperties": true
