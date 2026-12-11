@@ -628,13 +628,20 @@ export type components = {
             transactionId: components["schemas"]["Uuid"];
             watchlistHits?: components["schemas"]["WatchlistHit"][];
         };
-        /** @description Fan-out bounded: <= 50 entities, <= 100 cases per trigger (FR-COR-03). */
+        /** @description Fan-out bounded: <= 50 entities, <= 100 cases per trigger (FR-COR-03). Idempotent per (case, trigger event). */
         ReevaluateOpenCasesInput: {
             entityIds: components["schemas"]["Uuid"][];
             tenantId: components["schemas"]["Uuid"];
             triggerEventId: components["schemas"]["Uuid"];
+            /**
+             * @description The trigger event's final severity. It is attached to each matched case as EVENT evidence, which the case policy counts (FR-COR-02).
+             * @enum {string}
+             */
+            triggerFinalSeverity: "HIGH" | "CRITICAL";
         };
         ReevaluationSummary: {
+            /** @description Of the given entities, those with at least one case that is not RESOLVED. The saga opens a DOCUMENT_RISK case only for watchlisted entities outside this list (FR-COR-02). */
+            entitiesWithOpenCases: components["schemas"]["Uuid"][];
             matchedCases: number;
             reevaluatedCases: number;
             /** @description True when the 100-case bound was exceeded. */

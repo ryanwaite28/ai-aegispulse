@@ -43,6 +43,16 @@ repo="$tmp/repo"; mkdir -p "$repo/services/files/db/migrations"; cp "$ci/check-m
 expect "migrations: adding a new file passes" 0 bash -c "cd '$repo' && '$tmp/check-migrations.sh' main"
 (cd "$repo" && echo "-- edited" >> services/files/db/migrations/V1__a.sql && git commit -qam edit)
 expect "migrations: editing committed file fails" 1 bash -c "cd '$repo' && '$tmp/check-migrations.sh' main"
+repo2="$tmp/repo2"; mkdir -p "$repo2/services/registry/src/main/resources/db/migration"
+(
+  cd "$repo2" && git init -q -b main && git config user.email t@t && git config user.name t
+  echo "SELECT 1;" > services/registry/src/main/resources/db/migration/R__seed.sql && git add . && git commit -qm base
+  git checkout -qb feature
+  echo "SELECT 2;" > services/registry/src/main/resources/db/migration/R__seed.sql && git commit -qam edit
+)
+expect "migrations: editing a repeatable R__ file passes (ADR-0017)" 0 bash -c "cd '$repo2' && '$tmp/check-migrations.sh' main"
+(cd "$repo2" && git rm -q services/registry/src/main/resources/db/migration/R__seed.sql && git commit -qm remove)
+expect "migrations: deleting a repeatable R__ file fails" 1 bash -c "cd '$repo2' && '$tmp/check-migrations.sh' main"
 
 # --- resource budget ---
 expect "budget: compliant manifests pass" 0 "$ci/check-resource-budget.sh" "$here/fixtures/prod"

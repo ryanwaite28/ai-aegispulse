@@ -18,7 +18,9 @@ ARG GIT_SHA=dev
 RUN printf 'aegis.version=%s\n' "${GIT_SHA}" > /out/build-info.properties
 
 FROM eclipse-temurin:25-jre-noble
-RUN groupadd --system --gid 10001 aegis && useradd --system --uid 10001 --gid aegis --no-create-home aegis
+# OS security fixes released after the base tag was built (pipeline 190: glibc CVE-2026-136270), as the other images do.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+  && groupadd --system --gid 10001 aegis && useradd --system --uid 10001 --gid aegis --no-create-home aegis
 WORKDIR /app
 COPY --from=build /out/ /app/
 USER 10001:10001

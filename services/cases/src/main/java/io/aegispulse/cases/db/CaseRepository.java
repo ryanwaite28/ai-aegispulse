@@ -291,6 +291,41 @@ public class CaseRepository {
         == 1;
   }
 
+  /**
+   * Cases that are not RESOLVED and name any of the entities, most recently changed first
+   * (FR-COR-02). At most {@code limit}.
+   */
+  public List<CaseRecord> openCasesForEntities(UUID tenantId, List<UUID> entityIds, int limit) {
+    return jdbc.sql(
+            "SELECT "
+                + COLUMNS
+                + " FROM cases.cases WHERE tenant_id = ? AND status <> 'RESOLVED'"
+                + " AND primary_entity_ids && ?::uuid[] ORDER BY updated_at DESC, id LIMIT ?")
+        .params(tenantId, uuidArray(entityIds), limit)
+        .query(this::map)
+        .list();
+  }
+
+  /** How many cases {@link #openCasesForEntities} would find without a limit. */
+  public int countOpenCasesForEntities(UUID tenantId, List<UUID> entityIds) {
+    return jdbc.sql(
+            "SELECT count(*) FROM cases.cases WHERE tenant_id = ? AND status <> 'RESOLVED'"
+                + " AND primary_entity_ids && ?::uuid[]")
+        .params(tenantId, uuidArray(entityIds))
+        .query(Integer.class)
+        .single();
+  }
+
+  /** Of the entities, those named by at least one case that is not RESOLVED (FR-COR-02). */
+  public List<UUID> entitiesWithOpenCases(UUID tenantId, List<UUID> entityIds) {
+    return jdbc.sql(
+            "SELECT DISTINCT e FROM cases.cases c, unnest(c.primary_entity_ids) AS e"
+                + " WHERE c.tenant_id = ? AND c.status <> 'RESOLVED' AND e = ANY(?::uuid[]) ORDER BY e")
+        .params(tenantId, uuidArray(entityIds))
+        .query((rs, i) -> rs.getObject(1, UUID.class))
+        .list();
+  }
+
   private static String uuidArray(List<UUID> ids) {
     StringBuilder b = new StringBuilder("{");
     for (int i = 0; i < ids.size(); i++) {

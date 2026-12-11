@@ -1620,11 +1620,18 @@ components:
           maxItems: 50
         triggerEventId:
           $ref: ./components/common.yaml#/components/schemas/Uuid
+        triggerFinalSeverity:
+          type: string
+          enum:
+            - HIGH
+            - CRITICAL
+          description: The trigger event's final severity. It is attached to each matched case as EVENT evidence, which the case policy counts (FR-COR-02).
       required:
         - tenantId
         - entityIds
         - triggerEventId
-      description: "Fan-out bounded: <= 50 entities, <= 100 cases per trigger (FR-COR-03)."
+        - triggerFinalSeverity
+      description: "Fan-out bounded: <= 50 entities, <= 100 cases per trigger (FR-COR-03). Idempotent per (case, trigger event)."
     ReevaluationSummary:
       type: object
       properties:
@@ -1637,10 +1644,16 @@ components:
         truncated:
           type: boolean
           description: True when the 100-case bound was exceeded.
+        entitiesWithOpenCases:
+          type: array
+          items:
+            $ref: ./components/common.yaml#/components/schemas/Uuid
+          description: Of the given entities, those with at least one case that is not RESOLVED. The saga opens a DOCUMENT_RISK case only for watchlisted entities outside this list (FR-COR-02).
       required:
         - matchedCases
         - reevaluatedCases
         - truncated
+        - entitiesWithOpenCases
     EvidenceItem:
       type: object
       additionalProperties: false

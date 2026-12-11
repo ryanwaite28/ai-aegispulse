@@ -386,6 +386,72 @@ public class CaseWorkService {
     return new AttachResult(target, attached, items.size() - attached, reevaluated, newCase);
   }
 
+  /** FR-COR-03: at most this many cases are re-evaluated per trigger event. */
+  public static final int MAX_REEVALUATED = 100;
+
+  public record ReevaluationSummary(
+      int matchedCases,
+      int reevaluatedCases,
+      boolean truncated,
+      List<UUID> entitiesWithOpenCases) {}
+
+  /**
+   * FR-COR-02 {@code reevaluateOpenCases}: a classified event at HIGH or above mentions the
+   * entities. Each case that is not RESOLVED and names one of them (at most 100, most recently
+   * changed first) gets the event as EVENT evidence with its severity; an ESCALATED or CLEARED case
+   * that gains it goes back through ENRICHING to a new policy evaluation. Idempotent per (case,
+   * trigger event): the evidence row is the guard, so a redelivery changes nothing.
+   */
+  @Transactional
+  public ReevaluationSummary reevaluateOpenCases(
+      AegisPrincipal p,
+      UUID tenantId,
+      List<UUID> entityIds,
+      UUID triggerEventId,
+      String triggerFinalSeverity) {
+    if (!(p instanceof AegisPrincipal.Service)) {
+      throw new DomainException.Forbidden(
+          "FORBIDDEN", "reevaluateOpenCases is called by sagas only");
+    }
+    scope.apply(tenantId);
+    Actor actor = Actor.of(p);
+    int matched = cases.countOpenCasesForEntities(tenantId, entityIds);
+    List<CaseRecord> found = cases.openCasesForEntities(tenantId, entityIds, MAX_REEVALUATED);
+    String ref = triggerEventId.toString();
+    String summary = json.writeValueAsString(Map.of("trigger", "classified-signal"));
+    int reevaluated = 0;
+    for (CaseRecord c : found) {
+      if (!cases.insertEvidence(
+          tenantId, c.id(), "EVENT", ref, triggerFinalSeverity, summary, actor.id())) {
+        continue;
+      }
+      events.evidenceAttached(load(tenantId, c.id()), "EVENT", ref);
+      CaseRecord now = load(tenantId, c.id());
+      if (now.status() == CaseStatus.ESCALATED || now.status() == CaseStatus.CLEARED) {
+        caseService.transition(
+            tenantId,
+            c.id(),
+            CaseStatus.ENRICHING,
+            "signal:" + ref,
+            actor,
+            OffsetDateTime.now(clock).plus(CaseService.ENRICHMENT_TIMEOUT));
+        policy.evaluate(tenantId, c.id(), actor);
+        reevaluated++;
+      }
+    }
+    boolean truncated = matched > MAX_REEVALUATED;
+    if (truncated) {
+      log.warn(
+          "correlation.reevaluation_truncated tenantId={} triggerEventId={} matched={} kept={}",
+          tenantId,
+          triggerEventId,
+          matched,
+          MAX_REEVALUATED);
+    }
+    return new ReevaluationSummary(
+        matched, reevaluated, truncated, cases.entitiesWithOpenCases(tenantId, entityIds));
+  }
+
   // ── helpers ──────────────────────────────────────────────────────────────────
 
   private UUID enter(AegisPrincipal p, @Nullable UUID acting, String action) {

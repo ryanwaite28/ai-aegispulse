@@ -75,6 +75,12 @@ class CaseWorkController {
       @Nullable @Pattern(regexp = "INFO|LOW|MEDIUM|HIGH|CRITICAL") String finalSeverity,
       @Nullable Map<String, @Nullable Object> summary) {}
 
+  record ReevaluateOpen(
+      @NotNull UUID tenantId,
+      @NotEmpty @Size(max = 50) List<@NotNull UUID> entityIds,
+      @NotNull UUID triggerEventId,
+      @NotNull @Pattern(regexp = "HIGH|CRITICAL") String triggerFinalSeverity) {}
+
   record Attach(
       @NotNull UUID tenantId,
       @NotNull UUID caseId,
@@ -222,6 +228,25 @@ class CaseWorkController {
     m.put("duplicates", r.duplicates());
     m.put("reevaluationTriggered", r.reevaluationTriggered());
     m.put("newCaseId", r.newCaseId() == null ? null : r.newCaseId().toString());
+    return Success.of(m);
+  }
+
+  /** FR-COR-02: sagas only (SERVICE token with cases.reevaluateOpenCases). */
+  @PostMapping("/reevaluateOpenCases")
+  Success<Map<String, @Nullable Object>> reevaluate(
+      @Nullable Authentication auth, @Valid @RequestBody ReevaluateOpen b) {
+    CaseWorkService.ReevaluationSummary r =
+        work.reevaluateOpenCases(
+            authorizer.requireAction(auth, "cases.reevaluateOpenCases"),
+            b.tenantId(),
+            b.entityIds().stream().distinct().toList(),
+            b.triggerEventId(),
+            b.triggerFinalSeverity());
+    Map<String, @Nullable Object> m = new LinkedHashMap<>();
+    m.put("matchedCases", r.matchedCases());
+    m.put("reevaluatedCases", r.reevaluatedCases());
+    m.put("truncated", r.truncated());
+    m.put("entitiesWithOpenCases", r.entitiesWithOpenCases().stream().map(UUID::toString).toList());
     return Success.of(m);
   }
 

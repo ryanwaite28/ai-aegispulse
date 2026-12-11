@@ -9,7 +9,9 @@ import { createLogger } from "@aegispulse/ts-platform/logging";
 import { getMeter, startTelemetry } from "@aegispulse/ts-platform/telemetry";
 import { configSchema, PORT, SERVICE, type Config } from "./config.js";
 
+import { consumeClassifiedSignals } from "./adapters/amqp/correlation.consumer.js";
 import { consumeCorrelationRequests } from "./adapters/amqp/correlation-request.consumer.js";
+import { ClassifiedSignalSaga } from "./service/orchestrators/classified-signal.saga.js";
 import { consumeNotifications } from "./adapters/amqp/notify.consumer.js";
 import { CaseCorrelationSaga } from "./service/orchestrators/case-correlation.saga.js";
 import { consumeExtractionReviews } from "./adapters/amqp/review.consumer.js";
@@ -86,6 +88,13 @@ async function main(): Promise<void> {
     amqp,
     logger,
     new CaseCorrelationSaga(clients, logger, (count) => truncated.add(count, { saga: "case-correlation" })),
+  );
+  consumeClassifiedSignals(
+    amqp,
+    logger,
+    new ClassifiedSignalSaga(clients, logger, (what, count) =>
+      truncated.add(count, { saga: "classified-signal", what }),
+    ),
   );
   const pushTo = pushTarget(config);
   logger.info({ enabled: pushTo !== undefined, topic: config.NTFY_TOPIC }, "notification dispatch");

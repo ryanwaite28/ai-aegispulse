@@ -9,6 +9,12 @@ import type {
   EvidenceItem,
 } from "../service/orchestrators/case-correlation.saga.js";
 import type {
+  ClassifiedSignalPorts,
+  OpenDocumentRiskCase,
+  ReevaluationSummary,
+  SignalSeverity,
+} from "../service/orchestrators/classified-signal.saga.js";
+import type {
   ExtractionReviewPorts,
   OpenReviewCase,
   OpenedCase,
@@ -21,7 +27,9 @@ import type {
   WatchlistHit,
 } from "../service/orchestrators/score-transaction.saga.js";
 
-export class SagaClients implements ScoreTransactionPorts, ExtractionReviewPorts, CaseCorrelationPorts {
+export class SagaClients
+  implements ScoreTransactionPorts, ExtractionReviewPorts, CaseCorrelationPorts, ClassifiedSignalPorts
+{
   constructor(
     private readonly settings: TenantSettingsCache,
     private readonly registry: InternalServiceClient<"registry">,
@@ -89,6 +97,47 @@ export class SagaClients implements ScoreTransactionPorts, ExtractionReviewPorts
     return this.cases.invoke<"attachEvidence", AttachResult>(
       "attachEvidence",
       { tenantId: input.tenantId, caseId: input.caseId, items: [...input.items] },
+      { idempotent: true },
+    );
+  }
+
+  async resolveEntities(tenantId: string, mentions: readonly string[]): Promise<readonly string[]> {
+    const r = await this.registry.invoke<"resolveEntities", { matches: { entityId: string | null }[] }>(
+      "resolveEntities",
+      { tenantId, mentions: [...mentions] },
+      { idempotent: true },
+    );
+    return r.matches.map((m) => m.entityId).filter((id): id is string => id !== null);
+  }
+
+  async watchlistedEntities(tenantId: string, entityIds: readonly string[]): Promise<readonly string[]> {
+    const r = await this.registry.invoke<"checkWatchlists", { hits: WatchlistHit[] }>(
+      "checkWatchlists",
+      { tenantId, entityIds: [...entityIds] },
+      { idempotent: true },
+    );
+    return r.hits.map((h) => h.entityId);
+  }
+
+  reevaluateOpenCases(input: {
+    tenantId: string;
+    entityIds: readonly string[];
+    triggerEventId: string;
+    triggerFinalSeverity: SignalSeverity;
+  }): Promise<ReevaluationSummary> {
+    // Idempotent per (case, trigger event) in cases.
+    return this.cases.invoke<"reevaluateOpenCases", ReevaluationSummary>(
+      "reevaluateOpenCases",
+      { ...input, entityIds: [...input.entityIds] },
+      { idempotent: true },
+    );
+  }
+
+  openDocumentRiskCase(input: OpenDocumentRiskCase): Promise<OpenedCase> {
+    // Idempotent by (tenantId, openIdempotencyKey).
+    return this.cases.invoke<"openCase", OpenedCase>(
+      "openCase",
+      { ...input, primaryEntityIds: [...input.primaryEntityIds] },
       { idempotent: true },
     );
   }

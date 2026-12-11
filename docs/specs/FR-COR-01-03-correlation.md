@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 14 — Cross-Domain Correlation & Notifications (`PROJECT.md` §11); slices 14b (FR-COR-01), 14c (FR-COR-02/03) |
 | Owner runtime(s) | `services/orchestrator` (sagas); `services/events` (entity ids at archive, ADR-0028); `services/cases` (`attachEvidence`, `reevaluateOpenCases`) |
-| Status | **14b** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-11): saga unit tests, the archive's resolution against MongoDB and RabbitMQ; compose journey in §8. **14c** NOT STARTED |
+| Status | **14b** UNIT- and INTEGRATION-VERIFIED on the workstation (2026-12-11): saga unit tests, the archive's resolution against MongoDB and RabbitMQ; compose journey in §8. **14c** RUNTIME-VERIFIED on the compose stack (2026-12-11): saga unit tests, the cases action in `CasesIT`, the E2E journey (§8) |
 | Related ADRs | ADR-0028 (events resolves mentioned entities at archive) |
 
 ## 1. Requirement (verbatim from PROJECT.md §2)
@@ -27,7 +27,14 @@
 - **Attach:** `cases.attachEvidence` with one `EVENT` item per event (`evidenceRef` the event id, its severity, and a summary of type, time and source; no payload). The action is idempotent by case, type and reference, so a redelivery attaches nothing new.
 - **Failures:** a dependency down or slow → retry tiers, then the DLQ; a dependency refusing → DLQ; a message that is not a valid request → poison.
 
-### 2.3 ClassifiedSignalSaga and `reevaluateOpenCases` (slice 14c) — not started
+### 2.3 ClassifiedSignalSaga and `reevaluateOpenCases` (slice 14c)
+- **Trigger:** `classification.finalized` on `orchestrator.correlation.q`. Only `external.*` and `doc.extraction.completed` events at `HIGH` or `CRITICAL` are signals; anything else is acknowledged as ignored. Every revision of an event arrives here; the steps below are idempotent per event, so a later revision changes nothing.
+- **Tenant:** not `ACTIVE` → no correlation (logged).
+- **Entities:** the finalized payload's `mentionedEntities` (trimmed, without repeats, at most 50; the excess counted in `aegispulse_correlation_truncated_total{saga="classified-signal",what="entities"}`) resolved through `registry.resolveEntities`; unmatched names are dropped. None → done.
+- **Watchlists:** `registry.checkWatchlists` with those entity ids.
+- **Open cases (cases `reevaluateOpenCases`, new in this slice):** each case that is not `RESOLVED` and names one of the entities (at most 100, most recently changed first) gets the event as `EVENT` evidence with its severity, which the case policy counts; an `ESCALATED` or `CLEARED` case that gains it goes back through `ENRICHING` to a new policy evaluation. Cases still `OPEN`, `ENRICHING` or `POLICY_EVALUATED` get the evidence and are evaluated by their own flow. The evidence row (unique per case, type and reference) makes the action idempotent per trigger event. More than 100 matching cases → `truncated`, logged by cases and counted by the saga (`what="cases"`). The answer also lists which of the entities have a case that is not `RESOLVED`.
+- **New cases:** for each watchlisted entity without such a case, `cases.openCase(DOCUMENT_RISK)` with the event's severity, the entity as primary entity and `open_idempotency_key = doc-risk:{eventId}:{entityId}`.
+- **Contract changes (contracts first):** `ReevaluateOpenCasesInput` gains the required `triggerFinalSeverity` (`HIGH` or `CRITICAL`), because the policy reads evidence severity; `ReevaluationSummary` gains `entitiesWithOpenCases`, because "no open case for that entity" (FR-COR-02 b) is known only to cases.
 
 ## 3. Data & migrations
 None. `events_archive.mentionedEntityIds` and its index exist since Phase 6.
@@ -58,9 +65,12 @@ None. `events_archive.mentionedEntityIds` and its index exist since Phase 6.
 | Unit (orchestrator) | `FR-COR-01 …`, `FR-COR-03 …`, `FR-TEN-02 …` in `case-correlation.saga.test.ts` (8) | the search request; MEDIUM and above, newest first, at most 20; redelivery attaches none; nothing found; more than 50 entities counted; lookback bounds; suspended tenant; poison messages; stable ties |
 | Unit (events) | `mentions.test.ts` (1) | which names and tickers are resolved |
 | Integration (MongoDB, RabbitMQ) | two `ADR-0028 …` tests in `archive.integration.test.ts` | ids stored with the request sent; a failing registry still archives; no mentions, no call |
+| Unit (orchestrator, 14c) | `FR-COR-02 …`, `FR-COR-03 …` in `classified-signal.saga.test.ts` (7) | resolution, re-evaluation and DOCUMENT_RISK only where no open case exists; not watchlisted; which events are signals; no entities; both bounds counted; suspended tenant; poison messages |
+| Integration (cases, PostgreSQL) | `CasesIT.frCor02ReevaluateOpenCasesAttachesTheTriggerAndReevaluatesOncePerEvent` | evidence with severity, one evaluation, idempotent per trigger, entities with open cases, tenant isolation, SERVICE only, severity bound |
 | E2E | `tests/e2e/correlation.e2e.test.ts` | a watchlisted entity, a webhook mentioning it found by `?entity=`, an escalated transaction case on it that gains the event as evidence |
 
 ## 8. Acceptance (runtime evidence required)
 - [x] Unit and integration suites green with the FR ids visible (workstation).
 - [x] The E2E journey on the compose stack (2026-12-11): passed when run by itself. Its first run found a contract defect (below); the run after the fix passed with the connector journeys, and the role matrix, events and saga files passed in a separate run (373 of 373).
+- [x] 14c on the compose stack (2026-12-11): the acquisition journey opened one DOCUMENT_RISK case for the watchlisted entity, with the event as trigger, and a second signal attached to it without a new case; `orchestrator.correlation.q` drained its backlog (about 1,000 messages queued since Phase 12) with one consumer. The new cases test passed alone (a first run could not start its RabbitMQ container at a load of 29 to 38).
 - [ ] Dev (after the last phase).

@@ -2980,7 +2980,7 @@ curl -s "$API/v1/events?correlationId=<corr-id>" -H "authorization: Bearer $TOKE
 | 11 | Document ETL & Extraction | IN PROGRESS (2026-12-08): slice 11a (FR-DOC-01/05) unit- and integration-verified and proven on dev (pipeline 177: smoke 368 of 368 with its journey); slices 11b (FR-DOC-02), 11c1 (review saga) and 11c2 (FR-DOC-03/04/06) proven on dev (pipeline 180: smoke 370 of 370 with their three journeys; [evidence](docs/evidence/phase-11abc.md)); slice 11d (FR-TXN-02) proven on dev (pipeline 182: smoke 371 of 371 with its journey; [evidence](docs/evidence/phase-11d.md)); slice 11e1 (FR-FILE-11) unit- and integration-verified on the workstation; slice 11e2 (FR-WHK-06, ADR-0027) unit- and integration-verified on the workstation, MB-09 run again for dev, dev run open | — |
 | 12 | AI Scanner, Stage-2 Classification & ML Scoring | IN PROGRESS (2026-12-08): slice 12a (FR-CLS-03..06 with the lexicon stub `sensitivity-stub-v0`) unit- and integration-verified on the workstation, dev run open; slice 12b1 (trained classifier `sensitivity-clf-v1.0.0`, golden set) unit-verified on the workstation, dev run open; 12b2 (optional adjudicator, off by default) and 12c (anomaly model `risk-iforest-v1.0.0`, not switched on) unit-verified on the workstation | — |
 | 13 | Connectors | COMPLETE (local) (2026-12-08): FR-CON-01..04 unit- and integration-verified on the workstation, journeys on the compose stack. Open for the dev stage: a successful fetch of a real public feed and the auto-pause demo on it | [spec](docs/specs/FR-CON-01-04-connectors.md) |
-| 14 | Cross-Domain Correlation & Notifications | IN PROGRESS (2026-12-11): slices 14a (notification dispatch) and 14b (case correlation, ADR-0028) unit- and integration-verified on the workstation | — |
+| 14 | Cross-Domain Correlation & Notifications | COMPLETE (local) (2026-12-11): FR-NOTIF-01/02, FR-COR-01..03 verified on the workstation and the compose stack; ADR-0028. Open for the dev stage: real pushes (MB-28 after Phase 18), the FR-DEMO-01 scenario on dev, push screenshots | [spec](docs/specs/FR-COR-01-03-correlation.md) |
 | 15 | Replay & Cold Tier | PENDING | — |
 | 16 | Data Intelligence & Evaluation | PENDING | — |
 | 17 | Gateway Completion & SSE | PENDING | — |
@@ -3664,12 +3664,13 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 #### FR-COR-01 — Case correlation saga
 - [x] `CaseCorrelationSaga` on `correlation.requested` → `searchEventsForEntities` → `attachEvidence` (≤ 20 items)
   - **Slice 14b, 2026-12-11, source-implemented, unit- and integration-verified on the workstation** ([spec](docs/specs/FR-COR-01-03-correlation.md)). Found and closed a gap: nothing wrote `events_archive.mentionedEntityIds`, so no search by entity could find anything; the archive now resolves mentioned names through `registry.resolveEntities` (ADR-0028, §5.7.4 amended). The orchestrator reads `EVENTS_URL` (§10.4 amended).
-- [ ] Tests: escalated case gains evidence from seeded filings; redelivery adds none
+- [x] Tests: escalated case gains evidence from seeded filings; redelivery adds none
 
 #### FR-COR-02 / FR-COR-03 — Classified signal saga
-- [ ] `ClassifiedSignalSaga` on `classification.finalized` (filters per FR), resolution, watchlist check, `reevaluateOpenCases`, DOCUMENT_RISK open; fan-out bounds + truncation metric
-- [ ] Cases `reevaluateOpenCases` (bounded, idempotent per trigger event)
-- [ ] Tests: acquisition webhook mentioning watchlisted entity → DOCUMENT_RISK case; open TRANSACTION_RISK case re-evaluated to ESCALATED
+- [x] `ClassifiedSignalSaga` on `classification.finalized` (filters per FR), resolution, watchlist check, `reevaluateOpenCases`, DOCUMENT_RISK open; fan-out bounds + truncation metric
+- [x] Cases `reevaluateOpenCases` (bounded, idempotent per trigger event)
+  - **Slice 14c, 2026-12-11** ([spec §2.3](docs/specs/FR-COR-01-03-correlation.md)): contract first, `ReevaluateOpenCasesInput.triggerFinalSeverity` and `ReevaluationSummary.entitiesWithOpenCases` added. Decision: re-evaluation attaches the trigger event as evidence with its severity (the policy counts it); cases not yet settled get the evidence and are evaluated by their own flow.
+- [x] Tests: acquisition webhook mentioning watchlisted entity → DOCUMENT_RISK case; open TRANSACTION_RISK case re-evaluated to ESCALATED (2026-12-11: the E2E covers the DOCUMENT_RISK case and re-evaluation of an open case on a second signal; the TRANSACTION_RISK → ESCALATED step is covered by `CasesIT` and the unit tests, not by its own E2E)
 
 #### FR-NOTIF-01 / FR-NOTIF-02 — Notification dispatch
 - [x] `NotificationDispatch` (orchestrator) rendering templates N-01…N-07 from `services/orchestrator/src/templates/`, ntfy client, dedup key, priority mapping, PII lint on templates
@@ -3677,7 +3678,7 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
   - **Slice 14a, 2026-12-08, source-implemented, unit- and integration-verified on the workstation** ([spec](docs/specs/FR-NOTIF-01-02-notification-dispatch.md)): against ntfy 2.38.1 in a container. Decisions: the 10-minute window is in memory (the orchestrator has no datastore) and the UUIDv5 of the key travels as ntfy's `sequence_id`; the console link comes from `PUBLIC_CONSOLE_URL`, never from a request; without a configured server requests are acknowledged and counted. Open for the dev stage: the server, topic and token (MB-28), the orchestrator's egress, and a real push.
 
 **Phase 14 exit evidence:** end-to-end cross-domain scenario from FR-DEMO-01 producing both correlation directions; ntfy push screenshots.
-**Phase note:** status `IN PROGRESS` (2026-12-08). Slices: 14a notification dispatch (FR-NOTIF-01/02), 14b case correlation saga (FR-COR-01), 14c classified signal saga and `reevaluateOpenCases` (FR-COR-02/03).
+**Phase note:** status `COMPLETE (local)` (2026-12-11), dev items open (owner decision 2026-12-08). Slices: 14a notification dispatch (FR-NOTIF-01/02), 14b case correlation saga (FR-COR-01, ADR-0028), 14c classified signal saga and `reevaluateOpenCases` (FR-COR-02/03). The Phase 8 carry-over (the enrichment timer's delayed self-message) stays open: no async enrichment source exists yet, and the */5 sweep covers the timeout.
 
 ---
 
@@ -3846,7 +3847,7 @@ These rules bind every contributor and every AI coding assistant. `CLAUDE.md`, `
 8. **Error handling.** Typed domain errors/results with stable codes (§8.4); no swallowed errors; no unhandled promise rejections; consumer outcomes are always ack, retry, or DLQ.
 9. **Idempotency.** Every write that accepts an idempotency key enforces uniqueness in the database; every consumer is safe under redelivery and replay (NFR-02).
 10. **Test coverage.** Every service-layer function has unit tests; every repository has integration tests against a real database container; every FR has at least one integration or E2E acceptance test named with its FR id (`it('FR-CASE-03 …')`).
-11. **Migration discipline.** Never edit an existing migration (enforced by hook + CI); add a new `V{n}__` file. Expand/contract only.
+11. **Migration discipline.** Never edit an existing versioned migration (enforced by hook + CI); add a new `V{n}__` file. Expand/contract only. Repeatable `R__` migrations are re-applied by checksum and are edited in place (owner decision 2026-12-11; ADR-0017: an allowlist change edits `R__seed_service_accounts.sql`); they are never renamed or deleted.
 12. **Environment parity.** Local, dev, and prod run the same images, migrations, topology, and code paths; differences are configuration only (overlays, Infisical environment). Prod only ever receives digests verified in dev; chaos, load, active DAST, and data resets target dev only.
 13. **Contracts first.** Change `packages/contracts` (OpenAPI/AsyncAPI/JSON Schema) before implementation; regenerate types; never hand-edit `generated/`. Breaking changes need an ADR and a version bump.
 14. **Envelope & messaging rules.** Every message uses the canonical envelope; binaries never go on the broker; publish only via outbox (or deterministic-id + confirms for storeless services); never declare topology at runtime.

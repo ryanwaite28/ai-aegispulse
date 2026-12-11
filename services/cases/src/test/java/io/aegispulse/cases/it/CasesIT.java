@@ -1757,4 +1757,103 @@ class CasesIT {
     assertThat(post("attachEvidence", analyst, attach).status()).isEqualTo(403);
     assertChainValid(tenant);
   }
+
+  @Test
+  void frCor02ReevaluateOpenCasesAttachesTheTriggerAndReevaluatesOncePerEvent() throws Exception {
+    UUID tenant = UUID.randomUUID();
+    UUID watched = UUID.randomUUID();
+    UUID other = UUID.randomUUID();
+    String opener = Tokens.service("svc-orchestrator", "cases.openCase");
+    UUID docCase =
+        UUID.fromString(
+            post(
+                    "openCase",
+                    opener,
+                    Map.of(
+                        "tenantId",
+                        tenant.toString(),
+                        "caseType",
+                        "DOCUMENT_RISK",
+                        "severity",
+                        "HIGH",
+                        "triggerEventId",
+                        UUID.randomUUID().toString(),
+                        "primaryEntityIds",
+                        List.of(watched.toString()),
+                        "openIdempotencyKey",
+                        "doc-risk:" + UUID.randomUUID()))
+                .data()
+                .get("id")
+                .asString());
+    // Settle it to CLEARED the way the enrichment deadline would, so a re-evaluation has to move
+    // it.
+    inTenant(
+        tenant,
+        () ->
+            jdbc.sql("UPDATE cases.cases SET status = 'CLEARED' WHERE id = ?")
+                .param(docCase)
+                .update());
+    String saga = Tokens.service("svc-orchestrator", "cases.reevaluateOpenCases");
+    UUID trigger = UUID.randomUUID();
+    Map<String, Object> body =
+        Map.of(
+            "tenantId", tenant.toString(),
+            "entityIds", List.of(watched.toString(), other.toString()),
+            "triggerEventId", trigger.toString(),
+            "triggerFinalSeverity", "CRITICAL");
+    Reply first = post("reevaluateOpenCases", saga, body);
+    assertThat(first.status()).as(first.body().toString()).isEqualTo(200);
+    assertThat(first.data().get("matchedCases").asInt()).isEqualTo(1);
+    assertThat(first.data().get("reevaluatedCases").asInt()).isEqualTo(1);
+    assertThat(first.data().get("truncated").asBoolean()).isFalse();
+    assertThat(first.data().get("entitiesWithOpenCases").get(0).asString())
+        .isEqualTo(watched.toString());
+    assertThat(first.data().get("entitiesWithOpenCases").size()).isEqualTo(1);
+    assertThat(
+            count(
+                tenant,
+                "SELECT count(*) FROM cases.case_evidence WHERE case_id = ? AND evidence_type = 'EVENT'"
+                    + " AND final_severity = 'CRITICAL'",
+                docCase))
+        .isEqualTo(1);
+    assertThat(
+            count(
+                tenant, "SELECT count(*) FROM cases.policy_evaluations WHERE case_id = ?", docCase))
+        .isEqualTo(1);
+    String status =
+        inTenant(
+            tenant,
+            () ->
+                jdbc.sql("SELECT status FROM cases.cases WHERE id = ?")
+                    .param(docCase)
+                    .query(String.class)
+                    .single());
+    assertThat(status).isIn("CLEARED", "ESCALATED");
+
+    // A redelivery of the same trigger changes nothing.
+    Reply again = post("reevaluateOpenCases", saga, body);
+    assertThat(again.data().get("reevaluatedCases").asInt()).isZero();
+    assertThat(
+            count(
+                tenant, "SELECT count(*) FROM cases.policy_evaluations WHERE case_id = ?", docCase))
+        .isEqualTo(1);
+    // Only entities of open cases count; another tenant sees none of them; users may not call it.
+    Reply none =
+        post(
+            "reevaluateOpenCases",
+            saga,
+            Map.of(
+                "tenantId", UUID.randomUUID().toString(),
+                "entityIds", List.of(watched.toString()),
+                "triggerEventId", trigger.toString(),
+                "triggerFinalSeverity", "HIGH"));
+    assertThat(none.data().get("matchedCases").asInt()).isZero();
+    assertThat(none.data().get("entitiesWithOpenCases").size()).isZero();
+    String analyst = Tokens.user(UUID.randomUUID(), tenant, "t", "ANALYST");
+    assertThat(post("reevaluateOpenCases", analyst, body).status()).isEqualTo(403);
+    Map<String, Object> medium = new java.util.HashMap<>(body);
+    medium.put("triggerFinalSeverity", "MEDIUM");
+    assertThat(post("reevaluateOpenCases", saga, medium).status()).isEqualTo(422);
+    assertChainValid(tenant);
+  }
 }
