@@ -8,7 +8,8 @@ from datetime import UTC, date, datetime
 import pytest
 
 from aegis_contracts.envelope.canonical_envelope_v1_schema import CanonicalEnvelope
-from aegis_intel.domain.rollups import DayWindow, RollupCounts, producer, rollup_completed, uuid7, window
+from aegis_intel.domain.envelopes import producer, uuid7
+from aegis_intel.domain.rollups import DayWindow, RollupCounts, rollup_completed, window
 from aegis_intel.service.run_rollups import RunRollupsService
 
 NOW = datetime(2026, 12, 11, 0, 7, tzinfo=UTC)

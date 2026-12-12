@@ -68,6 +68,11 @@ describe("scheduler-trigger job catalog (§5.1, §5.7.4)", () => {
     expect(job.service === "dataIntel" && job.payload).toEqual({});
   });
 
+  it("FR-INTEL-03 maps the nightly drift job to dataIntel.runDriftChecks", () => {
+    const job = resolveJob("intel-drift-nightly");
+    expect(`${job.service}.${job.action}`).toBe("dataIntel.runDriftChecks");
+  });
+
   it("refuses unknown jobs (usage error, exit 2)", () => {
     expect(() => resolveJob("drop-everything")).toThrow(UsageError);
     expect(() => resolveJob(undefined)).toThrow(UsageError);

@@ -24,7 +24,7 @@ export type JobDefinition =
     })
   | (JobBase & {
       readonly service: "dataIntel";
-      readonly action: "exportParquet";
+      readonly action: "exportParquet" | "runDriftChecks";
       readonly payload: Record<string, never>;
     });
 
@@ -110,6 +110,14 @@ export const JOBS = {
     payload: { scope: "yesterday" },
     baseUrl: (c) => c.DATA_INTEL_URL,
     timeoutMs: 1_800_000,
+  },
+  /** FR-INTEL-03, nightly 02:15 UTC (after the nightly rollups): PSI, confidence drop, disagreement; N-07 on breach. */
+  "intel-drift-nightly": {
+    service: "dataIntel",
+    action: "runDriftChecks",
+    payload: {},
+    baseUrl: (c) => c.DATA_INTEL_URL,
+    timeoutMs: 900_000,
   },
   /** FR-INTEL-06, nightly 02:30 UTC: the previous UTC day's fact tables → Parquet in the analytics bucket. */
   "intel-export-daily": {
