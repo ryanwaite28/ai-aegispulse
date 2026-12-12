@@ -355,7 +355,7 @@ class ExportParquetInput(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    date: IsoDate
+    date: IsoDate | None = None
 
 
 class IntelQuery(BaseModel):

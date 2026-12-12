@@ -17,12 +17,16 @@ from psycopg_pool import AsyncConnectionPool
 
 from aegis_contracts.topology import ExchangeName, QueueName
 from aegis_intel.adapters.amqp.facts import facts_handler
+from aegis_intel.adapters.http.export import export_router
 from aegis_intel.adapters.http.rollups import rollups_router
 from aegis_intel.config import PORT, SERVICE, Settings
+from aegis_intel.db.export import PostgresFactReader
 from aegis_intel.db.facts import PostgresFactStore
 from aegis_intel.db.rollups import PostgresRollupStore
+from aegis_intel.service.export_parquet import ExportParquetService
 from aegis_intel.service.record_fact import RecordFactService
 from aegis_intel.service.run_rollups import RunRollupsService
+from aegis_intel.storage.parquet_export import S3ParquetSink
 from aegis_platform.amqp import AmqpClient
 from aegis_platform.auth import JwtVerifier
 from aegis_platform.build_info import build_version
@@ -81,7 +85,7 @@ async def _start(settings: Settings, app: FastAPI, health: HealthRegistry, lifec
     pool: AsyncConnectionPool = AsyncConnectionPool(settings.conninfo(), min_size=1, max_size=8, open=False)
     await connect_with_retry("postgres", lambda: pool.open(wait=True, timeout=5))
     health.add_check("postgres", postgres_ping_check(pool)).add_check(
-        "schema", flyway_version_check(pool, "analytics", "5")
+        "schema", flyway_version_check(pool, "analytics", "6")
     )
     lifecycle.on_shutdown(Stage.POOLS, "postgres", pool.close)
     s3 = boto3.client(
@@ -118,6 +122,9 @@ async def _start(settings: Settings, app: FastAPI, health: HealthRegistry, lifec
     )
     # FR-INTEL-02: rollups, called by scheduler-trigger.
     app.include_router(rollups_router(verifier, RunRollupsService(PostgresRollupStore(pool), version)))
+    # FR-INTEL-06: daily Parquet export of the fact tables, called by scheduler-trigger.
+    sink = S3ParquetSink(s3, f"{settings.S3_BUCKET_PREFIX}-analytics")
+    app.include_router(export_router(verifier, ExportParquetService(PostgresFactReader(pool), sink)))
 
 
 def _app() -> FastAPI:

@@ -3,7 +3,7 @@
 name = "data-intel"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["aegis-platform", "aegis-contracts", "uvicorn==0.54.0", "boto3==1.44.9"]
+dependencies = ["aegis-platform", "aegis-contracts", "uvicorn==0.54.0", "boto3==1.44.9", "pyarrow==26.0.1"]
 
 [tool.uv.sources]
 aegis-platform = { workspace = true }

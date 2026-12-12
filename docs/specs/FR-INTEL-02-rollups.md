@@ -1,8 +1,8 @@
-# Spec — FR-INTEL-02 — Daily rollups
+# Spec — FR-INTEL-02 / FR-INTEL-06 — Daily rollups and Parquet export
 
 | | |
 |---|---|
-| Phase | 16 — Data Intelligence & Evaluation (`PROJECT.md` §11); slice 16b1 (Parquet export FR-INTEL-06 is 16b2) |
+| Phase | 16 — Data Intelligence & Evaluation (`PROJECT.md` §11); slices 16b1 (rollups) and 16b2 (export) |
 | Owner runtime(s) | `services/data-intel` (`dataIntel.runRollups`), `workers/scheduler-trigger` (jobs `intel-rollups-today`, `intel-rollups-nightly`); producers `services/cases` (`risk.evaluation.recorded.entityIds`) and `services/events` (`classification.finalized.mentionedEntityIds`) |
 | Status | RUNTIME-VERIFIED on the compose stack (2026-12-11): 5 unit tests, 1 integration test with exact seeded values (PostgreSQL, real migrations, `svc_analytics`), scheduler unit tests, CasesIT; on compose `make trigger JOB=intel-rollups-today` processed 19 tenants with 0 failures, wrote entity, source and exposure rows, and published 19 `intel.rollup.completed` events (outbox SENT) |
 | Related | FR-INTEL-01 (facts), FR-INTEL-03 (drift reads these rollups), FR-INTEL-05 (read APIs), §7.5, §5.1 |
@@ -41,6 +41,20 @@ Checklist: `run_rollups(scope)` SQL-first (CTEs) with idempotent upserts; schedu
 | HTTP adapter | `src/aegis_intel/adapters/http/rollups.py` |
 | Wiring | `src/aegis_intel/main.py` (verifier, route, outbox relay) |
 | Scheduler | `workers/scheduler-trigger/src/{jobs,trigger,config}.ts`, `deploy/k8s/base/cronjobs/resources.yaml` |
+
+## Export (FR-INTEL-06)
+> - **FR-INTEL-06**: Daily Parquet export of fact tables to `analytics/{table}/dt={date}/` (tenant column retained; bucket policy restricts read to data-intel).
+
+- **Trigger:** `dataIntel.exportParquet {date?}` from scheduler-trigger (job `intel-export-daily`, CronJob `aegispulse-cron-intel-export` at 02:30 UTC, after the nightly rollups). The job sends no date; the service exports the previous UTC day. A date may be given to export (or re-export) a chosen day. Any other caller: `FORBIDDEN`.
+- **Files:** one per fact table and day, `analytics/{table}/dt={yyyy-mm-dd}/part-0.parquet` in `aegispulse-{env}-analytics` (§7). Rows of every tenant with facts that day (`fact_tenants`, V6: all five tables), each tenant read under RLS, ordered by `occurred_at, event_id`; the `tenant_id` column is kept. A rerun replaces the file with the same content plus late facts.
+- **Format:** pyarrow, zstd, every column typed explicitly (ids and arrays of ids as strings, timestamps in UTC milliseconds); an empty day is still a typed, readable file.
+- **Access:** only the data-intel object-store identity has any grant on the analytics bucket (unchanged, §5.7.3).
+- **Failures:** a table that fails is logged and counted (`failedCount`, the CronJob exits non-zero); the other tables are still written. `processedCount` = rows exported.
+- **Logs:** `intel.export.written` (table, day, rows, bytes, SHA-256, key), `intel.export.failed`.
+- **Files:** `domain/export.py` (columns, day, key), `db/export.py` (`PostgresFactReader`), `storage/parquet_export.py` (`S3ParquetSink`), `service/export_parquet.py`, `adapters/http/export.py`; `V6__fact_tenants_all_facts.sql` (the function is replaced as its owner: the migration role holds `analytics_platform` without INHERIT).
+- **Tests:** unit (`test_export.py`: default day, keys, typed round trip, an empty file per table, per-table isolation); integration (`test_export_integration.py`: two tenants, an extraction-only tenant found through V6, the next day excluded).
+- **Verified on the compose stack (2026-12-12):** `make trigger JOB=intel-export-daily` exported 2026-12-11: five files, 569 rows, 0 failures; the classification file read back from the object store with the logged SHA-256, 344 rows from 19 tenants, typed list columns.
+- **Image (NFR-15):** pyarrow is 160 MB unpacked, more than one of the four layer directories holds; `deploy/docker/split-site-packages.py` now spreads a package that fits nowhere file by file (tests in `ci/lib/test_split_site_packages.py`). data-intel's largest layer is 61 MB compressed (limit 95 MB).
 
 ## 8. Test plan
 - Unit (`tests/unit/test_rollups.py`): today/yesterday windows; UUIDv7; the completion envelope validates; one failing tenant does not stop the others.

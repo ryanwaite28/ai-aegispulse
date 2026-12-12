@@ -11,7 +11,7 @@ export type paths = {
         put?: never;
         /**
          * Export fact tables to Parquet
-         * @description Writes analytics/{table}/dt={date}/ objects.
+         * @description Writes analytics/{table}/dt={date}/part-0.parquet for each fact table (every tenant, tenant column retained); a rerun replaces the day's files.
          *
          *     Internal action `dataIntel.exportParquet`. Requires a JWT: the user token forwarded by the gateway, or a SERVICE token (aud=aegispulse-internal) whose `act[]` includes `exportParquet`.
          */
@@ -285,8 +285,9 @@ export type components = {
             /** @description git sha + dataset version; idempotency key. */
             runKey: string;
         };
+        /** @description date: the UTC day to export (FR-INTEL-06); default the previous UTC day (the nightly job sends none). */
         ExportParquetInput: {
-            date: components["schemas"]["IsoDate"];
+            date?: components["schemas"]["IsoDate"];
         };
         IntelQuery: {
             cursor?: components["schemas"]["cursor"];

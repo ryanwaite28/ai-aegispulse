@@ -21,6 +21,11 @@ export type JobDefinition =
       readonly service: "dataIntel";
       readonly action: "runRollups";
       readonly payload: { readonly scope: "today" | "yesterday" };
+    })
+  | (JobBase & {
+      readonly service: "dataIntel";
+      readonly action: "exportParquet";
+      readonly payload: Record<string, never>;
     });
 
 export const JOBS = {
@@ -103,6 +108,14 @@ export const JOBS = {
     service: "dataIntel",
     action: "runRollups",
     payload: { scope: "yesterday" },
+    baseUrl: (c) => c.DATA_INTEL_URL,
+    timeoutMs: 1_800_000,
+  },
+  /** FR-INTEL-06, nightly 02:30 UTC: the previous UTC day's fact tables → Parquet in the analytics bucket. */
+  "intel-export-daily": {
+    service: "dataIntel",
+    action: "exportParquet",
+    payload: {},
     baseUrl: (c) => c.DATA_INTEL_URL,
     timeoutMs: 1_800_000,
   },

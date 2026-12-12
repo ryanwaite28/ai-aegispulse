@@ -62,6 +62,12 @@ describe("scheduler-trigger job catalog (§5.1, §5.7.4)", () => {
     expect(nightly.service === "dataIntel" && nightly.payload).toEqual({ scope: "yesterday" });
   });
 
+  it("FR-INTEL-06 maps the nightly export to dataIntel.exportParquet (the service picks the previous UTC day)", () => {
+    const job = resolveJob("intel-export-daily");
+    expect(`${job.service}.${job.action}`).toBe("dataIntel.exportParquet");
+    expect(job.service === "dataIntel" && job.payload).toEqual({});
+  });
+
   it("refuses unknown jobs (usage error, exit 2)", () => {
     expect(() => resolveJob("drop-everything")).toThrow(UsageError);
     expect(() => resolveJob(undefined)).toThrow(UsageError);
