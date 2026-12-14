@@ -53,7 +53,9 @@ export function uuidParam(value: string, field: string): string {
 export function pageQuery(query: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(query)) {
-    if (typeof v !== "string" || v === "") continue;
+    // An empty value is passed on, not dropped: the owning service refuses it like any other invalid value (`?cursor=`
+    // was accepted as "no cursor", against the contract's pattern; Schemathesis, Phase 17).
+    if (typeof v !== "string") continue;
     if (k === "limit") {
       const n = Number(v);
       if (!Number.isInteger(n)) {

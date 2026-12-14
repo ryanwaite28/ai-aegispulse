@@ -487,6 +487,19 @@ const javaCount = java.write(join(out, "java"));
   writeFileSync(join(out, "broker", "topic-permissions.txt"), banner + topic.join("\n") + "\n");
 }
 
+// 8. The public OpenAPI as one self-contained document (§8.3, Phase 17): the source references the internal contracts'
+// schemas, which no API client (or Schemathesis, or ZAP) can resolve. Served by the gateway at /v1/openapi.json.
+{
+  mkdirSync(join(out, "openapi"), { recursive: true });
+  const redocly = join(contractsRoot, "node_modules", ".bin", "redocly");
+  const target = join(out, "openapi", "gateway.public.json");
+  execFileSync(redocly, ["bundle", join(contractsRoot, "openapi", "gateway.public.yaml"), "-o", target], {
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  // Stable bytes for the drift check: parsed and re-serialised with a trailing newline.
+  writeFileSync(target, `${JSON.stringify(JSON.parse(readFileSync(target, "utf8")), null, 2)}\n`);
+}
+
 process.stdout.write(
   `generate: ${keys.length} event types, ${saCatalog.length} service actions, topology unions, python models, ${javaCount} java types\n`,
 );

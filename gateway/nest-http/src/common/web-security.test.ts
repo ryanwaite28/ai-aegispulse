@@ -61,6 +61,26 @@ const inject = (
   app.getHttpAdapter().getInstance().inject({ method, url, headers });
 
 describe("web security (NFR-08)", () => {
+  it("a malformed Content-Type is the client's error (400 BAD_REQUEST), never a 500", async () => {
+    const r = await app
+      .getHttpAdapter()
+      .getInstance()
+      .inject({ method: "POST", url: "/v1/auth/login", headers: { "content-type": ";" }, payload: "{}" });
+    expect(r.statusCode).toBe(400);
+    expect(r.json()).toMatchObject({ error: { code: "BAD_REQUEST" } });
+  });
+
+  it("§8.4 METHOD_NOT_ALLOWED: an existing path with an undefined method answers 405 with Allow", async () => {
+    const r = await app.getHttpAdapter().getInstance().inject({ method: "PUT", url: "/v1/auth/login" });
+    expect(r.statusCode).toBe(405);
+    expect(r.headers["allow"]).toBe("POST");
+    expect(r.json()).toMatchObject({ error: { code: "METHOD_NOT_ALLOWED" } });
+    expect((await inject("GET", "/v1/no-such-route")).statusCode).toBe(404);
+    const trace = await app.getHttpAdapter().getInstance().inject({ method: "TRACE", url: "/v1/cases/abc" });
+    expect(trace.statusCode).toBe(405);
+    expect(String(trace.headers["allow"])).toContain("GET");
+  });
+
   it("NFR-08 every answer carries the security headers: success, 401, 404", async () => {
     for (const [url, status] of [
       ["/livez", 200],

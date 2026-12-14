@@ -192,7 +192,7 @@ export type components = {
     parameters: {
         /** @description Opaque cursor from the previous page `meta.nextCursor`. */
         Cursor: components["schemas"]["PageQuery"]["cursor"];
-        /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
+        /** @description Optional idempotency key (1-128 printable ASCII characters, no spaces) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
         IdempotencyKey: string;
         /** @description Page size (1-100, default 25). */
         Limit: components["schemas"]["PageQuery"]["limit"];

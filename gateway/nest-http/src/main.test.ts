@@ -82,6 +82,9 @@ describe("gateway skeleton (ADR-0013, §8.2, §8.3, NFR-11)", () => {
     const res = await inject("/v1/openapi.json");
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ openapi: expect.stringMatching(/^3\.1/), paths: expect.any(Object) });
+    // Self-contained (Phase 17): no reference may point into another file, which no API client could resolve.
+    expect(JSON.stringify(res.json())).not.toMatch(/"\$ref":"[^#"]/);
+    expect(Object.keys((res.json() as { paths: object }).paths).length).toBeGreaterThanOrEqual(66);
   });
 
   it("answers unknown routes with a §8.2 envelope and echoes correlation ids", async () => {

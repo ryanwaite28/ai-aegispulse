@@ -90,13 +90,13 @@ def install_http(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def _domain(_: Request, error: DomainError) -> JSONResponse:
         status = STATUS_BY_CODE.get(error.code, type(error).http_status)
-        details = [{"field": d.field, "message": d.issue} for d in error.details]
+        details = [{"field": d.field, "issue": d.issue} for d in error.details]  # §8.2: {field, issue}
         return error_response(status, error.code, error.message, details)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, error: RequestValidationError) -> JSONResponse:
         details = [
-            {"field": ".".join(str(p) for p in e.get("loc", ()) if p != "body") or "body", "message": str(e.get("msg"))}
+            {"field": ".".join(str(p) for p in e.get("loc", ()) if p != "body") or "body", "issue": str(e.get("msg"))}
             for e in error.errors()
         ]
         return error_response(422, "VALIDATION_ERROR", "request failed validation", details)

@@ -107,7 +107,7 @@ describe("HttpClient (PROJECT.md §6.5, NFR-10)", () => {
         error: {
           code: "AUTH_PASSWORD_POLICY",
           message: "password does not meet the policy",
-          details: [{ field: "password", message: "is too easy to guess" }],
+          details: [{ field: "password", issue: "is too easy to guess" }], // §8.2 wire shape
         },
       },
     });

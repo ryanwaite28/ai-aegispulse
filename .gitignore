@@ -47,3 +47,6 @@ ci-out/
 junit.xml
 # coverage.py data file (pytest-cov)
 .coverage
+
+# Schemathesis cache (request/response samples of fuzz runs; Phase 17)
+.schemathesis/

@@ -1,0 +1,12 @@
+# Schemathesis 4.35.3 (Phase 17, NFR-08): the fuzz run of the public API, started by tests/security/api-fuzz.spec.ts.
+# The bearer token comes from the environment (never the command line); a synthetic E2E tenant's TENANT_ADMIN.
+headers = { Authorization = "Bearer ${AEGIS_FUZZ_TOKEN}" }
+
+# Expected 422s that a schema cannot express (each reviewed, docs/specs/gateway-hardening.md):
+# - list routes: a cursor is opaque; only one handed out by a previous page is valid, a generated one is refused;
+# - intel reads: `tenantId` and X-Aegis-Tenant must name the same tenant when both are sent (FR-INTEL-05).
+# Only the "schema-valid request accepted" check gets 422 added, and only on these GET operations.
+[[operations]]
+include-method = "GET"
+include-path-regex = "^/v1/(audit|cases|connectors|entities|events|files|intel/(eval-runs|summary|drift|disagreement|latency|precision)|ops/dead-letters|service-accounts|users|watchlists|webhook-sources|webhook-sources/[^/]+/deliveries)$"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "422"]

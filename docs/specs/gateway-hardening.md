@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 17 — Gateway Completion & SSE (`PROJECT.md` §11), workstream "Gateway hardening"; slice 17c1 (headers, CORS, rate limit, limits, error map), 17c2 (OpenAPI examples + Schemathesis, controller lint rule), ZAP on dev |
 | Owner runtime(s) | `gateway/nest-http` (transport) |
-| Status | 17c1 UNIT-VERIFIED locally (2026-12-14); 17c2a controller rule enforced (2026-12-14); 17c2b OpenAPI examples + Schemathesis PENDING |
+| Status | 17c1 UNIT-VERIFIED locally (2026-12-14); 17c2a controller rule enforced (2026-12-14); 17c2b Schemathesis harness + first fixes done locally (2026-12-14); 17c2c the remaining findings and examples PENDING |
 | Related NFRs | NFR-08 (Web, Input handling, Rate limits), NFR-09 |
 | Related ADRs | ADR-0013 |
 
@@ -43,4 +43,26 @@
 - `ci/lib/gateway-controller-calls.mts` parses every `*.controller.ts` with the TypeScript compiler: in each `@Controller` class, a typed client is a constructor parameter typed `…Client`; a call is `this.<client>.<method>(…)`. The count is the worst single execution path: the branches of `if`/`else` and `?:` are alternatives, so a route that picks one of two backing actions by its oneOf body (PATCH /v1/tenants/{id}) makes one call.
 - Documented compositions with their limit: `TransactionsController.get` = 3 (FR-TXN-06: ingestion, cases, events). Any other method above one call fails `lint:node`.
 - **Defect found while building it:** a first version stopped walking after the first child of every node (`ts.forEachChild` stops at a truthy callback result) and passed everything; the self-tests now include a failing fixture.
+
+## Schemathesis fuzz run (17c2b)
+- **Harness:** `tests/security/api-fuzz.spec.ts` (opt-in `FUZZ=1`; `FUZZ_EXAMPLES`, default 25), Schemathesis 4.35.3 through `uvx`, config `tests/security/schemathesis.toml`. It runs every operation of `/v1/openapi.json` with a synthetic E2E tenant's TENANT_ADMIN token, which reaches Schemathesis only through the environment. It uses `--checks all` and deterministic generation, and writes JUnit and NDJSON to `ci-out/fuzz/`. Excluded: `GET /v1/stream` (it never ends) and `POST /webhooks/{sourceKey}` (the golden adversarial suite covers it). The Schemathesis cache (`.schemathesis/`) is git-ignored: it holds request samples.
+- **Bundled spec:** `make contracts` now writes `packages/contracts/generated/openapi/gateway.public.json` (`redocly bundle`). The gateway serves it at `/v1/openapi.json`. Before this, it served the YAML with 1,020 references into the internal contracts, which no client, Schemathesis or ZAP could resolve. A gateway test asserts that no reference leaves the document.
+- **First run (compose, 5 examples per operation): 78 of 80 operations had a finding.** Fixed in 17c2b:
+  | Finding | Cause | Fix |
+  |---|---|---|
+  | Response violates schema (107) | §8.2 `details[]` items are `{field, issue}` (Java kit, contract). The TS and Python kits sent `{field, message}`, so one public envelope came out two ways | TS `wireDetails()` at the envelope; Python `issue`. Internal detail objects unchanged |
+  | Undocumented 422 (18 operations) | the gateway validates path ids and `X-Aegis-Tenant`; the contract did not say so | 422 `ValidationError` declared on every operation that takes input (24) |
+  | Undeclared method → 404/400 (28) | Fastify answers 404 for a method a path does not define | `common/method-not-allowed.ts`: a path known to the generated route table → 405 `METHOD_NOT_ALLOWED` + `Allow` (new §8.4 code) |
+  | Malformed `Content-Type` → 500 | Nest wraps Fastify's 415 in an `HttpException` the filter did not map | 415 → `BAD_REQUEST` (400, §8.4); any other 4xx `HttpException` → `BAD_REQUEST`, never 500 |
+  | `/readyz` and JWKS schema | the contract described `{status}` and `application/json` | `ReadinessStatus {ready, phase, checks[]}` for 200/503; `application/jwk-set+json` (RFC 7517) |
+  | `Idempotency-Key` rejected | the contract lacked the gateway's 1–128 printable ASCII rule | pattern added |
+  | `?cursor=` accepted | `pageQuery` dropped empty query values | empty values go to the owning service's validation |
+  | eval-runs accepted a malformed `X-Aegis-Tenant` | the header was not read there | validated |
+- **Expected 422s a schema cannot express** (config, GET operations only, only the "schema-valid request accepted" check): opaque list cursors, and the intel `tenantId` = X-Aegis-Tenant rule.
+- **Second run (25 examples, rebuilt stack):** 0 response-schema violations, 0 undeclared methods, 0 content-type failures. **Remaining, slice 17c2c:**
+  1. 409s on create from repeated random data (duplicate names and keys, `IDEMPOTENCY_KEY_REUSED`, `FILE_NOT_DOWNLOADABLE`): correct, documented answers. Add 409 to the expected statuses.
+  2. Contract lengths and formats the services enforce: `refreshToken` and `clientId` sizes, `rationale` (≥ 20), `reason`, `justification` (≤ 2000), `filter.eventType` (≥ 1), connector `mapping` values (≥ 1), `allowedAttachmentHosts` (bare hostnames), `currency` (the FX table), `aliases` (a letter or digit).
+  3. Defects: `POST /v1/entities` with a NUL in an alias answers 503, where it should be 422 (PostgreSQL refuses NUL in text). Repeated query parameters (`limit=null&limit=null`) are ignored, where they should be 422. Cases answers 400 with no details on `POST /v1/cases/{id}/assign` and on `GET /v1/audit` for some valid inputs. `PATCH /v1/connectors/{id}` answers 409 `IDEMPOTENCY_KEY_REUSED` without declaring it. `POST /v1/auth/logout` accepts the nil UUID as `X-Aegis-Tenant`.
+  4. One `POST /v1/service-accounts` timed out after 15 s (the password hash under workstation load); cause not established.
+  5. Examples for every route (§11 "with examples").
 

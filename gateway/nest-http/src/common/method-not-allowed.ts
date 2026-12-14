@@ -1,0 +1,52 @@
+// 405 for a method the contract does not define on an existing path (§8.4 METHOD_NOT_ALLOWED, Phase 17; found by the
+// Schemathesis run: TRACE answered 404, as if the path did not exist). The path templates come from the generated route
+// table of gateway.public.yaml, so the answer never drifts from the contract. Transport only.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { DomainError } from "@aegispulse/ts-platform/errors";
+import { toErrorResponse, type HttpServer } from "@aegispulse/ts-platform/http";
+
+interface Route {
+  readonly method: string;
+  readonly path: string;
+}
+
+/** Path template (`/v1/cases/{caseId}`) → its methods, as matchers over a request path. */
+export function routeMatchers(routes: readonly Route[]): { pattern: RegExp; methods: Set<string> }[] {
+  const byPath = new Map<string, Set<string>>();
+  for (const r of routes) {
+    const methods = byPath.get(r.path) ?? new Set<string>();
+    methods.add(r.method.toUpperCase());
+    byPath.set(r.path, methods);
+  }
+  return [...byPath].map(([path, methods]) => {
+    const pattern = `^${path.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\\?\{[^}/]+\\?\}/g, "[^/]+")}/?$`;
+    if (methods.has("GET")) methods.add("HEAD");
+    return { pattern: new RegExp(pattern), methods };
+  });
+}
+
+function contractRoutes(): Route[] {
+  const table = JSON.parse(
+    readFileSync(fileURLToPath(import.meta.resolve("@aegispulse/contracts/gateway-routes")), "utf8"),
+  ) as Record<string, Route>;
+  return Object.values(table);
+}
+
+export function installMethodNotAllowed(app: HttpServer, routes: readonly Route[] = contractRoutes()): void {
+  const matchers = routeMatchers(routes);
+  app.addHook("onRequest", async (request, reply) => {
+    if (request.method === "OPTIONS") return; // CORS preflights are answered by the web-security hook
+    const path = request.url.split("?")[0] ?? request.url;
+    const allowed = new Set<string>();
+    for (const m of matchers) if (m.pattern.test(path)) for (const method of m.methods) allowed.add(method);
+    if (allowed.size === 0 || allowed.has(request.method)) return; // unknown path → 404 as before; known → route
+    const { status, body } = toErrorResponse(
+      new DomainError("METHOD_NOT_ALLOWED", `${request.method} is not allowed on this path`),
+    );
+    await reply
+      .code(status)
+      .header("allow", [...allowed].sort().join(", "))
+      .send(body);
+  });
+}

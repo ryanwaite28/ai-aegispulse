@@ -84,7 +84,8 @@ export class IntelController {
     const r = await this.intel.call<"listEvalRuns", DataIntelSchemas["EvalRun"][]>(
       "listEvalRuns",
       pageQuery(query) as DataIntelSchemas["PageQuery"],
-      forwardFrom(headers),
+      // X-Aegis-Tenant is validated (422 when malformed) though eval runs are platform-level (Schemathesis, Phase 17).
+      forwardFrom(headers, { tenant: true }),
     );
     return success(r.data, r.meta.nextCursor);
   }

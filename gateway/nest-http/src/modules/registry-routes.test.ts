@@ -239,7 +239,7 @@ describe("gateway registry routes (Phase 2c, ADR-0002/0013)", () => {
       error: {
         code: "AUTH_PASSWORD_POLICY",
         message: "password does not meet the policy",
-        details: [{ field: "password", message: "weak" }],
+        details: [{ field: "password", issue: "weak" }], // §8.2 wire shape, as the registry sends it
       },
     });
     reply = () => ({

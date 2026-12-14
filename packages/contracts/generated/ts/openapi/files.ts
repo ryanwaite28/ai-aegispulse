@@ -670,7 +670,7 @@ export type components = {
         };
     };
     parameters: {
-        /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
+        /** @description Optional idempotency key (1-128 printable ASCII characters, no spaces) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
         IdempotencyKey: string;
     };
     requestBodies: never;
@@ -683,7 +683,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
+                /** @description Optional idempotency key (1-128 printable ASCII characters, no spaces) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -721,7 +721,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
+                /** @description Optional idempotency key (1-128 printable ASCII characters, no spaces) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -759,7 +759,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
+                /** @description Optional idempotency key (1-128 printable ASCII characters, no spaces) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -900,7 +900,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
+                /** @description Optional idempotency key (1-128 printable ASCII characters, no spaces) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -984,7 +984,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
+                /** @description Optional idempotency key (1-128 printable ASCII characters, no spaces) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -1055,7 +1055,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
+                /** @description Optional idempotency key (1-128 printable ASCII characters, no spaces) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -1093,7 +1093,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
+                /** @description Optional idempotency key (1-128 printable ASCII characters, no spaces) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -1131,7 +1131,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
+                /** @description Optional idempotency key (1-128 printable ASCII characters, no spaces) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;

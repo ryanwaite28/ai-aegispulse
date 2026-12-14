@@ -10,7 +10,8 @@
     "./reference/fx-static-v1": "./reference/fx-static-v1.json",
     "./gateway-routes": "./generated/gateway-routes.json",
     "./envelope": "./envelope/canonical-envelope.v1.schema.json",
-    "./openapi/gateway.public.yaml": "./openapi/gateway.public.yaml"
+    "./openapi/gateway.public.yaml": "./openapi/gateway.public.yaml",
+    "./openapi/gateway.public.json": "./generated/openapi/gateway.public.json"
   },
   "scripts": {
     "validate": "tsx scripts/validate.ts",

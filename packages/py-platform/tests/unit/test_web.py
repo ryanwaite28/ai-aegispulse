@@ -61,7 +61,7 @@ def test_errors_map_to_status_and_envelope_without_leaking_internals() -> None:
     c = _client()
     assert (c.post("/missing").status_code, c.post("/missing").json()["error"]["code"]) == (404, "CASE_NOT_FOUND")
     inv = c.post("/invalid").json()["error"]
-    assert inv["details"] == [{"field": "amount", "message": "must be > 0"}]
+    assert inv["details"] == [{"field": "amount", "issue": "must be > 0"}]  # §8.2
     assert c.post("/suspended").status_code == 403
     down = c.post("/down")
     assert (down.status_code, down.json()["error"]["message"]) == (503, "dependency unavailable")

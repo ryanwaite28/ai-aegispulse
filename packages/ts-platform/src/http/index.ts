@@ -23,6 +23,7 @@ export const STATUS_BY_CODE: Readonly<Record<string, number>> = {
   NOT_FOUND: 404,
   CONFLICT: 409,
   PAYLOAD_TOO_LARGE: 413,
+  METHOD_NOT_ALLOWED: 405,
   RATE_LIMITED: 429,
   INTERNAL_ERROR: 500,
   DEPENDENCY_UNAVAILABLE: 503,
@@ -73,11 +74,25 @@ export interface ErrorEnvelope {
   readonly meta: { readonly requestId?: string; readonly correlationId?: string; readonly traceId?: string };
 }
 
+/**
+ * §8.2 `details[]` items are `{ field?, issue }` (as the Java kit and the public contract's ErrorDetail). The TS kit's
+ * DomainError details carry the text as `message`; it is renamed here, at the wire, so every runtime answers alike
+ * (found by the Schemathesis run, Phase 17). Upstream details that already say `issue` pass through.
+ */
+export function wireDetails(details: readonly unknown[]): unknown[] {
+  return details.map((d) => {
+    if (typeof d !== "object" || d === null) return { issue: String(d) };
+    const { field, issue, message } = d as { field?: unknown; issue?: unknown; message?: unknown };
+    const text = typeof issue === "string" ? issue : typeof message === "string" ? message : "";
+    return { ...(typeof field === "string" ? { field } : {}), issue: text };
+  });
+}
+
 function envelope(code: string, message: string, details: readonly unknown[] = []): ErrorEnvelope {
   const ctx = getContext();
   const span = trace.getActiveSpan()?.spanContext();
   return {
-    error: { code, message, details },
+    error: { code, message, details: wireDetails(details) },
     meta: {
       ...(ctx.requestId === undefined ? {} : { requestId: ctx.requestId }),
       ...(ctx.correlationId === undefined ? {} : { correlationId: ctx.correlationId }),
