@@ -16,6 +16,7 @@ export const configSchema = platformEnvSchema.extend(authEnvSchema.shape).extend
   EVENTS_URL: z.url().default("http://events:8083"),
   CASES_URL: z.url().default("http://cases:8085"),
   DATA_INTEL_URL: z.url(), // FR-INTEL-05 reads; no default in code (S5332)
+  PUBLIC_CONSOLE_URL: z.url(), // NFR-08 strict CORS: the console origin is the only one allowed
   AMQP_URL: z.string().regex(/^amqps?:\/\//, "must be an amqp(s) URL"), // FR-SSE-01 feed as svc_gateway (secret)
 });
 export type Config = z.output<typeof configSchema>;

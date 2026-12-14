@@ -23,7 +23,9 @@ import type { FilesClient } from "./clients/files.client.js";
 import type { IngestionClient } from "./clients/ingestion.client.js";
 import type { RegistryClient } from "./clients/registry.client.js";
 import { ErrorEnvelopeFilter } from "./common/filters/error-envelope.filter.js";
+import { ThrottlerModule } from "@nestjs/throttler";
 import { JwtAuthGuard } from "./common/guards/jwt-auth.guard.js";
+import { PRINCIPAL_LIMIT, PrincipalThrottlerGuard } from "./common/guards/principal-throttler.guard.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { OpenApiModule } from "./modules/openapi/openapi.module.js";
 import { RegistryRoutesModule } from "./modules/registry.module.js";
@@ -47,7 +49,13 @@ export class AppModule {
     return {
       module: AppModule,
       global: true,
-      imports: [HealthModule, OpenApiModule, RegistryRoutesModule, StreamModule],
+      imports: [
+        ThrottlerModule.forRoot({ throttlers: [{ ...PRINCIPAL_LIMIT }] }),
+        HealthModule,
+        OpenApiModule,
+        RegistryRoutesModule,
+        StreamModule,
+      ],
       providers: [
         { provide: CONFIG, useValue: deps.config },
         { provide: JWT_VERIFIER, useValue: deps.verifier },
@@ -59,7 +67,8 @@ export class AppModule {
         { provide: CASES, useValue: deps.cases },
         { provide: DATA_INTEL, useValue: deps.intel },
         { provide: STREAM_HUB, useValue: deps.streams },
-        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: JwtAuthGuard }, // first: sets the principal the throttler keys on
+        { provide: APP_GUARD, useClass: PrincipalThrottlerGuard },
         { provide: APP_FILTER, useClass: ErrorEnvelopeFilter },
       ],
       exports: [CONFIG, JWT_VERIFIER, HEALTH, REGISTRY, INGESTION, FILES, EVENTS, CASES, DATA_INTEL, STREAM_HUB],

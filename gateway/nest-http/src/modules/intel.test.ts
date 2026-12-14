@@ -67,6 +67,7 @@ beforeAll(async () => {
     FILES_URL: url,
     EVENTS_URL: url,
     DATA_INTEL_URL: url,
+    PUBLIC_CONSOLE_URL: "http://localhost:8091",
     JWT_ISSUER: "aegispulse-registry",
     JWT_AUDIENCE: "aegispulse",
     SERVICE_CLIENT_ID: "svc-gateway",

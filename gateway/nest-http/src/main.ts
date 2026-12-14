@@ -12,6 +12,7 @@ import { createLogger } from "@aegispulse/ts-platform/logging";
 import { startTelemetry } from "@aegispulse/ts-platform/telemetry";
 import { AppModule } from "./app.module.js";
 import { installBodyParsing } from "./common/body-parsing.js";
+import { consoleOrigin, installWebSecurity } from "./common/web-security.js";
 import { CasesClient } from "./clients/cases.client.js";
 import { DataIntelClient } from "./clients/data-intel.client.js";
 import { EventsClient } from "./clients/events.client.js";
@@ -37,6 +38,7 @@ export async function createGateway(
 ): Promise<NestFastifyApplication> {
   const fastify = createHttpServer({ logger, bodyLimit: JSON_BODY_LIMIT, nestManaged: true });
   installBodyParsing(fastify);
+  installWebSecurity(fastify, consoleOrigin(config.PUBLIC_CONSOLE_URL));
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule.register({ config, verifier, health, registry, ingestion, files, events, cases, intel, streams }),
     new FastifyAdapter(fastify as never),

@@ -33,6 +33,7 @@ beforeAll(async () => {
     FILES_URL: "http://127.0.0.1:9",
     EVENTS_URL: "http://127.0.0.1:9",
     DATA_INTEL_URL: "http://127.0.0.1:9",
+    PUBLIC_CONSOLE_URL: "http://localhost:8091",
     AMQP_URL: "amqp://unused",
     JWT_ISSUER: "aegispulse-registry",
     JWT_AUDIENCE: "aegispulse",
@@ -149,6 +150,8 @@ describe("GET /v1/stream (FR-SSE-01, FR-SSE-02)", () => {
     expect(s.status).toBe(200);
     expect(s.headers.get("content-type")).toContain("text/event-stream");
     expect(s.headers.get("x-accel-buffering")).toBe("no");
+    expect(s.headers.get("x-content-type-options")).toBe("nosniff"); // NFR-08 headers reach the stream's head too
+    expect(s.headers.get("cache-control")).toContain("no-cache");
     expect(await s.read("connected")).toContain("retry: 3000");
     const mine = caseEvent(TENANT);
     hub.publish(caseEvent(OTHER));

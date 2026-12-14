@@ -29,6 +29,7 @@ const config = {
   EVENTS_URL: "http://events:8083",
   CASES_URL: "http://events:8083",
   DATA_INTEL_URL: "http://data-intel:8089",
+  PUBLIC_CONSOLE_URL: "http://localhost:8091",
 } as Config;
 
 interface InjectResult {

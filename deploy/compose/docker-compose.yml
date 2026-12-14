@@ -301,6 +301,7 @@ services:
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SECRET_GATEWAY:-}
       # FR-SSE-01 per-pod feed: declares its own gateway.sse.{podId} queue as svc_gateway (ADR-0018 grants)
       AMQP_URL: amqp://svc_gateway:${RABBITMQ_PASSWORD_GATEWAY:?run make env}@rabbitmq:5672/aegispulse-local
+      PUBLIC_CONSOLE_URL: ${PUBLIC_CONSOLE_URL:-http://localhost:8091} # NFR-08 CORS: the only allowed origin
     ports: ["127.0.0.1:8080:8080"]
     read_only: true
     tmpfs: ["/tmp"]

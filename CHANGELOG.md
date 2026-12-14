@@ -13,6 +13,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- Gateway hardening (Phase 17 slice 17c1, NFR-08; [spec](docs/specs/gateway-hardening.md)).
+  - Security headers on every answer, including the SSE head: CSP `default-src 'none'; frame-ancestors 'none'`, nosniff, `no-referrer`, `X-Frame-Options: DENY`, `no-store`.
+  - Strict CORS: only the `PUBLIC_CONSOLE_URL` origin. Its preflights get 204; any other origin gets 403.
+  - A per-pod rate limit with `@nestjs/throttler` 6.8.0 (the version pinned in `docs/steering/tech.md`): 1,200 requests a minute per authenticated principal, then 429 `RATE_LIMITED`.
+  - Verified locally: gateway unit tests 47/47.
 - FR-SSE-01/02 (Phase 17 slice 17a): `GET /v1/stream`, live projections of case, file, classification, extraction and risk-evaluation events ([spec](docs/specs/FR-SSE-01-02-streaming.md)).
   - The gateway consumes a per-pod exclusive, auto-delete queue `gateway.sse.{hostname}`. The topology contract defines it; the new kit module `amqp/feed.ts` declares it, also after a reconnect. Deliveries are acked on receipt, and the kit's ADR-0018 producer check applies.
   - Streams filter by tenant and never carry RESTRICTED events. Projections hold ids, status, severity and timestamps only: no scores, factors, excerpts or names.

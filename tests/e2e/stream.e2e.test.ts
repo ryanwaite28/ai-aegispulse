@@ -28,7 +28,8 @@ async function stream(token: string): Promise<Stream> {
       reader ??= res.body?.getReader();
       const deadline = Date.now() + timeoutMs;
       while (!text.includes(wanted) && Date.now() < deadline && reader !== undefined) {
-        const next = reader.read();
+        // A read still pending when the stream is aborted rejects later; it must not become an unhandled rejection.
+        const next = reader.read().catch(() => ({ done: true as const, value: undefined }));
         const timeout = new Promise<undefined>((r) =>
           setTimeout(() => r(undefined), Math.max(1, deadline - Date.now())),
         );
