@@ -13,6 +13,7 @@ import { startTelemetry } from "@aegispulse/ts-platform/telemetry";
 import { AppModule } from "./app.module.js";
 import { installBodyParsing } from "./common/body-parsing.js";
 import { CasesClient } from "./clients/cases.client.js";
+import { DataIntelClient } from "./clients/data-intel.client.js";
 import { EventsClient } from "./clients/events.client.js";
 import { FilesClient } from "./clients/files.client.js";
 import { IngestionClient } from "./clients/ingestion.client.js";
@@ -29,11 +30,12 @@ export async function createGateway(
   files: FilesClient = new FilesClient(config),
   events: EventsClient = new EventsClient(config),
   cases: CasesClient = new CasesClient(config),
+  intel: DataIntelClient = new DataIntelClient(config),
 ): Promise<NestFastifyApplication> {
   const fastify = createHttpServer({ logger, bodyLimit: JSON_BODY_LIMIT, nestManaged: true });
   installBodyParsing(fastify);
   const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule.register({ config, verifier, health, registry, ingestion, files, events, cases }),
+    AppModule.register({ config, verifier, health, registry, ingestion, files, events, cases, intel }),
     new FastifyAdapter(fastify as never),
     { logger: false, bodyParser: false },
   );
@@ -63,7 +65,8 @@ async function main(): Promise<void> {
   const files = new FilesClient(config);
   const events = new EventsClient(config);
   const cases = new CasesClient(config);
-  const app = await createGateway(config, verifier, health, logger, registry, ingestion, files, events, cases);
+  const intel = new DataIntelClient(config);
+  const app = await createGateway(config, verifier, health, logger, registry, ingestion, files, events, cases, intel);
   await app.listen({ host: "0.0.0.0", port: PORT });
   lifecycle
     .onShutdown("http", "nest", () => app.close())
@@ -72,6 +75,7 @@ async function main(): Promise<void> {
     .onShutdown("pools", "files", () => files.close())
     .onShutdown("pools", "events", () => events.close())
     .onShutdown("pools", "cases", () => cases.close())
+    .onShutdown("pools", "data-intel", () => intel.close())
     .onShutdown("telemetry", "otel", () => telemetry.shutdown());
   health.markRunning();
   logger.info({ port: PORT }, "gateway ready");

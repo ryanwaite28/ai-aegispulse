@@ -82,6 +82,7 @@ beforeAll(async () => {
     FILES_URL: "http://files:8082",
     EVENTS_URL: "http://events:8083",
     CASES_URL: "http://events:8083",
+    DATA_INTEL_URL: "http://data-intel:8089",
     SERVICE_CLIENT_ID: "svc-gateway",
     SERVICE_CLIENT_SECRET: randomBytes(16).toString("hex"), // generated per run; never a literal
   } as Config;

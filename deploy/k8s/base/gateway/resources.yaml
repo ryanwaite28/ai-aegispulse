@@ -26,6 +26,7 @@ metadata:
     aegispulse.io/tier: stateless
 data:
   CASES_URL: http://aegispulse-cases:8085
+  DATA_INTEL_URL: http://aegispulse-data-intel:8089
   EVENTS_URL: http://aegispulse-events:8083
   FILES_URL: http://aegispulse-files:8082
   INGESTION_URL: http://aegispulse-ingestion:8081

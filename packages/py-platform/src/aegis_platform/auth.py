@@ -17,7 +17,7 @@ from typing import Any
 import jwt
 from jwt import PyJWKClient
 
-from aegis_platform.errors import ForbiddenError, UnauthorizedError
+from aegis_platform.errors import ForbiddenError, NotFoundError, UnauthorizedError
 
 INTERNAL_AUDIENCE = "aegispulse-internal"
 
@@ -150,6 +150,43 @@ class JwtVerifier:
 
 def has_role(principal: Principal, *roles: str) -> bool:
     return not isinstance(principal, ServicePrincipal) and any(r in principal.roles for r in roles)
+
+
+# ── Tenant-scoped authorization (FR-AUTH-06, §6.2) ─────────────────────────────
+
+PLATFORM_TENANT_ID = "00000000-0000-0000-0000-000000000001"
+"""FR-TEN-09 reserved tenant: never an acting tenant."""
+
+
+@dataclass(frozen=True, slots=True)
+class TenantAccess:
+    tenant_id: str
+    """The tenant the action runs in (own tenant, or the X-Aegis-Tenant target for PLATFORM_ADMIN)."""
+    actor: str
+    roles: tuple[str, ...]
+    acting_as_platform_admin: bool
+
+
+def tenant_access(principal: Principal, acting_tenant: str | None, allowed_roles: tuple[str, ...]) -> TenantAccess:
+    """Same rule as the TS kit's ``tenantAccess`` and the registry (§6.2): the caller's roles must intersect
+    ``allowed_roles`` (the contract's x-aegis-roles); PLATFORM_ADMIN must name the tenant (never the platform tenant →
+    404); any other principal naming one → 403. SERVICE principals are refused (they use their own act[] actions)."""
+    if isinstance(principal, ServicePrincipal):
+        raise ForbiddenError("FORBIDDEN", "this action requires a tenant principal")
+    if not any(r in allowed_roles for r in principal.roles):
+        raise ForbiddenError("FORBIDDEN", "role not allowed for this action")
+    actor = (
+        f"user:{principal.user_id}" if isinstance(principal, UserPrincipal) else f"integration:{principal.client_id}"
+    )
+    if "PLATFORM_ADMIN" in principal.roles:
+        if acting_tenant is None:
+            raise ForbiddenError("FORBIDDEN", "PLATFORM_ADMIN must name the tenant with X-Aegis-Tenant")
+        if acting_tenant.lower() == PLATFORM_TENANT_ID:
+            raise NotFoundError("NOT_FOUND", "tenant not found")
+        return TenantAccess(acting_tenant.lower(), actor, principal.roles, True)
+    if acting_tenant is not None:
+        raise ForbiddenError("FORBIDDEN", "X-Aegis-Tenant is for PLATFORM_ADMIN only")
+    return TenantAccess(principal.tenant_id, actor, principal.roles, False)
 
 
 @dataclass(frozen=True, slots=True)

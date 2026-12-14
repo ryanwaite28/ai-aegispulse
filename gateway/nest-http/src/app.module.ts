@@ -3,8 +3,20 @@ import { type DynamicModule, Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import type { JwtVerifier } from "@aegispulse/ts-platform/auth";
 import type { HealthRegistry } from "@aegispulse/ts-platform/health";
-import { CASES, CONFIG, type Config, EVENTS, FILES, HEALTH, INGESTION, JWT_VERIFIER, REGISTRY } from "./config.js";
+import {
+  CASES,
+  CONFIG,
+  type Config,
+  DATA_INTEL,
+  EVENTS,
+  FILES,
+  HEALTH,
+  INGESTION,
+  JWT_VERIFIER,
+  REGISTRY,
+} from "./config.js";
 import type { CasesClient } from "./clients/cases.client.js";
+import type { DataIntelClient } from "./clients/data-intel.client.js";
 import type { EventsClient } from "./clients/events.client.js";
 import type { FilesClient } from "./clients/files.client.js";
 import type { IngestionClient } from "./clients/ingestion.client.js";
@@ -26,6 +38,7 @@ export class AppModule {
     files: FilesClient;
     events: EventsClient;
     cases: CasesClient;
+    intel: DataIntelClient;
   }): DynamicModule {
     return {
       module: AppModule,
@@ -40,10 +53,11 @@ export class AppModule {
         { provide: FILES, useValue: deps.files },
         { provide: EVENTS, useValue: deps.events },
         { provide: CASES, useValue: deps.cases },
+        { provide: DATA_INTEL, useValue: deps.intel },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_FILTER, useClass: ErrorEnvelopeFilter },
       ],
-      exports: [CONFIG, JWT_VERIFIER, HEALTH, REGISTRY, INGESTION, FILES, EVENTS, CASES],
+      exports: [CONFIG, JWT_VERIFIER, HEALTH, REGISTRY, INGESTION, FILES, EVENTS, CASES, DATA_INTEL],
     };
   }
 }

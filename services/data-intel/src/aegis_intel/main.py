@@ -19,13 +19,16 @@ from aegis_contracts.topology import ExchangeName, QueueName
 from aegis_intel.adapters.amqp.facts import facts_handler
 from aegis_intel.adapters.http.drift import drift_router
 from aegis_intel.adapters.http.export import export_router
+from aegis_intel.adapters.http.intel import intel_router
 from aegis_intel.adapters.http.rollups import rollups_router
 from aegis_intel.config import PORT, SERVICE, Settings
 from aegis_intel.db.drift import PostgresDriftStore
 from aegis_intel.db.export import PostgresFactReader
 from aegis_intel.db.facts import PostgresFactStore
+from aegis_intel.db.intel_read import PostgresIntelReader
 from aegis_intel.db.rollups import PostgresRollupStore
 from aegis_intel.service.export_parquet import ExportParquetService
+from aegis_intel.service.intel_queries import IntelQueryService
 from aegis_intel.service.record_fact import RecordFactService
 from aegis_intel.service.run_drift_checks import RunDriftChecksService
 from aegis_intel.service.run_rollups import RunRollupsService
@@ -130,6 +133,8 @@ async def _start(settings: Settings, app: FastAPI, health: HealthRegistry, lifec
     app.include_router(export_router(verifier, ExportParquetService(PostgresFactReader(pool), sink)))
     # FR-INTEL-03: drift checks (N-07 on breach), called by scheduler-trigger.
     app.include_router(drift_router(verifier, RunDriftChecksService(PostgresDriftStore(pool), version)))
+    # FR-INTEL-04/05: read APIs, called by the gateway with the caller's token.
+    app.include_router(intel_router(verifier, IntelQueryService(PostgresIntelReader(pool))))
 
 
 def _app() -> FastAPI:

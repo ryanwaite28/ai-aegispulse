@@ -297,7 +297,7 @@ export type components = {
             tenantId?: components["schemas"]["Uuid"];
             to?: components["schemas"]["IsoDateTime"];
         };
-        /** @description KPIs derived from the daily rollups (§7.5). PROJECT.md does not enumerate KPI fields; this set is a minimal choice. */
+        /** @description KPIs over [from, to) (default the last 7 days) from the fact tables (§7.5): classified events first finalized in the window with their latest severity (an override wins), risk evaluations, cases opened. PROJECT.md does not enumerate KPI fields; this set is a minimal choice. */
         IntelSummary: {
             caseCount: number;
             criticalCount: number;

@@ -8,14 +8,16 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from aegis_platform.auth import (
+    PLATFORM_TENANT_ID,
     IntegrationPrincipal,
     JwtVerifier,
     ServicePrincipal,
     UserPrincipal,
     bearer_token,
     has_role,
+    tenant_access,
 )
-from aegis_platform.errors import ForbiddenError, UnauthorizedError
+from aegis_platform.errors import ForbiddenError, NotFoundError, UnauthorizedError
 
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 FOREIGN = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -80,3 +82,42 @@ def test_internal_calls_need_user_or_service_with_act() -> None:
     for bad in (None, "Basic abc", "Bearer a b"):
         with pytest.raises(UnauthorizedError):
             bearer_token(bad)
+
+
+# ── tenant_access (FR-AUTH-06, §6.2): same rule as the TS kit ───────────────────
+
+READ = ("ANALYST", "TENANT_ADMIN", "PLATFORM_ADMIN")
+OWN = "7d1c0a2e-0000-4000-8000-000000000001"
+OTHER = "7d1c0a2e-0000-4000-8000-000000000002"
+
+
+def _user(*roles: str) -> UserPrincipal:
+    return UserPrincipal("u1", OWN, "acme", roles, "jti")
+
+
+def test_tenant_access_scopes_a_tenant_role_to_its_own_tenant() -> None:
+    access = tenant_access(_user("ANALYST"), None, READ)
+    assert (access.tenant_id, access.actor, access.acting_as_platform_admin) == (OWN, "user:u1", False)
+
+
+def test_tenant_access_refuses_roles_outside_the_contract_and_a_tenant_header_from_non_admins() -> None:
+    viewer, analyst = _user("VIEWER"), _user("ANALYST")
+    with pytest.raises(ForbiddenError):
+        tenant_access(viewer, None, READ)
+    with pytest.raises(ForbiddenError):
+        tenant_access(analyst, OTHER, READ)
+
+
+def test_tenant_access_platform_admin_must_name_a_real_tenant() -> None:
+    admin = _user("PLATFORM_ADMIN")
+    assert tenant_access(admin, OTHER.upper(), READ).tenant_id == OTHER
+    with pytest.raises(ForbiddenError):
+        tenant_access(admin, None, READ)
+    with pytest.raises(NotFoundError):
+        tenant_access(admin, PLATFORM_TENANT_ID, READ)
+
+
+def test_tenant_access_refuses_service_principals() -> None:
+    service = ServicePrincipal("svc-scheduler-trigger", ("dataIntel.getDrift",))
+    with pytest.raises(ForbiddenError):
+        tenant_access(service, None, READ)

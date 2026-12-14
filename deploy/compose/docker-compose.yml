@@ -293,6 +293,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://openobserve:5080/api/default
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       REGISTRY_URL: http://registry:8084
+      DATA_INTEL_URL: http://data-intel:8089
       JWT_ISSUER: aegispulse-registry
       JWT_AUDIENCE: aegispulse
       # svc-gateway SERVICE credentials (§5.7.4): the same .env value the registry reconciles (ADR-0017)
