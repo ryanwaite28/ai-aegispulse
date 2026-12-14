@@ -108,3 +108,10 @@ patches:
       - op: replace
         path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
         value: 15Gi
+  # scheduler-trigger CronJobs: one short HTTP call each. 10m in dev (prod 25m) so the quota's worst case (every
+  # CronJob at once, ci/lib/quota_check.py) stays within 2000m with the Phase 16 intel jobs (pipeline 196: 2015m).
+  - target: { kind: CronJob, labelSelector: "app.kubernetes.io/name=aegispulse-scheduler-trigger" }
+    patch: |-
+      - op: replace
+        path: /spec/jobTemplate/spec/template/spec/containers/0/resources/requests/cpu
+        value: 10m
