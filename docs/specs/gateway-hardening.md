@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 17 — Gateway Completion & SSE (`PROJECT.md` §11), workstream "Gateway hardening"; slice 17c1 (headers, CORS, rate limit, limits, error map), 17c2 (OpenAPI examples + Schemathesis, controller lint rule), ZAP on dev |
 | Owner runtime(s) | `gateway/nest-http` (transport) |
-| Status | 17c1 UNIT-VERIFIED locally (2026-12-14); 17c2 PENDING |
+| Status | 17c1 UNIT-VERIFIED locally (2026-12-14); 17c2a controller rule enforced (2026-12-14); 17c2b OpenAPI examples + Schemathesis PENDING |
 | Related NFRs | NFR-08 (Web, Input handling, Rate limits), NFR-09 |
 | Related ADRs | ADR-0013 |
 
@@ -38,3 +38,9 @@
 | Unit (gateway) | `src/common/guards/principal-throttler.test.ts` | 1,201st request of a principal → 429 `RATE_LIMITED`; another principal and `/livez` unaffected |
 | Unit (gateway) | `src/modules/webhooks.test.ts` | body limits |
 | Unit (kit) | `packages/ts-platform/src/http/http.test.ts` | §8.4 map |
+
+## Controller rule (17c2a)
+- `ci/lib/gateway-controller-calls.mts` parses every `*.controller.ts` with the TypeScript compiler: in each `@Controller` class, a typed client is a constructor parameter typed `…Client`; a call is `this.<client>.<method>(…)`. The count is the worst single execution path: the branches of `if`/`else` and `?:` are alternatives, so a route that picks one of two backing actions by its oneOf body (PATCH /v1/tenants/{id}) makes one call.
+- Documented compositions with their limit: `TransactionsController.get` = 3 (FR-TXN-06: ingestion, cases, events). Any other method above one call fails `lint:node`.
+- **Defect found while building it:** a first version stopped walking after the first child of every node (`ts.forEachChild` stops at a truthy callback result) and passed everything; the self-tests now include a failing fixture.
+

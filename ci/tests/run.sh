@@ -32,6 +32,32 @@ expect "boundaries: fastify import in domain fails" 1 "$ci/check-boundaries.sh" 
 mkdir -p "$tmp/bad5/services/risk-scoring/src/aegis_risk/service"; echo "from fastapi import APIRouter" > "$tmp/bad5/services/risk-scoring/src/aegis_risk/service/score.py"
 expect "boundaries: fastapi import in python service layer fails" 1 "$ci/check-boundaries.sh" "$tmp/bad5"
 
+if command -v node >/dev/null && (cd "$ci/.." && node -e "require.resolve('typescript')") 2>/dev/null; then
+ctl="gateway/nest-http/src/modules/x"
+mkdir -p "$tmp/bad6/$ctl" "$tmp/ok6/$ctl"
+cat > "$tmp/bad6/$ctl/x.controller.ts" <<'TS'
+@Controller("v1/x")
+export class XController {
+  constructor(private readonly a: ACasesClient, private readonly b: BFilesClient) {}
+  async get(): Promise<unknown> { const one = await this.a.call("x", {}); return this.b.call("y", one); }
+}
+TS
+expect_says "boundaries: two service-client calls in one controller method fail" 1 "XController.get makes 2" "$ci/check-boundaries.sh" "$tmp/bad6"
+cat > "$tmp/ok6/$ctl/x.controller.ts" <<'TS'
+@Controller("v1/x")
+export class XController {
+  constructor(private readonly a: ACasesClient) {}
+  async update(input: { s?: string }): Promise<unknown> {
+    if ("s" in input) { return this.a.call("status", input); } else { return this.a.call("settings", input); }
+  }
+  async patch(input: { s?: string }): Promise<unknown> { return "s" in input ? this.a.call("p", input) : this.a.call("q", input); }
+}
+TS
+expect "boundaries: one call per path (oneOf dispatch by if/else or ?:) passes" 0 "$ci/check-boundaries.sh" "$tmp/ok6"
+else
+  echo "skip - boundaries: controller-call rule self-tests (no node/typescript here; lint:node enforces the rule)"
+fi
+
 # --- check-migrations (throwaway repo) ---
 repo="$tmp/repo"; mkdir -p "$repo/services/files/db/migrations"; cp "$ci/check-migrations.sh" "$tmp/check-migrations.sh"
 (

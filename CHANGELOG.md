@@ -13,6 +13,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- Gateway controller rule (Phase 17 slice 17c2a). Each controller method may make at most one service-client call on any execution path; the documented composition `GET /v1/transactions/{id}` may make three.
+  - The check is `ci/lib/gateway-controller-calls.mts`, a TypeScript AST check. `lint:node` enforces it, and `ci/check-boundaries.sh` runs it as rule 4 when Node is present.
+  - The self-tests cover a violation and a oneOf dispatch.
+  - All 81 controller methods pass.
 - FR-TXN-06 `FAILED` (Phase 17 slice 17b, carried from Phase 8). A transaction without an evaluation whose `txn.submitted` has an OPEN dead letter on `orchestrator.txn.q` now reads `FAILED`.
   - The gateway asks events with its own SERVICE token, pinned to the tenant ingestion authorized, so every role sees the same status. Only yes/no reaches the caller. This was your decision (2026-12-14), and PROJECT.md §5.7.4 is amended.
   - Contract: `ListDeadLettersQuery` gains `eventId` and `status`, internally and on `/v1/ops/dead-letters`.

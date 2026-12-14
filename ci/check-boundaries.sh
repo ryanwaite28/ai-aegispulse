@@ -3,6 +3,8 @@
 #  1. gateway/ and workers/ must not import datastore clients.
 #  2. gateway/nest-http must not contain *.service.ts files (providers are *.client.ts / *.mapper.ts only).
 #  3. service/ and domain/ layers must not import transport frameworks (TS + Python; Java is covered by ArchUnit).
+#  4. every gateway controller method makes at most one service-client call on any path (§11 Phase 17 controller lint
+#     rule; documented compositions listed in ci/lib/gateway-controller-calls.mts).
 # Usage: ci/check-boundaries.sh [root]   (root defaults to repo root; tests pass a fixture dir)
 set -euo pipefail
 root="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -41,6 +43,16 @@ if [[ -d "$root/services" ]]; then
       if grep -nE "$transport_py_re" "$f" >/dev/null; then report "${f#"$root"/}: transport framework import in service/domain layer"; fi
     done < <(py_files "$layer")
   done < <(find "$root/services" -type d \( -name service -o -name domain \) -not -path '*/node_modules/*' -not -path '*/.venv/*' -not -path '*/src/main/java/*' 2>/dev/null)
+fi
+
+here="$(cd "$(dirname "$0")" && pwd)"
+if [[ -d "$root/gateway/nest-http/src" ]] && ! (command -v node >/dev/null && node -e "require.resolve('typescript')" 2>/dev/null); then
+  # The python-image guardrail job has no Node: lint:node enforces rule 4 (ci/lint-node.sh).
+  echo "check-boundaries: rule 4 (controller calls) skipped here: no node/typescript; enforced in lint:node"
+elif [[ -d "$root/gateway/nest-http/src" ]]; then
+  if ! out="$(node "$here/lib/gateway-controller-calls.mts" "$root" 2>&1)"; then
+    while IFS= read -r line; do [[ -n "$line" ]] && report "${line#gateway-controllers: }"; done <<<"$out"
+  fi
 fi
 
 if [[ $fail -eq 0 ]]; then echo "check-boundaries: OK"; fi
