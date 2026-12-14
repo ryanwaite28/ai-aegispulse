@@ -11,17 +11,17 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from aegis_intel.domain.export import FACT_COLUMNS
+from aegis_intel.domain.export import BOOL, FACT_COLUMNS, FLOAT, INT, TEXT, TEXTS, TS, UUID, UUIDS
 
 _TYPES: dict[str, pa.DataType] = {
-    "uuid": pa.string(),
-    "text": pa.string(),
-    "int": pa.int32(),
-    "float": pa.float64(),
-    "bool": pa.bool_(),
-    "ts": pa.timestamp("ms", tz="UTC"),
-    "text[]": pa.list_(pa.string()),
-    "uuid[]": pa.list_(pa.string()),
+    UUID: pa.string(),
+    TEXT: pa.string(),
+    INT: pa.int32(),
+    FLOAT: pa.float64(),
+    BOOL: pa.bool_(),
+    TS: pa.timestamp("ms", tz="UTC"),
+    TEXTS: pa.list_(pa.string()),
+    UUIDS: pa.list_(pa.string()),
 }
 
 

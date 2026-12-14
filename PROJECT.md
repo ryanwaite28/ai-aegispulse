@@ -2858,7 +2858,7 @@ FILES_URL=http://files:8082                        # gateway, scheduler-trigger,
 EVENTS_URL=http://events:8083                      # gateway, scheduler-trigger, orchestrator (FR-COR-01)
 CASES_URL=http://cases:8085                        # gateway, orchestrator, scheduler-trigger
 RISK_SCORING_URL=http://risk-scoring:8086          # orchestrator
-DATA_INTEL_URL=http://data-intel:8089              # scheduler-trigger (FR-INTEL-02 rollups)
+DATA_INTEL_URL=http://data-intel:8089              # scheduler-trigger (FR-INTEL-02 rollups); no default in code
 
 # ── object store ──────────────────────────────────────────────────────
 S3_ENDPOINT=http://objectstore:8333                # in-network S3 port (compose maps it to host 9000; cluster: aegispulse-objectstore:8333)

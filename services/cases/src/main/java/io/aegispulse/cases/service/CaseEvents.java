@@ -29,6 +29,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class CaseEvents {
+  private static final String ENTITY_IDS = "entityIds";
+
   private static final Classification CLASSIFICATION =
       new Classification(
           null,
@@ -65,7 +67,7 @@ public class CaseEvents {
     // FR-INTEL-02: the registry entities linked to the transaction (its watchlist hits), for entity
     // rollups.
     p.put(
-        "entityIds",
+        ENTITY_IDS,
         e.watchlistHits().stream()
             .map(h -> h.get("entityId"))
             .filter(java.util.Objects::nonNull)
@@ -99,7 +101,7 @@ public class CaseEvents {
     if (c.triggerFileId() != null) {
       p.put("triggerFileId", c.triggerFileId().toString());
     }
-    p.put("entityIds", c.primaryEntityIds().stream().map(UUID::toString).toList());
+    p.put(ENTITY_IDS, c.primaryEntityIds().stream().map(UUID::toString).toList());
     if (c.policyScore() != null) {
       p.put("policyScore", c.policyScore());
     }
@@ -164,7 +166,7 @@ public class CaseEvents {
   public void correlationRequested(CaseRecord c, java.util.List<String> entityIds, int revision) {
     Map<String, @Nullable Object> p = new LinkedHashMap<>();
     p.put("caseId", c.id().toString());
-    p.put("entityIds", entityIds);
+    p.put(ENTITY_IDS, entityIds);
     p.put("lookbackDays", 30);
     publish(
         "correlation.requested",

@@ -5,36 +5,37 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from aegis_intel.domain.rollups import DayWindow
 
-# Column kinds: uuid, text, int, float, bool, ts, text[], uuid[]. Every column is typed explicitly, so a column that
-# is empty for a day is still readable (the cold-tier export measured that inferred null columns are not).
+# Column kinds. Every column is typed explicitly, so a column that is empty for a day is still readable (the cold-tier
+# export measured that inferred null columns are not).
+UUID, TEXT, INT, FLOAT, BOOL, TS, TEXTS, UUIDS = "uuid", "text", "int", "float", "bool", "ts", "text[]", "uuid[]"
 FACT_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
     "fact_risk_scores": (
-        ("event_id", "uuid"), ("tenant_id", "uuid"), ("evaluation_id", "uuid"), ("score", "int"), ("band", "text"),
-        ("model_version", "text"), ("entity_ids", "uuid[]"), ("occurred_at", "ts"), ("latency_ms", "int"),
-        ("created_at", "ts"),
+        ("event_id", UUID), ("tenant_id", UUID), ("evaluation_id", UUID), ("score", INT), ("band", TEXT),
+        ("model_version", TEXT), ("entity_ids", UUIDS), ("occurred_at", TS), ("latency_ms", INT),
+        ("created_at", TS),
     ),
     "fact_classifications": (
-        ("event_id", "uuid"), ("tenant_id", "uuid"), ("subject_event_id", "uuid"), ("subject_event_type", "text"),
-        ("source", "text"), ("publisher_stated_severity", "text"), ("algorithm_severity", "text"),
-        ("final_severity", "text"), ("algorithm_confidence", "float"), ("classification_source", "text"),
-        ("classifier_version", "text"), ("rule_version", "text"), ("overridden", "bool"),
-        ("ingest_latency_ms", "int"), ("archive_latency_ms", "int"), ("categories", "text[]"),
-        ("entity_ids", "uuid[]"), ("occurred_at", "ts"), ("created_at", "ts"),
+        ("event_id", UUID), ("tenant_id", UUID), ("subject_event_id", UUID), ("subject_event_type", TEXT),
+        ("source", TEXT), ("publisher_stated_severity", TEXT), ("algorithm_severity", TEXT),
+        ("final_severity", TEXT), ("algorithm_confidence", FLOAT), ("classification_source", TEXT),
+        ("classifier_version", TEXT), ("rule_version", TEXT), ("overridden", BOOL),
+        ("ingest_latency_ms", INT), ("archive_latency_ms", INT), ("categories", TEXTS),
+        ("entity_ids", UUIDS), ("occurred_at", TS), ("created_at", TS),
     ),
     "fact_extractions": (
-        ("event_id", "uuid"), ("tenant_id", "uuid"), ("file_id", "uuid"), ("extractor_version", "text"),
-        ("result_status", "text"), ("confidence", "float"), ("entity_count", "int"), ("red_flag_count", "int"),
-        ("processing_ms", "int"), ("occurred_at", "ts"), ("created_at", "ts"),
+        ("event_id", UUID), ("tenant_id", UUID), ("file_id", UUID), ("extractor_version", TEXT),
+        ("result_status", TEXT), ("confidence", FLOAT), ("entity_count", INT), ("red_flag_count", INT),
+        ("processing_ms", INT), ("occurred_at", TS), ("created_at", TS),
     ),
     "fact_case_events": (
-        ("event_id", "uuid"), ("tenant_id", "uuid"), ("case_id", "uuid"), ("case_type", "text"),
-        ("event_type", "text"), ("to_status", "text"), ("severity", "text"), ("disposition", "text"),
-        ("model_versions", "text[]"), ("rule_versions", "text[]"), ("policy_version", "text"),
-        ("entity_ids", "uuid[]"), ("occurred_at", "ts"), ("created_at", "ts"),
+        ("event_id", UUID), ("tenant_id", UUID), ("case_id", UUID), ("case_type", TEXT),
+        ("event_type", TEXT), ("to_status", TEXT), ("severity", TEXT), ("disposition", TEXT),
+        ("model_versions", TEXTS), ("rule_versions", TEXTS), ("policy_version", TEXT),
+        ("entity_ids", UUIDS), ("occurred_at", TS), ("created_at", TS),
     ),
     "fact_file_status": (
-        ("event_id", "uuid"), ("tenant_id", "uuid"), ("file_id", "uuid"), ("from_status", "text"),
-        ("to_status", "text"), ("occurred_at", "ts"), ("created_at", "ts"),
+        ("event_id", UUID), ("tenant_id", UUID), ("file_id", UUID), ("from_status", TEXT),
+        ("to_status", TEXT), ("occurred_at", TS), ("created_at", TS),
     ),
 }  # fmt: skip
 

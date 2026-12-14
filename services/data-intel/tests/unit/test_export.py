@@ -24,9 +24,9 @@ def test_fr_intel_06_default_day_is_the_previous_utc_day() -> None:
     assert (
         object_key("fact_case_events", date(2026, 12, 10)) == "analytics/fact_case_events/dt=2026-12-10/part-0.parquet"
     )
-    unknown = "users"
+    unknown, day = "users", date(2026, 12, 10)
     with pytest.raises(ValueError, match="unknown"):
-        object_key(unknown, date(2026, 12, 10))
+        object_key(unknown, day)
 
 
 def test_fr_intel_06_rows_round_trip_with_explicit_types() -> None:
