@@ -66,14 +66,19 @@ async def test_fr_eval_02_concurrent_records_of_one_run_create_one_row(pool: Poo
     assert len(await _events(pool, run.run_key)) == 1
 
 
+async def _as_service_role(pool: Pool, statement: str, run_id: object) -> None:
+    async with transaction(pool) as conn:
+        await conn.execute(statement, (run_id,))
+
+
 async def test_fr_eval_02_history_is_append_only_for_the_service_role(pool: Pool) -> None:
     service = EvalRunService(PostgresEvalRunStore(pool), "abc1234")
     recorded = await service.record(_run(_sha(), "SCORING"), "user:u1")
     for statement in ("UPDATE analytics.eval_runs SET passed = false WHERE id = %s",
                       "DELETE FROM analytics.eval_runs WHERE id = %s"):  # fmt: skip
+        attempt = _as_service_role(pool, statement, recorded.run["id"])
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            async with transaction(pool) as conn:
-                await conn.execute(statement, (recorded.run["id"],))
+            await attempt
 
 
 async def test_fr_intel_05_list_pages_newest_first(pool: Pool) -> None:

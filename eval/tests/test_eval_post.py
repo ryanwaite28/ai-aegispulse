@@ -52,8 +52,10 @@ class _Gateway(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def gateway() -> Iterator[str]:
-    _Gateway.seen, _Gateway.recorded, _Gateway.answer = [], set(), None
+def gateway(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    monkeypatch.setattr(_Gateway, "seen", [])
+    monkeypatch.setattr(_Gateway, "recorded", set())
+    monkeypatch.setattr(_Gateway, "answer", None)
     server = HTTPServer(("127.0.0.1", 0), _Gateway)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -81,8 +83,8 @@ def test_fr_eval_02_degraded_and_unattributed_runs_are_never_posted() -> None:
         post.records(placeholder)
 
 
-def test_fr_eval_02_a_refusal_fails_the_post(gateway: str) -> None:
-    _Gateway.answer = 403
+def test_fr_eval_02_a_refusal_fails_the_post(gateway: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_Gateway, "answer", 403)
     with pytest.raises(post.PostError, match="403"):
         post.post_report(REPORT, gateway, "tok")
 
@@ -105,8 +107,8 @@ def test_fr_eval_02_the_token_never_goes_over_plain_http_to_a_remote_host() -> N
     assert post.endpoint("http://127.0.0.1:18090").startswith("http://127.0.0.1:18090/")
 
 
-def test_fr_eval_02_a_redirect_is_refused_not_followed(gateway: str) -> None:
-    _Gateway.answer = 301
+def test_fr_eval_02_a_redirect_is_refused_not_followed(gateway: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_Gateway, "answer", 301)
     with pytest.raises(post.PostError, match="301"):
         post.post_report(REPORT, gateway, "tok")
     assert len(_Gateway.seen) == 1  # the redirect target was never asked

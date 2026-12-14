@@ -144,6 +144,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Pipeline 200 (a3df539, slice 16e2): SonarQube gate**, 2 new issues in the slice's tests. `python:S8997`: the eval-post tests changed a class attribute by hand; they now use `monkeypatch`, the fixture too. `python:S5778`: the append-only integration test had two calls in one `pytest.raises` block; the transaction moved into a helper. The three integration jobs failed again with the known worker-saturation signature (allowed to fail).
 - **Pipeline 199 (dd4f10b, slice 16e1): success.**
   - `check:sast` passes with the rewritten 16d queries, and `eval:models` and the smoke suites ran green (see Added).
   - The three integration jobs failed again with the known signature, and they are allowed to fail (environment). Java: 21/21 at context start. Node: `Container not accessible after 180000ms`, and RabbitMQ `Server startup complete` not received. Python: `Read timed out` on kubedock port 2475. Where test pods run is still the owner's decision (ADR-0015, ADR-0025).
