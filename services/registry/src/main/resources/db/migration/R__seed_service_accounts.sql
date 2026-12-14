@@ -5,7 +5,8 @@ SET ROLE registry_platform;
 
 INSERT INTO registry.service_accounts (client_id, name, kind, allowed_actions) VALUES
   ('svc-gateway', 'gateway', 'SERVICE',
-   ARRAY['registry.login', 'registry.refreshToken', 'ingestion.ingestWebhookDelivery']),
+   ARRAY['registry.login', 'registry.refreshToken', 'ingestion.ingestWebhookDelivery',
+         'events.listDeadLetters']),  -- FR-TXN-06 FAILED status, one named tenant only (owner decision 2026-12-14)
   ('svc-orchestrator', 'orchestrator', 'SERVICE',
    ARRAY['registry.resolveEntities', 'registry.checkWatchlists', 'registry.getTenantSettings', 'riskScoring.score',
          'cases.recordRiskEvaluation', 'cases.reevaluateOpenCases', 'cases.openCase', 'cases.attachEvidence',

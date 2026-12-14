@@ -13,6 +13,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- FR-TXN-06 `FAILED` (Phase 17 slice 17b, carried from Phase 8). A transaction without an evaluation whose `txn.submitted` has an OPEN dead letter on `orchestrator.txn.q` now reads `FAILED`.
+  - The gateway asks events with its own SERVICE token, pinned to the tenant ingestion authorized, so every role sees the same status. Only yes/no reaches the caller. This was your decision (2026-12-14), and PROJECT.md §5.7.4 is amended.
+  - Contract: `ListDeadLettersQuery` gains `eventId` and `status`, internally and on `/v1/ops/dead-letters`.
+  - events lets a SERVICE caller list one named tenant's dead letters, and nothing else.
+  - `svc-gateway` is granted `events.listDeadLetters` in the R__ seed.
+  - Verified locally: events integration 15/15, gateway unit 50/50.
 - Gateway hardening (Phase 17 slice 17c1, NFR-08; [spec](docs/specs/gateway-hardening.md)).
   - Security headers on every answer, including the SSE head: CSP `default-src 'none'; frame-ancestors 'none'`, nosniff, `no-referrer`, `X-Frame-Options: DENY`, `no-store`.
   - Strict CORS: only the `PUBLIC_CONSOLE_URL` origin. Its preflights get 204; any other origin gets 403.

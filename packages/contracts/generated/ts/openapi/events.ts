@@ -157,7 +157,7 @@ export type paths = {
         put?: never;
         /**
          * List dead letters
-         * @description PLATFORM_ADMIN sees all tenants; TENANT_ADMIN sees the own tenant.
+         * @description PLATFORM_ADMIN sees all tenants; TENANT_ADMIN sees the own tenant. A SERVICE caller (svc-gateway, for the FR-TXN-06 `FAILED` status) must name the tenant with X-Aegis-Tenant and sees that tenant only.
          *
          *     Internal action `events.listDeadLetters`. Requires a JWT: the user token forwarded by the gateway, or a SERVICE token (aud=aegispulse-internal) whose `act[]` includes `listDeadLetters`.
          */
@@ -503,12 +503,15 @@ export type components = {
          * @default 25
          */
         limit: number;
+        /** @description Filters: queue, error code, last-failure window, the dead-lettered envelope's eventId (FR-TXN-06 `FAILED`), status. */
         ListDeadLettersQuery: {
             cursor?: components["schemas"]["cursor"];
             errorCode?: string;
+            eventId?: components["schemas"]["Uuid"];
             from?: components["schemas"]["IsoDateTime"];
             limit?: components["schemas"]["limit"];
             queue?: string;
+            status?: components["schemas"]["DeadLetterStatus"];
             to?: components["schemas"]["IsoDateTime"];
         };
         /** @description Only an analyst override may lower severity (elevate-only rule, PROJECT.md §1.4.3). Sets status OVERRIDDEN; emits classification.overridden. */

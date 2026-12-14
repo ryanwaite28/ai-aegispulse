@@ -5004,6 +5004,16 @@ paths:
           required: false
           schema:
             $ref: ./events.internal.yaml#/components/schemas/ListDeadLettersQuery/properties/to
+        - name: eventId
+          in: query
+          required: false
+          schema:
+            $ref: ./events.internal.yaml#/components/schemas/ListDeadLettersQuery/properties/eventId
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: ./events.internal.yaml#/components/schemas/ListDeadLettersQuery/properties/status
         - $ref: ./components/common.yaml#/components/parameters/XAegisTenant
       responses:
         "200":

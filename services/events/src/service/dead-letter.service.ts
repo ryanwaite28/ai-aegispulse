@@ -22,6 +22,7 @@ import {
   replayHeaders,
   replayRefusal,
   type DeadLetterDelivery,
+  type DeadLetterStatus,
   type ResolveAction,
 } from "../domain/dead-letter.js";
 import {
@@ -77,6 +78,8 @@ export interface ListDeadLettersInput {
   readonly errorCode?: string | undefined;
   readonly from?: string | undefined;
   readonly to?: string | undefined;
+  readonly eventId?: string | undefined;
+  readonly status?: DeadLetterStatus | undefined;
 }
 
 export interface Page<T> {
@@ -97,8 +100,18 @@ interface Scope {
  * FR-MSG-03 visibility: the contract roles (PA, TA) must match; PLATFORM_ADMIN may narrow to one tenant with
  * X-Aegis-Tenant; everyone else is held to the own tenant and may not send the header.
  */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function scope(principal: Principal, actingTenant: string | undefined, op: DeadLetterOp): Scope {
-  if (principal.kind === "service") throw new DomainError("FORBIDDEN", "this action requires a tenant principal");
+  if (principal.kind === "service") {
+    // FR-TXN-06 (owner decision 2026-12-14): svc-gateway lists one tenant's dead letters to derive a transaction's
+    // FAILED status; its act[] was checked by authorizeInternal. Never all tenants, never the other operations.
+    if (op !== "listDeadLetters") throw new DomainError("FORBIDDEN", "this action requires a tenant principal");
+    if (actingTenant === undefined || !UUID.test(actingTenant)) {
+      throw new DomainError("FORBIDDEN", "a SERVICE caller must name the tenant with X-Aegis-Tenant");
+    }
+    return { tenantId: actingTenant.toLowerCase(), actor: `service:${principal.clientId}`, userId: null };
+  }
   if (!principal.roles.some((r) => rolesFor(op).includes(r))) {
     throw new DomainError("FORBIDDEN", "role not allowed for this action");
   }
@@ -183,6 +196,8 @@ export class DeadLetterService {
         errorCode: input.errorCode,
         from: input.from === undefined ? undefined : new Date(input.from),
         to: input.to === undefined ? undefined : new Date(input.to),
+        eventId: input.eventId,
+        status: input.status,
       },
       input.cursor === undefined ? undefined : decodeCursor(input.cursor),
       limit + 1,

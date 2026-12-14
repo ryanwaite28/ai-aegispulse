@@ -15,7 +15,7 @@ import {
   parseEnvelope,
   type AegisAmqpClient,
 } from "@aegispulse/ts-platform/amqp";
-import { PLATFORM_TENANT_ID, type UserPrincipal } from "@aegispulse/ts-platform/auth";
+import { PLATFORM_TENANT_ID, type Principal, type UserPrincipal } from "@aegispulse/ts-platform/auth";
 import { PermanentError } from "@aegispulse/ts-platform/errors";
 import { createLogger } from "@aegispulse/ts-platform/logging";
 import {
@@ -263,6 +263,21 @@ describe("dead-letter registry (FR-MSG-02) and admin actions (FR-MSG-03)", () =>
     expect(next.items[0]?._id.toHexString()).not.toBe(page.items[0]?._id.toHexString());
     expect(await code(service.listDeadLetters(platformAdmin, undefined, { cursor: "bad" }))).toBe("VALIDATION_ERROR");
     expect(await code(service.getDeadLetter(platformAdmin, undefined, "not-an-id"))).toBe("DEAD_LETTER_NOT_FOUND");
+  });
+
+  it("FR-TXN-06 a SERVICE caller lists one named tenant's dead letters by eventId and status, nothing else", async () => {
+    const gateway: Principal = { kind: "service", clientId: "svc-gateway", actions: ["events.listDeadLetters"] };
+    const hit = await service.listDeadLetters(gateway, tenant, {
+      eventId: envelope.eventId,
+      queue: "files.validation.q",
+      status: "OPEN",
+    });
+    expect(hit.items.map((d) => d._id.toHexString())).toEqual([deadLetterId]);
+    expect((await service.listDeadLetters(gateway, tenant, { eventId: randomUUID() })).items).toEqual([]);
+    expect((await service.listDeadLetters(gateway, randomUUID(), { eventId: envelope.eventId })).items).toEqual([]);
+    expect(await code(service.listDeadLetters(gateway, undefined, { eventId: envelope.eventId }))).toBe("FORBIDDEN");
+    expect(await code(service.listDeadLetters(gateway, "not-a-uuid", {}))).toBe("FORBIDDEN");
+    expect(await code(service.getDeadLetter(gateway, tenant, deadLetterId))).toBe("FORBIDDEN");
   });
 
   it("replay after the fix → processed exactly once; REPLAYED + one ops.audit.dead_letter_resolved", async () => {

@@ -497,7 +497,7 @@ paths:
       operationId: listDeadLetters
       summary: List dead letters
       description: |-
-        PLATFORM_ADMIN sees all tenants; TENANT_ADMIN sees the own tenant.
+        PLATFORM_ADMIN sees all tenants; TENANT_ADMIN sees the own tenant. A SERVICE caller (svc-gateway, for the FR-TXN-06 `FAILED` status) must name the tenant with X-Aegis-Tenant and sees that tenant only.
 
         Internal action `events.listDeadLetters`. Requires a JWT: the user token forwarded by the gateway, or a SERVICE token (aud=aegispulse-internal) whose `act[]` includes `listDeadLetters`.
       tags:
@@ -1435,6 +1435,11 @@ components:
           $ref: ./components/common.yaml#/components/schemas/IsoDateTime
         to:
           $ref: ./components/common.yaml#/components/schemas/IsoDateTime
+        eventId:
+          $ref: ./components/common.yaml#/components/schemas/Uuid
+        status:
+          $ref: "#/components/schemas/DeadLetterStatus"
+      description: "Filters: queue, error code, last-failure window, the dead-lettered envelope's eventId (FR-TXN-06 `FAILED`), status."
     GetDeadLetterInput:
       type: object
       additionalProperties: false

@@ -40,7 +40,10 @@ class ClientCredentialsIT extends RegistryIt {
     assertThat(c.getSubject()).isEqualTo("svc-gateway");
     assertThat(c.getStringListClaim("act"))
         .containsExactly(
-            "registry.login", "registry.refreshToken", "ingestion.ingestWebhookDelivery");
+            "registry.login",
+            "registry.refreshToken",
+            "ingestion.ingestWebhookDelivery",
+            "events.listDeadLetters"); // FR-TXN-06 FAILED status (owner decision 2026-12-14)
     assertThat(c.getClaim("tid")).isNull();
     Reply me = post("getCurrentPrincipal", r.data().get("accessToken").asString(), Map.of());
     assertThat(me.status()).isEqualTo(403); // not in svc-gateway's act[]

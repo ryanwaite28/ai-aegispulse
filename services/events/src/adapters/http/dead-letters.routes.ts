@@ -21,6 +21,8 @@ const list = z
     errorCode: z.string().min(1).max(100).optional(),
     from: iso.optional(),
     to: iso.optional(),
+    eventId: z.uuid().optional(),
+    status: z.enum(["OPEN", "REPLAYED", "DISCARDED"]).optional(),
   })
   .strict();
 const one = z.object({ deadLetterId: id }).strict();

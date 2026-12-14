@@ -31,7 +31,7 @@ export async function createGateway(
   registry: RegistryClient = new RegistryClient(config),
   ingestion: IngestionClient = new IngestionClient(config, registry.gatewayToken),
   files: FilesClient = new FilesClient(config),
-  events: EventsClient = new EventsClient(config),
+  events: EventsClient = new EventsClient(config, registry.gatewayToken),
   cases: CasesClient = new CasesClient(config),
   intel: DataIntelClient = new DataIntelClient(config),
   streams: StreamHub = new StreamHub(logger, () => false),
@@ -68,7 +68,7 @@ async function main(): Promise<void> {
   const registry = new RegistryClient(config);
   const ingestion = new IngestionClient(config, registry.gatewayToken);
   const files = new FilesClient(config);
-  const events = new EventsClient(config);
+  const events = new EventsClient(config, registry.gatewayToken);
   const cases = new CasesClient(config);
   const intel = new DataIntelClient(config);
   // FR-SSE-01: the per-pod feed; streams are refused (503) while it is not ready.

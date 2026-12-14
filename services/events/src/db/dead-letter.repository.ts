@@ -47,6 +47,8 @@ export interface DeadLetterFilter {
   readonly errorCode?: string | undefined;
   readonly from?: Date | undefined;
   readonly to?: Date | undefined;
+  readonly eventId?: string | undefined;
+  readonly status?: DeadLetterDoc["status"] | undefined;
 }
 
 export interface DeadLetterKeyset {
@@ -114,6 +116,8 @@ export class DeadLetterRepository {
     if (filter.tenantId !== undefined) q.tenantId = filter.tenantId;
     if (filter.queue !== undefined) q.queue = filter.queue;
     if (filter.errorCode !== undefined) q.errorCode = filter.errorCode;
+    if (filter.eventId !== undefined) q.eventId = filter.eventId;
+    if (filter.status !== undefined) q.status = filter.status;
     const range: { $gte?: Date; $lte?: Date } = {};
     if (filter.from !== undefined) range.$gte = filter.from;
     if (filter.to !== undefined) range.$lte = filter.to;

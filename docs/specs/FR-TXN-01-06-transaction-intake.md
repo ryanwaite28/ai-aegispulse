@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 08 — Transactions, Scoring & Risk Cases, slice 8a (`PROJECT.md` §11) |
 | Owner runtime(s) | `services/ingestion` (+ gateway `TransactionsController`) |
-| Status | RUNTIME-VERIFIED locally (FR-TXN-01, FR-TXN-06 composition; `FAILED` carried to Phase 17) — [phase-08](../evidence/phase-08.md) |
+| Status | RUNTIME-VERIFIED locally (FR-TXN-01, FR-TXN-06 composition) — [phase-08](../evidence/phase-08.md); `FAILED` UNIT- and INTEGRATION-VERIFIED locally in Phase 17 slice 17b (2026-12-14), see "FAILED" below |
 | Related NFRs | NFR-02 (idempotency), NFR-06 (tenant isolation, RLS) |
 | Related ADRs | ADR-0004 (outbox), ADR-0016 (RLS) |
 
@@ -67,4 +67,10 @@
 
 ## Decisions (Phase 8 exit, 2026-11-29)
 - **Product decision:** `GET /v1/transactions/{id}` reports `ACCEPTED`, `SCORED` and `CASE_OPENED`, but not yet `FAILED`, because a state that cannot be derived reliably is left out rather than shown wrong (product-manager rule on visible states). `FAILED` needs the link from a transaction to its dead letter (an `eventId` filter on the dead-letter list), carried to Phase 17. Meanwhile a dead-lettered transaction reads `ACCEPTED` and is visible to operators in `/v1/ops/dead-letters`. Alternative rejected: inferring `FAILED` from elapsed time, which would mislabel a slow but healthy saga.
+
+## FAILED (Phase 17 slice 17b, 2026-12-14)
+- **Rule:** no evaluation yet, and the submission's `txn.submitted` (`eventId`) has an OPEN dead letter on `orchestrator.txn.q` → `FAILED`. An evaluation always wins (SCORED / CASE_OPENED; events is not asked). A replayed dead letter (REPLAYED) no longer counts: the status returns to ACCEPTED until the saga scores it.
+- **Product decision (owner, 2026-12-14):** the gateway asks events `listDeadLetters { eventId, queue, status: OPEN, limit: 1 }` with its **own SERVICE token** and `X-Aegis-Tenant` = the tenant ingestion authorized for the caller (a PLATFORM_ADMIN's named tenant, otherwise the caller's own), so every role that may read the transaction sees the same status; only the yes/no reaches the caller (FR-MSG-03 keeps dead-letter details for TENANT_ADMIN and PLATFORM_ADMIN). PROJECT.md §5.7.4 amended; `svc-gateway` act[] gains `events.listDeadLetters`.
+- **events:** a SERVICE caller may only list, only with a UUID `X-Aegis-Tenant`, and sees that tenant only; get/replay/discard stay refused (403).
+- **Tests:** gateway `src/modules/transactions.test.ts` (FAILED for a VIEWER; the SERVICE token and tenant asked with; no detail in the answer; a PLATFORM_ADMIN's named tenant; SCORED and CASE_OPENED without asking); events `tests/integration/dead-letters.integration.test.ts` "FR-TXN-06 a SERVICE caller …"; registry `ClientCredentialsIT` (the grant).
 
