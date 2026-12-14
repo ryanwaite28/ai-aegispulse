@@ -4,6 +4,7 @@ import io.aegispulse.platform.errors.ConsumerFailure;
 import io.aegispulse.platform.errors.DomainException;
 import io.aegispulse.platform.errors.DomainException.ErrorDetail;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,7 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import tools.jackson.databind.exc.MismatchedInputException;
 
 /**
  * Maps exceptions to the §8.2 error envelope with §8.4 codes. Unhandled failures become 500
@@ -42,10 +44,31 @@ public class ErrorEnvelopeAdvice {
         .body(ErrorEnvelopes.current("VALIDATION_ERROR", "request failed validation", details));
   }
 
-  @ExceptionHandler({
-    HttpMessageNotReadableException.class,
-    HttpMediaTypeNotSupportedException.class
-  })
+  /**
+   * A well-formed body with a wrong value (a type mismatch, a number for an enum, an unknown
+   * property) is a validation error naming the field, as in the TS and Python runtimes; only
+   * unparsable JSON stays 400 (Schemathesis, Phase 17).
+   */
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  public ResponseEntity<ErrorEnvelope> unreadable(HttpMessageNotReadableException e) {
+    if (e.getMostSpecificCause() instanceof MismatchedInputException mismatch) {
+      String field =
+          mismatch.getPath().stream()
+              .map(
+                  r -> r.getPropertyName() != null ? r.getPropertyName() : "[" + r.getIndex() + "]")
+              .collect(Collectors.joining("."))
+              .replace(".[", "[");
+      return ResponseEntity.status(422)
+          .body(
+              ErrorEnvelopes.current(
+                  "VALIDATION_ERROR",
+                  "request failed validation",
+                  List.of(new ErrorDetail(field.isEmpty() ? "body" : field, "invalid value"))));
+    }
+    return badRequest(e);
+  }
+
+  @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
   public ResponseEntity<ErrorEnvelope> badRequest(Exception e) {
     return ResponseEntity.status(400)
         .body(

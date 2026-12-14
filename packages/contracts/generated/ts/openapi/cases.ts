@@ -350,7 +350,7 @@ export type components = {
             caseId: components["schemas"]["Uuid"];
             /**
              * Format: int64
-             * @description Mismatch returns 409 CASE_CONFLICT.
+             * @description Mismatch returns 409 CASE_CONFLICT. At most 2^53-1: the gateway carries JSON numbers as JavaScript numbers, exact only up to there (a larger value was rounded past Java's long range and refused with 400; Schemathesis, Phase 17).
              */
             expectedVersion: number;
         };

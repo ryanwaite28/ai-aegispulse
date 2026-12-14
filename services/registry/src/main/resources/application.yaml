@@ -19,6 +19,11 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true # contract schemas are additionalProperties: false
+    datatype:
+      enum:
+        # "0" or 0 is not an enum value (Jackson reads numbers as enum positions by default: `status=0` listed the
+        # first status; Schemathesis, Phase 17).
+        fail-on-numbers-for-enums: true
 
 server:
   port: 8084

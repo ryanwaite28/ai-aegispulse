@@ -177,6 +177,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Schemathesis findings (17c2c, part 2).**
+  - Assigning a case with an `expectedVersion` above 2⁵³−1 answered a bare 400: the gateway's JavaScript numbers rounded the value past Java's `long` range. The contract now caps it at 9007199254740991.
+  - The Java services read `"0"` as an enum's first value; registry and cases now refuse numbers for enums.
+  - The Java kit answers a well-formed body with a wrong value with 422 `VALIDATION_ERROR` and the field, where it used to give 400 `BAD_REQUEST`, matching the other runtimes. Malformed JSON stays 400.
 - **Pipeline 205 (effb2ae): success, no failed job.** Java and Python integration did not run (path rules), but `test:integration:node` passed.
   - The 30 s capture during the run showed the tower's CPU *requests* running out: 514 `FailedScheduling: Insufficient cpu` events at 46–62% CPU use, some test pods waiting more than 100 s. That explains pipeline 204's Java failures at container launch.
   - The three integration jobs now share `resource_group: ci-integration` and run one after another (ADR-0015 addendum). SonarQube waits for them, so the pipeline takes up to about 15 minutes longer. The 100m test-pod request stays.

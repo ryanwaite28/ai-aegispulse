@@ -83,8 +83,8 @@
   - The business rules on replay filters, connector URL hosts and entity names may answer 422 on those five operations.
 - **Fourth run** (25 examples, 6,568 cases): 8 unique findings, down from 78 operations in the first run. Open:
   1. `GET /v1/entities?cursor=0&q=0&watchlistId=…` answered 503 `DEPENDENCY_UNAVAILABLE` with no details. The registry logged no error, and that answer is what the gateway gives when the registry misses its 3 s budget. With the `rotate-secret` timeout below, this points to the registry slowed by password hashing under fuzz load, not a query defect. Not established: rerun it alone.
-  2. `POST /v1/cases/{id}/assign` answers 400 with no details for some valid bodies.
-  3. Lenient binding: `GET /v1/audit?to=` (empty), `GET /v1/service-accounts?status=0`, and the logout and connector-run bodies Schemathesis marks invalid are accepted.
+  2. ~~`POST /v1/cases/{id}/assign` answers 400 with no details for some valid bodies.~~ **Fixed (part 2):** `expectedVersion` 9223372036854775806 is a valid int64, but the gateway carries JSON numbers as JavaScript numbers, exact only to 2⁵³−1. The rounded value passed Java's `long` range and Jackson refused it with a bare 400. The contract's maximum is now 9007199254740991.
+  3. **Part 2:** a number is no longer read as a Java enum's position (`spring.jackson.datatype.enum.fail-on-numbers-for-enums`, registry and cases), so `GET /v1/service-accounts?status=0` is refused. The Java kit now answers a well-formed body with a wrong value (`MismatchedInputException`: wrong type, enum, unknown property) with 422 `VALIDATION_ERROR` and the field path, as the TS and Python runtimes do; only unparsable JSON stays 400. Still lenient: `GET /v1/audit?to=` (empty), `GET /v1/service-accounts?status=0`, and the logout and connector-run bodies Schemathesis marks invalid are accepted.
   4. `GET /v1/events/replay` matches `GET /v1/events/{eventId}`, so it answers 404 and Schemathesis expects 405. The overlap is in the contract's templates; decide whether to accept it or rename.
   5. One `rotate-secret` took more than 15 s under fuzz load; cause not established.
   6. Examples for every route.

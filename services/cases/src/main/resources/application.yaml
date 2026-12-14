@@ -3,6 +3,10 @@
 spring:
   application:
     name: cases
+  jackson:
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true # a number is not an enum value (Schemathesis, Phase 17)
   config:
     import: optional:file:/app/build-info.properties # aegis.version=<git sha>, written by the image build
   datasource:
