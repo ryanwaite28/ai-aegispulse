@@ -2,6 +2,15 @@
 # The bearer token comes from the environment (never the command line); a synthetic E2E tenant's TENANT_ADMIN.
 headers = { Authorization = "Bearer ${AEGIS_FUZZ_TOKEN}" }
 
+# A schema-valid request may meet a documented conflict: generated names, keys and idempotency keys repeat across
+# examples (TENANT_SLUG_TAKEN, ENTITY_DUPLICATE, IDEMPOTENCY_KEY_REUSED, FILE_NOT_DOWNLOADABLE …, all 409 in §8.4).
+[checks.positive_data_acceptance]
+expected-statuses = ["2xx", "401", "403", "404", "409", "429"]
+
+# No contract field carries U+0000 (the gateway refuses it, 422): do not generate it as "valid" data.
+[generation]
+allow-x00 = false
+
 # Expected 422s that a schema cannot express (each reviewed, docs/specs/gateway-hardening.md):
 # - list routes: a cursor is opaque; only one handed out by a previous page is valid, a generated one is refused;
 # - intel reads: `tenantId` and X-Aegis-Tenant must name the same tenant when both are sent (FR-INTEL-05).
@@ -9,4 +18,11 @@ headers = { Authorization = "Bearer ${AEGIS_FUZZ_TOKEN}" }
 [[operations]]
 include-method = "GET"
 include-path-regex = "^/v1/(audit|cases|connectors|entities|events|files|intel/(eval-runs|summary|drift|disagreement|latency|precision)|ops/dead-letters|service-accounts|users|watchlists|webhook-sources|webhook-sources/[^/]+/deliveries)$"
-checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "422"]
+checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429"]
+
+# Business rules over valid fields (422): replay filter modes (FR-RPL-01: correlationId is a mode of its own), the
+# connector URL's host must be a DNS name (FR-CON-02 SSRF guard), an entity name or alias needs a letter or digit
+# (FR-ENT-01; any Unicode letter, which a portable pattern cannot state).
+[[operations]]
+include-operation-id-regex = "^(createReplayJob|createConnector|updateConnector|createEntity|updateEntity)$"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429"]

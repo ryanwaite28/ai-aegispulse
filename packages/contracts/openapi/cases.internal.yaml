@@ -1548,7 +1548,9 @@ components:
             - type: "null"
         expectedVersion:
           type: integer
+          format: int64
           minimum: 0
+          maximum: 9223372036854775807
           description: Mismatch returns 409 CASE_CONFLICT.
       required:
         - caseId
@@ -1577,6 +1579,7 @@ components:
         disposition:
           $ref: "#/components/schemas/DispositionValue"
         rationale:
+          maxLength: 4000
           type: string
           minLength: 20
       required:
@@ -1601,6 +1604,7 @@ components:
         caseId:
           $ref: ./components/common.yaml#/components/schemas/Uuid
         reason:
+          maxLength: 2000
           type: string
           minLength: 1
       required:

@@ -133,6 +133,15 @@ describe("intel routes (FR-INTEL-04, FR-INTEL-05)", () => {
     expect(r.json()).toMatchObject({ data: [{ source: "s" }], meta: { nextCursor: "abc" } });
   });
 
+  it("refuse a repeated or empty-but-invalid query parameter with 422 before or at data-intel", async () => {
+    const repeated = await get("/v1/intel/drift?limit=1&limit=2", analyst);
+    expect(repeated.statusCode).toBe(422);
+    expect(repeated.json()).toMatchObject({ error: { details: [{ field: "limit", issue: "must be given once" }] } });
+    expect(seen).toHaveLength(0);
+    await get("/v1/intel/drift?cursor=", analyst);
+    expect(seen[0]?.body).toEqual({ cursor: "" }); // passed on: data-intel refuses it (contract pattern)
+  });
+
   it("refuse a role outside the contract before calling data-intel", async () => {
     expect((await get("/v1/intel/drift", viewer)).statusCode).toBe(403);
     expect(seen).toHaveLength(0);

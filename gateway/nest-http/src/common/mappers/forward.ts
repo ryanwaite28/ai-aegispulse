@@ -55,6 +55,12 @@ export function pageQuery(query: Record<string, unknown>): Record<string, unknow
   for (const [k, v] of Object.entries(query)) {
     // An empty value is passed on, not dropped: the owning service refuses it like any other invalid value (`?cursor=`
     // was accepted as "no cursor", against the contract's pattern; Schemathesis, Phase 17).
+    if (Array.isArray(v)) {
+      // `?limit=1&limit=2` was ignored silently (Schemathesis, Phase 17): every query parameter is single-valued.
+      throw new DomainError("VALIDATION_ERROR", "request failed validation", {
+        details: [{ field: k, message: "must be given once" }],
+      });
+    }
     if (typeof v !== "string") continue;
     if (k === "limit") {
       const n = Number(v);

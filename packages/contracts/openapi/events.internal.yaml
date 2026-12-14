@@ -1164,6 +1164,7 @@ components:
         sensitivity:
           $ref: ./components/common.yaml#/components/schemas/Sensitivity
         justification:
+          maxLength: 2000
           type: string
           minLength: 20
           description: Mandatory, >= 20 chars; audited.
@@ -1183,6 +1184,8 @@ components:
         correlationId:
           type: string
         eventType:
+          minLength: 1
+          maxLength: 200
           type: string
         from:
           $ref: ./components/common.yaml#/components/schemas/IsoDateTime

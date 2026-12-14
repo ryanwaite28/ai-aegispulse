@@ -66,3 +66,26 @@
   4. One `POST /v1/service-accounts` timed out after 15 s (the password hash under workstation load); cause not established.
   5. Examples for every route (§11 "with examples").
 
+## 17c2c progress (2026-12-14)
+- **Fixed:**
+  - The gateway refuses U+0000 in a JSON body as 422 and names the field. PostgreSQL refuses NUL in text, and the registry used to answer 503.
+  - A repeated query parameter is 422 ("must be given once"); it used to be ignored silently.
+- **Contract:**
+  - Lengths the services enforce: refresh tokens ≤ 512, `clientId` ≤ 100, `clientSecret` ≤ 512, tenant-status `reason` ≤ 500, `rationale` ≤ 4000, reevaluation `reason` ≤ 2000, `justification` ≤ 2000, replay `eventType` 1–200, connector `mapping` keys 1–64 and values 1–200, webhook-source `displayName` ≤ 200.
+  - The attachment-host pattern; `currency` is the FX table's 20 codes.
+  - `expectedVersion` is an int64 (0 to 2⁶³−1).
+  - `IsoDateTime` offsets are Z or within ±18:00, the range Java's OffsetDateTime accepts.
+  - 409 `IDEMPOTENCY_KEY_REUSED` is declared on the 14 operations that take `Idempotency-Key` and lacked it.
+  - Logout no longer lists `X-Aegis-Tenant`, which it never reads.
+- **Fuzz config:**
+  - 409 and 429 are expected answers to schema-valid data (repeated generated names and keys; the documented throttles).
+  - NUL is not generated as valid data.
+  - The business rules on replay filters, connector URL hosts and entity names may answer 422 on those five operations.
+- **Fourth run** (25 examples, 6,568 cases): 8 unique findings, down from 78 operations in the first run. Open:
+  1. `GET /v1/entities?cursor=0&q=0&watchlistId=…` answered 503 `DEPENDENCY_UNAVAILABLE` with no details. The registry logged no error, and that answer is what the gateway gives when the registry misses its 3 s budget. With the `rotate-secret` timeout below, this points to the registry slowed by password hashing under fuzz load, not a query defect. Not established: rerun it alone.
+  2. `POST /v1/cases/{id}/assign` answers 400 with no details for some valid bodies.
+  3. Lenient binding: `GET /v1/audit?to=` (empty), `GET /v1/service-accounts?status=0`, and the logout and connector-run bodies Schemathesis marks invalid are accepted.
+  4. `GET /v1/events/replay` matches `GET /v1/events/{eventId}`, so it answers 404 and Schemathesis expects 405. The overlap is in the contract's templates; decide whether to accept it or rename.
+  5. One `rotate-secret` took more than 15 s under fuzz load; cause not established.
+  6. Examples for every route.
+

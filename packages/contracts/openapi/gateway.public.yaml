@@ -184,8 +184,6 @@ paths:
         - Auth
       security:
         - bearerJwt: []
-      parameters:
-        - $ref: ./components/common.yaml#/components/parameters/XAegisTenant
       requestBody:
         required: true
         content:
@@ -1129,6 +1127,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./components/common.yaml#/components/responses/NotFound
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -1151,6 +1151,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /v1/entities:
     get:
       operationId: listEntities
@@ -1469,6 +1470,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./components/common.yaml#/components/responses/NotFound
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -1491,6 +1494,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /v1/watchlists:
     get:
       operationId: listWatchlists
@@ -1732,6 +1736,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./components/common.yaml#/components/responses/NotFound
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -1754,6 +1760,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /v1/watchlists/{id}/entries:
     post:
       operationId: addWatchlistEntry
@@ -1802,6 +1809,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/NotFound
         "413":
           $ref: ./components/common.yaml#/components/responses/PayloadTooLarge
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -1828,6 +1837,7 @@ paths:
         - BAD_REQUEST
         - VALIDATION_ERROR
         - PAYLOAD_TOO_LARGE
+        - IDEMPOTENCY_KEY_REUSED
   /v1/watchlists/{id}/entries/{entityId}:
     delete:
       operationId: removeWatchlistEntry
@@ -1872,6 +1882,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./components/common.yaml#/components/responses/NotFound
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -1896,6 +1908,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /webhooks/{sourceKey}:
     post:
       operationId: submitWebhook
@@ -2164,6 +2177,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/NotFound
         "413":
           $ref: ./components/common.yaml#/components/responses/PayloadTooLarge
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -2188,6 +2203,7 @@ paths:
         - BAD_REQUEST
         - VALIDATION_ERROR
         - PAYLOAD_TOO_LARGE
+        - IDEMPOTENCY_KEY_REUSED
     delete:
       operationId: deleteWebhookSource
       summary: Soft-delete a webhook source
@@ -2224,6 +2240,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./components/common.yaml#/components/responses/NotFound
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -2246,6 +2264,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /v1/webhook-sources/{id}/rotate-secret:
     post:
       operationId: rotateWebhookSecret
@@ -2284,6 +2303,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./components/common.yaml#/components/responses/NotFound
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -2306,6 +2327,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /v1/webhook-sources/{id}/deliveries:
     get:
       operationId: listWebhookDeliveries
@@ -2555,6 +2577,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/NotFound
         "413":
           $ref: ./components/common.yaml#/components/responses/PayloadTooLarge
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -2579,6 +2603,7 @@ paths:
         - BAD_REQUEST
         - VALIDATION_ERROR
         - PAYLOAD_TOO_LARGE
+        - IDEMPOTENCY_KEY_REUSED
     delete:
       operationId: deleteConnector
       summary: Soft-delete a connector
@@ -2615,6 +2640,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./components/common.yaml#/components/responses/NotFound
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -2637,6 +2664,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /v1/connectors/{id}/run:
     post:
       operationId: runConnectorNow
@@ -2675,6 +2703,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./components/common.yaml#/components/responses/NotFound
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -2698,6 +2728,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /v1/transactions:
     post:
       operationId: submitTransaction
@@ -3258,6 +3289,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./components/common.yaml#/components/responses/NotFound
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -3280,6 +3313,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /v1/files/{fileId}/download-url:
     get:
       operationId: getFileDownloadUrl
@@ -3644,6 +3678,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/NotFound
         "413":
           $ref: ./components/common.yaml#/components/responses/PayloadTooLarge
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -3671,6 +3707,7 @@ paths:
         - BAD_REQUEST
         - VALIDATION_ERROR
         - PAYLOAD_TOO_LARGE
+        - IDEMPOTENCY_KEY_REUSED
   /v1/events/replay:
     post:
       operationId: createReplayJob
@@ -4202,6 +4239,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/NotFound
         "413":
           $ref: ./components/common.yaml#/components/responses/PayloadTooLarge
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "429":
@@ -4228,6 +4267,7 @@ paths:
         - BAD_REQUEST
         - VALIDATION_ERROR
         - PAYLOAD_TOO_LARGE
+        - IDEMPOTENCY_KEY_REUSED
   /v1/cases/{caseId}/dispositions:
     post:
       operationId: recordDisposition

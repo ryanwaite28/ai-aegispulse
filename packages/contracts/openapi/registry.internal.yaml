@@ -1899,6 +1899,7 @@ components:
         status:
           $ref: "#/components/schemas/TenantStatus"
         reason:
+          maxLength: 500
           type: string
           minLength: 1
       required:
@@ -1990,6 +1991,7 @@ components:
       additionalProperties: false
       properties:
         refreshToken:
+          maxLength: 512
           type: string
           minLength: 1
       required:
@@ -1999,6 +2001,7 @@ components:
       additionalProperties: false
       properties:
         refreshToken:
+          maxLength: 512
           type: string
           minLength: 1
       required:
@@ -2017,6 +2020,7 @@ components:
           maxLength: 256
           description: "Policy: >= 14 chars and zxcvbn score >= 3 (FR-TEN-04); violations return 422 AUTH_PASSWORD_POLICY."
         refreshToken:
+          maxLength: 512
           type: string
           minLength: 1
           description: Optional current refresh token; its family survives the change, all others are revoked (FR-AUTH-07).
@@ -2028,9 +2032,11 @@ components:
       additionalProperties: false
       properties:
         clientId:
+          maxLength: 100
           type: string
           minLength: 1
         clientSecret:
+          maxLength: 512
           type: string
           minLength: 1
         audience:

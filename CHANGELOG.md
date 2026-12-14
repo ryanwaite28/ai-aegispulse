@@ -177,6 +177,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Schemathesis findings (slice 17c2c, in progress).**
+  - A NUL character in a JSON body is now 422, naming the field. It used to reach PostgreSQL, and the registry answered 503.
+  - A repeated query parameter is now 422; it used to be ignored silently.
+  - The contract now states the lengths, patterns, enums and ranges the services enforce, and declares 409 on the 14 operations that take `Idempotency-Key`.
+  - The fourth fuzz run had 8 unique findings, listed in the spec.
 - **Pipeline 204 (7944778).** The SonarQube gate failed on 4 new issues in slice 17c2b, and the deploy was skipped.
   - The 405 path matcher built its pattern with a backtracking regex replacement and escaped backslashes. It now matches segment by segment, with no backslash: special characters become one-character classes, and characters that are unsafe in a class are refused. New unit tests cover it.
   - The `Allow` list is sorted with `localeCompare`.

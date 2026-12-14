@@ -348,7 +348,10 @@ export type components = {
         AssignCaseInput: {
             assigneeUserId: components["schemas"]["Uuid"] | null;
             caseId: components["schemas"]["Uuid"];
-            /** @description Mismatch returns 409 CASE_CONFLICT. */
+            /**
+             * Format: int64
+             * @description Mismatch returns 409 CASE_CONFLICT.
+             */
             expectedVersion: number;
         };
         /** @description Idempotent by (caseId, evidenceType, evidenceRef). */
@@ -540,7 +543,7 @@ export type components = {
         };
         /**
          * Format: date-time
-         * @description RFC 3339 / ISO 8601 timestamp, UTC.
+         * @description RFC 3339 / ISO 8601 timestamp, UTC. The offset is Z or within ±18:00 (the range Java's OffsetDateTime accepts).
          */
         IsoDateTime: string;
         /** @description Result of a scheduled/maintenance action. PROJECT.md does not define the result shape; minimal summary chosen. */

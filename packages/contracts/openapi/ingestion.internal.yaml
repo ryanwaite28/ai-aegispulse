@@ -1111,6 +1111,7 @@ components:
           pattern: ^[a-z0-9-]{3,60}$
           description: Globally unique; appears in the public URL.
         displayName:
+          maxLength: 200
           type: string
           minLength: 1
         trustLevel:
@@ -1120,6 +1121,7 @@ components:
         allowedAttachmentHosts:
           type: array
           items:
+            pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'
             type: string
             minLength: 1
             maxLength: 253
@@ -1187,6 +1189,7 @@ components:
         sourceId:
           $ref: ./components/common.yaml#/components/schemas/Uuid
         displayName:
+          maxLength: 200
           type: string
           minLength: 1
         status:
@@ -1199,6 +1202,7 @@ components:
         allowedAttachmentHosts:
           type: array
           items:
+            pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'
             type: string
             minLength: 1
             maxLength: 253
@@ -1355,8 +1359,13 @@ components:
           $ref: "#/components/schemas/TrustLevel"
         mapping:
           type: object
+          propertyNames:
+            minLength: 1
+            maxLength: 64
           additionalProperties:
             type: string
+            minLength: 1
+            maxLength: 200
             description: JSONPath expression.
           description: JSONPath per canonical field; required for JSON_FEED.
       required:
@@ -1454,8 +1463,13 @@ components:
           $ref: "#/components/schemas/TrustLevel"
         mapping:
           type: object
+          propertyNames:
+            minLength: 1
+            maxLength: 64
           additionalProperties:
             type: string
+            minLength: 1
+            maxLength: 200
         status:
           type: string
           enum:
@@ -1525,8 +1539,8 @@ components:
           description: Decimal string > 0, <= 18 integer digits, 2-4 decimals (FR-TXN-01). Never a JSON number.
         currency:
           type: string
-          pattern: ^[A-Z]{3}$
-          description: ISO 4217 code present in the static FX table (fx-static-v1).
+          enum: [AED, AUD, BRL, CAD, CHF, CNY, DKK, EUR, GBP, HKD, INR, JPY, KRW, MXN, NOK, NZD, SEK, SGD, USD, ZAR]
+          description: ISO 4217 code present in the static FX table (fx-static-v1); others are refused (VALIDATION_ERROR).
         country:
           type: string
           pattern: ^[A-Z]{2}$

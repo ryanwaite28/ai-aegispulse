@@ -70,6 +70,25 @@ describe("web security (NFR-08)", () => {
     expect(r.json()).toMatchObject({ error: { code: "BAD_REQUEST" } });
   });
 
+  it("a NUL character in a JSON body is a validation error (422), never a 5xx from the store", async () => {
+    const r = await app
+      .getHttpAdapter()
+      .getInstance()
+      .inject({
+        method: "POST",
+        url: "/v1/auth/login",
+        headers: { "content-type": "application/json" },
+        payload: JSON.stringify({ tenantSlug: "acme", email: "a@b.c", password: "x\u0000y" }),
+      });
+    expect(r.statusCode).toBe(422);
+    expect(r.json()).toMatchObject({
+      error: {
+        code: "VALIDATION_ERROR",
+        details: [{ field: "body.password", issue: "must not contain a NUL character" }],
+      },
+    });
+  });
+
   it("§8.4 METHOD_NOT_ALLOWED: an existing path with an undefined method answers 405 with Allow", async () => {
     const r = await app.getHttpAdapter().getInstance().inject({ method: "PUT", url: "/v1/auth/login" });
     expect(r.statusCode).toBe(405);

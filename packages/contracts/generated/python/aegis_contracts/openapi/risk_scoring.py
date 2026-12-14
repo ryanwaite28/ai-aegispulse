@@ -38,7 +38,10 @@ class Uuid(RootModel[UUID]):
 
 
 class IsoDateTime(RootModel[AwareDatetime]):
-    root: AwareDatetime = Field(..., description='RFC 3339 / ISO 8601 timestamp, UTC.')
+    root: AwareDatetime = Field(
+        ...,
+        description="RFC 3339 / ISO 8601 timestamp, UTC. The offset is Z or within ±18:00 (the range Java's OffsetDateTime accepts).",
+    )
 
 
 class IsoDate(RootModel[date]):

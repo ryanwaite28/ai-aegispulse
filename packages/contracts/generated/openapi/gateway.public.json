@@ -286,11 +286,6 @@
             "bearerJwt": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/XAegisTenant"
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1724,6 +1719,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
           },
@@ -1753,7 +1751,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -2246,6 +2245,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
           },
@@ -2275,7 +2277,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -2651,6 +2654,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
           },
@@ -2680,7 +2686,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -2758,6 +2765,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
@@ -2794,7 +2804,8 @@
           "RATE_LIMITED",
           "BAD_REQUEST",
           "VALIDATION_ERROR",
-          "PAYLOAD_TOO_LARGE"
+          "PAYLOAD_TOO_LARGE",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -2868,6 +2879,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
           },
@@ -2899,7 +2913,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -3303,6 +3318,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
@@ -3337,7 +3355,8 @@
           "RATE_LIMITED",
           "BAD_REQUEST",
           "VALIDATION_ERROR",
-          "PAYLOAD_TOO_LARGE"
+          "PAYLOAD_TOO_LARGE",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       },
       "delete": {
@@ -3397,6 +3416,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
           },
@@ -3426,7 +3448,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -3489,6 +3512,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
           },
@@ -3518,7 +3544,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -3906,6 +3933,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
@@ -3940,7 +3970,8 @@
           "RATE_LIMITED",
           "BAD_REQUEST",
           "VALIDATION_ERROR",
-          "PAYLOAD_TOO_LARGE"
+          "PAYLOAD_TOO_LARGE",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       },
       "delete": {
@@ -4000,6 +4031,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
           },
@@ -4029,7 +4063,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -4092,6 +4127,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
           },
@@ -4122,7 +4160,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -4977,6 +5016,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationError"
           },
@@ -5006,7 +5048,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -5566,6 +5609,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
@@ -5603,7 +5649,8 @@
           "RATE_LIMITED",
           "BAD_REQUEST",
           "VALIDATION_ERROR",
-          "PAYLOAD_TOO_LARGE"
+          "PAYLOAD_TOO_LARGE",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -6422,6 +6469,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
@@ -6458,7 +6508,8 @@
           "RATE_LIMITED",
           "BAD_REQUEST",
           "VALIDATION_ERROR",
-          "PAYLOAD_TOO_LARGE"
+          "PAYLOAD_TOO_LARGE",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -8405,7 +8456,7 @@
             "$ref": "#/components/schemas/name"
           },
           "reason": {
-            "$ref": "#/components/schemas/reason"
+            "$ref": "#/components/schemas/reason-2"
           },
           "severityFloor": {
             "$ref": "#/components/schemas/Severity"
@@ -8437,7 +8488,7 @@
         "additionalProperties": false,
         "properties": {
           "displayName": {
-            "$ref": "#/components/schemas/displayName"
+            "$ref": "#/components/schemas/displayName-2"
           },
           "status": {
             "$ref": "#/components/schemas/status"
@@ -8568,7 +8619,7 @@
         "additionalProperties": false,
         "properties": {
           "reason": {
-            "$ref": "#/components/schemas/reason"
+            "$ref": "#/components/schemas/reason-3"
           }
         },
         "required": [
@@ -8580,7 +8631,7 @@
         "additionalProperties": false,
         "properties": {
           "reason": {
-            "$ref": "#/components/schemas/reason"
+            "$ref": "#/components/schemas/reason-2"
           }
         },
         "required": [
@@ -9103,6 +9154,7 @@
         "additionalProperties": false,
         "properties": {
           "refreshToken": {
+            "maxLength": 512,
             "type": "string",
             "minLength": 1
           }
@@ -9111,17 +9163,12 @@
           "refreshToken"
         ]
       },
-      "Uuid": {
-        "type": "string",
-        "format": "uuid",
-        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-        "description": "Lower-case UUID (v4 or v7)."
-      },
       "LogoutInput": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "refreshToken": {
+            "maxLength": 512,
             "type": "string",
             "minLength": 1
           }
@@ -9134,6 +9181,12 @@
         "type": "object",
         "properties": {},
         "description": "Acknowledgement for commands that return no resource (carried as `data: {}`)."
+      },
+      "Uuid": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "description": "Lower-case UUID (v4 or v7)."
       },
       "ChangePasswordInput": {
         "type": "object",
@@ -9151,6 +9204,7 @@
             "description": "Policy: >= 14 chars and zxcvbn score >= 3 (FR-TEN-04); violations return 422 AUTH_PASSWORD_POLICY."
           },
           "refreshToken": {
+            "maxLength": 512,
             "type": "string",
             "minLength": 1,
             "description": "Optional current refresh token; its family survives the change, all others are revoked (FR-AUTH-07)."
@@ -9265,10 +9319,12 @@
         "description": "Current principal: profile, tenant, roles (FR-AUTH-03). `tenant` is null for internal SERVICE accounts."
       },
       "clientId": {
+        "maxLength": 100,
         "type": "string",
         "minLength": 1
       },
       "clientSecret": {
+        "maxLength": 512,
         "type": "string",
         "minLength": 1
       },
@@ -9342,7 +9398,8 @@
       "IsoDateTime": {
         "type": "string",
         "format": "date-time",
-        "description": "RFC 3339 / ISO 8601 timestamp, UTC."
+        "pattern": "(Z|z|[+-](0[0-9]|1[0-7]):[0-5][0-9]|[+-]18:00)$",
+        "description": "RFC 3339 / ISO 8601 timestamp, UTC. The offset is Z or within ±18:00 (the range Java's OffsetDateTime accepts)."
       },
       "Tenant": {
         "type": "object",
@@ -9436,6 +9493,7 @@
         "type": "boolean"
       },
       "reason": {
+        "maxLength": 500,
         "type": "string",
         "minLength": 1
       },
@@ -10012,6 +10070,10 @@
           "reason"
         ]
       },
+      "reason-2": {
+        "type": "string",
+        "minLength": 1
+      },
       "note": {
         "type": "string",
         "maxLength": 2000
@@ -10175,6 +10237,7 @@
             "description": "Globally unique; appears in the public URL."
           },
           "displayName": {
+            "maxLength": 200,
             "type": "string",
             "minLength": 1
           },
@@ -10187,6 +10250,7 @@
           "allowedAttachmentHosts": {
             "type": "array",
             "items": {
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
               "type": "string",
               "minLength": 1,
               "maxLength": 253,
@@ -10219,9 +10283,15 @@
           }
         ]
       },
+      "displayName-2": {
+        "maxLength": 200,
+        "type": "string",
+        "minLength": 1
+      },
       "allowedAttachmentHosts": {
         "type": "array",
         "items": {
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
           "type": "string",
           "minLength": 1,
           "maxLength": 253,
@@ -10495,8 +10565,14 @@
           },
           "mapping": {
             "type": "object",
+            "propertyNames": {
+              "minLength": 1,
+              "maxLength": 64
+            },
             "additionalProperties": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
               "description": "JSONPath expression."
             },
             "description": "JSONPath per canonical field; required for JSON_FEED."
@@ -10519,8 +10595,14 @@
       },
       "mapping": {
         "type": "object",
+        "propertyNames": {
+          "minLength": 1,
+          "maxLength": 64
+        },
         "additionalProperties": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       },
       "status-3": {
@@ -10572,8 +10654,29 @@
           },
           "currency": {
             "type": "string",
-            "pattern": "^[A-Z]{3}$",
-            "description": "ISO 4217 code present in the static FX table (fx-static-v1)."
+            "enum": [
+              "AED",
+              "AUD",
+              "BRL",
+              "CAD",
+              "CHF",
+              "CNY",
+              "DKK",
+              "EUR",
+              "GBP",
+              "HKD",
+              "INR",
+              "JPY",
+              "KRW",
+              "MXN",
+              "NOK",
+              "NZD",
+              "SEK",
+              "SGD",
+              "USD",
+              "ZAR"
+            ],
+            "description": "ISO 4217 code present in the static FX table (fx-static-v1); others are refused (VALIDATION_ERROR)."
           },
           "country": {
             "type": "string",
@@ -11701,6 +11804,7 @@
         "description": "Full archived record including lineage histories (FR-EVT-03, FR-EVT-05)."
       },
       "justification": {
+        "maxLength": 2000,
         "type": "string",
         "minLength": 20,
         "description": "Mandatory, >= 20 chars; audited."
@@ -11713,6 +11817,8 @@
             "type": "string"
           },
           "eventType": {
+            "minLength": 1,
+            "maxLength": 200,
             "type": "string"
           },
           "from": {
@@ -12401,7 +12507,9 @@
       },
       "expectedVersion": {
         "type": "integer",
+        "format": "int64",
         "minimum": 0,
+        "maximum": 9223372036854776000,
         "description": "Mismatch returns 409 CASE_CONFLICT."
       },
       "body": {
@@ -12410,6 +12518,7 @@
         "maxLength": 4000
       },
       "rationale": {
+        "maxLength": 4000,
         "type": "string",
         "minLength": 20
       },
@@ -12427,6 +12536,11 @@
           "disposition",
           "case"
         ]
+      },
+      "reason-3": {
+        "maxLength": 2000,
+        "type": "string",
+        "minLength": 1
       },
       "subjectType": {
         "type": "string"

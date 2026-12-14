@@ -457,7 +457,7 @@ export type components = {
         };
         /**
          * Format: date-time
-         * @description RFC 3339 / ISO 8601 timestamp, UTC.
+         * @description RFC 3339 / ISO 8601 timestamp, UTC. The offset is Z or within ±18:00 (the range Java's OffsetDateTime accepts).
          */
         IsoDateTime: string;
         /** @description Result of a scheduled/maintenance action. PROJECT.md does not define the result shape; minimal summary chosen. */
@@ -525,8 +525,11 @@ export type components = {
             counterpartyId: string;
             counterpartyName: string;
             country: string;
-            /** @description ISO 4217 code present in the static FX table (fx-static-v1). */
-            currency: string;
+            /**
+             * @description ISO 4217 code present in the static FX table (fx-static-v1); others are refused (VALIDATION_ERROR).
+             * @enum {string}
+             */
+            currency: "AED" | "AUD" | "BRL" | "CAD" | "CHF" | "CNY" | "DKK" | "EUR" | "GBP" | "HKD" | "INR" | "JPY" | "KRW" | "MXN" | "NOK" | "NZD" | "SEK" | "SGD" | "USD" | "ZAR";
             idempotencyKey: string;
             /** @description Free-form object, <= 4 KiB serialized. */
             metadata?: {

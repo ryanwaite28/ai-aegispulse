@@ -1,6 +1,7 @@
 // Request body handling for the gateway (NFR-08, FR-WHK-02). Webhook bodies stay raw bytes up to 1 MiB: the HMAC is
 // computed over them and malformed JSON must surface as 422 only *after* signature verification, so the gateway never
 // parses them. Every other JSON route is parsed strictly here (malformed → 400) with the 256 KiB limit.
+import { DomainError } from "@aegispulse/ts-platform/errors";
 import type { HttpServer } from "@aegispulse/ts-platform/http";
 
 export const WEBHOOK_PREFIX = "/webhooks/";
@@ -21,11 +22,42 @@ export function installBodyParsing(app: HttpServer): void {
       done(null, {});
       return;
     }
+    let parsed: unknown;
     try {
-      done(null, JSON.parse(raw.toString("utf8")) as unknown);
+      parsed = JSON.parse(raw.toString("utf8")) as unknown;
     } catch {
       const error = Object.assign(new Error("malformed JSON body"), { statusCode: 400 });
       done(error, undefined);
+      return;
     }
+    const nul = nulPath(parsed, "body");
+    if (nul !== undefined) {
+      // No contract field carries U+0000, and PostgreSQL refuses it in text: it answered 503 from the registry
+      // (Schemathesis, Phase 17). Refused here as a validation error, before any service sees it.
+      const detail = { field: nul, message: "must not contain a NUL character" };
+      done(new DomainError("VALIDATION_ERROR", "request failed validation", { details: [detail] }), undefined);
+      return;
+    }
+    done(null, parsed);
   });
+}
+
+/** The path of the first string (key or value) containing U+0000, or undefined. */
+export function nulPath(value: unknown, path: string): string | undefined {
+  if (typeof value === "string") return value.includes("\u0000") ? path : undefined;
+  if (Array.isArray(value)) {
+    for (const [i, item] of value.entries()) {
+      const found = nulPath(item, `${path}[${String(i)}]`);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (typeof value === "object" && value !== null) {
+    for (const [key, item] of Object.entries(value)) {
+      if (key.includes("\u0000")) return `${path}.<key>`;
+      const found = nulPath(item, `${path}.${key}`);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
 }

@@ -785,7 +785,7 @@ export type components = {
         };
         /**
          * Format: date-time
-         * @description RFC 3339 / ISO 8601 timestamp, UTC.
+         * @description RFC 3339 / ISO 8601 timestamp, UTC. The offset is Z or within ±18:00 (the range Java's OffsetDateTime accepts).
          */
         IsoDateTime: string;
         IssueClientCredentialsTokenInput: {
