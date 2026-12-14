@@ -83,7 +83,9 @@ export function wireDetails(details: readonly unknown[]): unknown[] {
   return details.map((d) => {
     if (typeof d !== "object" || d === null) return { issue: String(d) };
     const { field, issue, message } = d as { field?: unknown; issue?: unknown; message?: unknown };
-    const text = typeof issue === "string" ? issue : typeof message === "string" ? message : "";
+    let text = "";
+    if (typeof issue === "string") text = issue;
+    else if (typeof message === "string") text = message;
     return { ...(typeof field === "string" ? { field } : {}), issue: text };
   });
 }

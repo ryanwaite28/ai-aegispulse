@@ -20,10 +20,27 @@ export function routeMatchers(routes: readonly Route[]): { pattern: RegExp; meth
     byPath.set(r.path, methods);
   }
   return [...byPath].map(([path, methods]) => {
-    const pattern = `^${path.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\\?\{[^}/]+\\?\}/g, "[^/]+")}/?$`;
     if (methods.has("GET")) methods.add("HEAD");
-    return { pattern: new RegExp(pattern), methods };
+    return { pattern: templatePattern(path), methods };
   });
+}
+
+/**
+ * `/v1/cases/{caseId}` → `^/v1/cases/[^/]+/?$`, segment by segment (no backtracking patterns). A literal character
+ * that is special in a pattern is matched as a one-character class (`.` → `[.]`); contract paths use letters, digits,
+ * `-`, `_`, `.` and `/` only, so `\`, `]` and `^` (unsafe in a class) are refused.
+ */
+function templatePattern(path: string): RegExp {
+  const literal = (c: string): string => {
+    if (String.raw`\]^`.includes(c)) throw new TypeError(`unexpected character ${c} in route ${path}`);
+    return /[A-Za-z0-9_-]/.test(c) ? c : `[${c}]`;
+  };
+  const segments = path
+    .split("/")
+    .map((segment) =>
+      segment.startsWith("{") && segment.endsWith("}") ? "[^/]+" : [...segment].map(literal).join(""),
+    );
+  return new RegExp(`^${segments.join("/")}/?$`);
 }
 
 function contractRoutes(): Route[] {
@@ -46,7 +63,7 @@ export function installMethodNotAllowed(app: HttpServer, routes: readonly Route[
     );
     await reply
       .code(status)
-      .header("allow", [...allowed].sort().join(", "))
+      .header("allow", [...allowed].sort((a, b) => a.localeCompare(b)).join(", "))
       .send(body);
   });
 }

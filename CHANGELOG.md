@@ -177,6 +177,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Pipeline 204 (7944778).** The SonarQube gate failed on 4 new issues in slice 17c2b, and the deploy was skipped.
+  - The 405 path matcher built its pattern with a backtracking regex replacement and escaped backslashes. It now matches segment by segment, with no backslash: special characters become one-character classes, and characters that are unsafe in a class are refused. New unit tests cover it.
+  - The `Allow` list is sorted with `localeCompare`.
+  - The nested ternary in `wireDetails` is now plain statements.
+  - Integration jobs, cause not established: `test:integration:python` passed, but Java (14/14 at container launch) and one Node file (setup hook timeout) failed. Their events had expired by the time I looked, and the tower was at 14% CPU. The next pipeline is measured while it runs.
 - **Found by the Schemathesis run (17c2b).**
   - The TS and Python kits sent error `details[]` as `{field, message}`. PROJECT.md §8.2, the contract and the Java kit use `{field, issue}`, so one public envelope came out two ways depending on the service. Both kits now send `issue`.
   - An undefined method on an existing path now answers 405 `METHOD_NOT_ALLOWED` with `Allow` (new §8.4 code), not 404.
