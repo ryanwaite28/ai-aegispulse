@@ -115,6 +115,8 @@ def test_fr_intel_05_roles_and_tenant_naming_are_enforced(client: tuple[TestClie
     assert mismatch.status_code == 422
     assert http.post(url, json={"tenantId": OTHER}, headers={"authorization": admin}).status_code == 200
     assert http.post(url, json={}, headers={"authorization": admin, "x-aegis-tenant": OTHER}).status_code == 200
+    bad = http.post(url, json={}, headers={"authorization": admin, "x-aegis-tenant": "not-a-uuid"})
+    assert bad.status_code == 422  # never a 500 (direct internal call; the gateway checks the header too)
     assert reader.tenants == [uuid.UUID(OTHER), uuid.UUID(OTHER)]
     assert http.post(url, json={}).status_code == 401
 

@@ -4909,8 +4909,6 @@ paths:
         - Intelligence
       security:
         - bearerJwt: []
-      parameters:
-        - $ref: ./components/common.yaml#/components/parameters/IdempotencyKey
       requestBody:
         required: true
         content:

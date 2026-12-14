@@ -20,6 +20,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - Contract: `EvalRunInput` bounds (`gitSha` 7–40 hex, string lengths, at most 64 flat metric values); `runKey` must equal `{gitSha}:{datasetVersion}`.
   - Decision: runs are posted through the gateway, not with a new service principal: the runner is not a runtime, INTEGRATION accounts are tenant-scoped, and external traffic enters only through the gateway.
   - Verified locally: data-intel unit (7) and integration against PostgreSQL 18 (4 new; 14/14), runner post tests (4), gateway route tests (6/6), and compose E2E `intel.e2e.test.ts` 3/3 (with the event relayed: outbox row SENT). Not yet: posting the pipeline's reports to dev (dev stage; `eval:models` has no PLATFORM_ADMIN login).
+- Phase 16 reviews ([evidence](docs/evidence/phase-16.md#reviews)). The architecture review found no blockers and the security review approved with fixes. Fixes applied:
+  - The eval poster sends the PLATFORM_ADMIN token only over https (plain http only to loopback or compose hosts) and refuses redirects. Before, urllib followed a redirect as a GET carrying the token, even to another host, and the list route's 200 read as "already recorded".
+  - The Python kit's `tenant_access` answers 422 to a non-UUID `X-Aegis-Tenant`, where it used to answer 500.
+  - data-intel logs PLATFORM_ADMIN cross-tenant intel reads with `actingAs`.
+  - The unused `Idempotency-Key` parameter is gone from `recordEvalRun`.
+  - PROJECT.md §6.2, §7.5, §6.1 and §10.4 match the code again, and `docs/steering/structure.md` has a row for `eval/` tooling.
+  - Carried forward: read audit for the other services goes to Phase 17; the JWKS fetch off the event loop and a streamed Parquet export go to Phase 18.
 - CI: `eval:models` is blocking. Pipeline 199 (dd4f10b) ran it green: gate passed on dataset `golden-v2+b8f349304044`. The same pipeline ran the FR-EVAL-04 suites green in `verify:dev:smoke` (48/48 adversarial, 2/2 idempotency, 482 tests in all).
 - FR-EVAL-01..04 (Phase 16 slice 16e1): the evaluation harness and its gate ([spec](docs/specs/FR-EVAL-01-04-evaluation.md)).
   - Golden set v2: `eval/golden/labels.jsonl` (1,137 labelled items), `eval/golden/VERSION` plus a content hash. Also the 20 ad-hoc filings as PDF, HTML and CSV files (`eval/runner/render_filings.py`) and 47 adversarial or malformed webhook deliveries (`eval/runner/synth_webhooks.py`). Every generator has `--check`.

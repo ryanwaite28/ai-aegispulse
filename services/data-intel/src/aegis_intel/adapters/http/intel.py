@@ -13,7 +13,10 @@ from aegis_intel.domain.intel_read import READ_ROLES
 from aegis_intel.service.intel_queries import IntelQueryService, Page, ReadQuery
 from aegis_platform.auth import JwtVerifier, tenant_access
 from aegis_platform.errors import ErrorDetail, ValidationFailedError
+from aegis_platform.logging import get_logger
 from aegis_platform.web import parse_model, success
+
+log = get_logger(__name__)
 
 
 def _query(verifier: JwtVerifier, action: str, raw: Any, authorization: str | None, header: str | None) -> ReadQuery:
@@ -25,6 +28,9 @@ def _query(verifier: JwtVerifier, action: str, raw: Any, authorization: str | No
             "VALIDATION_ERROR", "request failed validation", (ErrorDetail("tenantId", "differs from X-Aegis-Tenant"),)
         )
     access = tenant_access(principal, header or field, READ_ROLES)
+    if access.acting_as_platform_admin:
+        # FR-AUTH-06: a PLATFORM_ADMIN read of another tenant leaves an actingAs trace.
+        log.info("intel.read", action=action, actor=access.actor, actingAs="PLATFORM_ADMIN", tenantId=access.tenant_id)
     return ReadQuery(
         tenant=uuid.UUID(access.tenant_id),
         start=None if body.from_ is None else body.from_.root,

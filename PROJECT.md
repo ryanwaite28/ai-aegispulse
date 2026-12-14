@@ -1136,7 +1136,7 @@ aegispulse/
 ├── eval/
 │   ├── golden/                        # synthetic labeled dataset (versioned)
 │   ├── baseline.json                  # committed metric baseline for CI gate
-│   └── runner/                        # evaluation harness (Python)
+│   └── runner/                        # evaluation harness (Python tooling; may import service domain/ code and model loaders, never adapters/, db/ or storage/, and opens no datastore connection)
 ├── scripts/
 │   ├── demo/                          # webhook-sign.ts, upload.ts, scenario.ts, chaos/*.sh
 │   ├── dev/                           # seed.ts, reset.sh, gen-local-secrets.sh, pg-bootstrap.sh
@@ -1290,7 +1290,7 @@ type ServiceAction =
   | { service: 'dataIntel'; action: 'recordFact';            payload: { envelope: CanonicalEnvelope } }                        // consumer-invoked
   | { service: 'dataIntel'; action: 'runRollups';            payload: { scope: 'today' | 'yesterday' } }
   | { service: 'dataIntel'; action: 'runDriftChecks';        payload: Record<string, never> }
-  | { service: 'dataIntel'; action: 'exportParquet';         payload: { date: ISODate } }
+  | { service: 'dataIntel'; action: 'exportParquet';         payload: { date?: ISODate } }   // default: the previous UTC day
   | { service: 'dataIntel'; action: 'recordEvalRun';         payload: EvalRunInput }
   | { service: 'dataIntel'; action: 'getIntelSummary';       payload: IntelQuery }
   | { service: 'dataIntel'; action: 'getDrift';              payload: IntelQuery }
@@ -2281,6 +2281,10 @@ CREATE TABLE analytics.drift_metrics (
 );
 CREATE UNIQUE INDEX ux_drift_window ON analytics.drift_metrics (coalesce(tenant_id,'00000000-0000-0000-0000-000000000000'), metric, scope, window_end);
 CREATE INDEX ix_drift_breaches ON analytics.drift_metrics (created_at DESC) WHERE severity <> 'NONE';
+ALTER TABLE analytics.drift_metrics ENABLE ROW LEVEL SECURITY;
+ALTER TABLE analytics.drift_metrics FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON analytics.drift_metrics
+  USING (tenant_id = analytics.current_tenant()) WITH CHECK (tenant_id = analytics.current_tenant());
 ```
 
 #### analytics.eval_runs
@@ -2298,7 +2302,10 @@ CREATE TABLE analytics.eval_runs (
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX ux_eval_runs_key ON analytics.eval_runs (run_key, component);
+CREATE INDEX ix_eval_runs_created ON analytics.eval_runs (created_at DESC, id DESC);   -- listEvalRuns, newest first
+REVOKE UPDATE, DELETE, TRUNCATE ON analytics.eval_runs FROM svc_analytics;            -- append-only history
 ```
+`eval_runs` is platform-level (the golden set is synthetic and holds no tenant data): no `tenant_id`, no RLS, like the outbox.
 
 ### 7.6 MongoDB (`aegispulse_events`, Owner: events)
 
@@ -2823,9 +2830,9 @@ PUBLIC_API_URL=http://localhost:8080
 PUBLIC_OBJECTS_URL=http://localhost:9000          # host used in presigned URLs
 
 # ── auth (registry) ───────────────────────────────────────────────────
-REGISTRY_URL=http://registry:8084
-JWT_ISSUER=aegispulse-registry
-JWT_AUDIENCE=aegispulse                            # aegispulse-dev in dev, aegispulse in prod
+REGISTRY_URL=http://registry:8084                  # also read by data-intel (JWKS for forwarded tokens)
+JWT_ISSUER=aegispulse-registry                     # also read by data-intel
+JWT_AUDIENCE=aegispulse                            # aegispulse-dev in dev, aegispulse in prod; also read by data-intel
 JWT_SIGNING_KEY_CURRENT_PEM=<pem>                  # [secret] Infisical (dev/prod envs)
 JWT_SIGNING_KEY_CURRENT_KID=local-2026-11
 JWT_SIGNING_KEY_PREVIOUS_PEM=                      # [secret] operator's rollback copy during a rotation window; not read by registry (JWKS comes from registry.signing_keys)
@@ -3763,6 +3770,7 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 #### Workstream: Gateway hardening (cross-cutting, traces to FR-AUTH-06 and NFR-08)
 - [ ] Complete public OpenAPI (every route in §8.3) with examples; Schemathesis fuzz run green
 - [ ] Security headers, CORS (console origin), per-pod rate limit, body limits per route, error mapping table tests for every §8.4 code
+- [ ] Carried from Phase 16 (security review m-2): PLATFORM_ADMIN reads through X-Aegis-Tenant leave an `actingAs` trace in every service (FR-AUTH-06); data-intel's intel reads log it since slice 16e2, the other services' reads do not
 - [ ] Typed service clients for every action used by controllers; controller lint rule: one service-client call per controller method, no `*.service.ts` files in the gateway, no datastore imports (except documented compositions: `GET /v1/transactions/{id}`)
 - [ ] ZAP API scan clean (no High)
 
@@ -3785,6 +3793,7 @@ Proven on dev by pipeline 180 (`bb73e89`, 2026-12-08): [evidence](docs/evidence/
 #### Workstream: Chaos & resilience (NFR-02, NFR-10)
 - [ ] `scripts/demo/chaos/`: duplicate webhook flood (1,000 identical deliveries), consumer pod restarts mid-batch, scanner latency injection (toxiproxy in compose; scanner `CHAOS_LATENCY_MS` flag in dev; chaos never runs in prod), Mongo restart, orphan upload flood
 - [ ] `tests/chaos/` assertions: zero lost events (archive count = accepted count), zero duplicate transitions/audit entries, DLQ only for injected poison
+- [ ] Carried from Phase 16 (security review m-3, m-4): the Python kit's JWKS fetch off the event loop (thread or background refresh); data-intel's Parquet export streamed per tenant into a multipart upload instead of a day in memory
 - [ ] 24 h soak at 2 req/s mixed traffic **in dev** (prod unaffected; record node allocation for both namespaces): 0 OOMKilled, outbox lag < 60 s
 
 **Phase 18 exit evidence:** chaos report with counts; alert firing screenshots; soak metrics.

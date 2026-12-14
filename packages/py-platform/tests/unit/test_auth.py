@@ -18,7 +18,7 @@ from aegis_platform.auth import (
     has_role,
     tenant_access,
 )
-from aegis_platform.errors import ForbiddenError, NotFoundError, UnauthorizedError
+from aegis_platform.errors import ForbiddenError, NotFoundError, UnauthorizedError, ValidationFailedError
 
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 FOREIGN = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -123,6 +123,8 @@ def test_tenant_access_platform_admin_must_name_a_real_tenant() -> None:
         tenant_access(admin, None, READ)
     with pytest.raises(NotFoundError):
         tenant_access(admin, PLATFORM_TENANT_ID, READ)
+    with pytest.raises(ValidationFailedError):
+        tenant_access(admin, "not-a-uuid", READ)
 
 
 def test_tenant_access_refuses_service_principals() -> None:

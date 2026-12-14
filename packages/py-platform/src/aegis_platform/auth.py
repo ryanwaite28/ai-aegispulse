@@ -10,6 +10,7 @@ Anything else (unknown/missing typ, typ on the other audience) is rejected with 
 
 import asyncio
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -17,7 +18,13 @@ from typing import Any
 import jwt
 from jwt import PyJWKClient
 
-from aegis_platform.errors import ForbiddenError, NotFoundError, UnauthorizedError
+from aegis_platform.errors import (
+    ErrorDetail,
+    ForbiddenError,
+    NotFoundError,
+    UnauthorizedError,
+    ValidationFailedError,
+)
 
 INTERNAL_AUDIENCE = "aegispulse-internal"
 
@@ -192,6 +199,12 @@ def tenant_access(principal: Principal, acting_tenant: str | None, allowed_roles
     if "PLATFORM_ADMIN" in principal.roles:
         if acting_tenant is None:
             raise ForbiddenError("FORBIDDEN", "PLATFORM_ADMIN must name the tenant with X-Aegis-Tenant")
+        try:
+            uuid.UUID(acting_tenant)
+        except ValueError:
+            # A service never trusts the gateway's header check alone (FR-AUTH-05): 422, not a 500 further down.
+            detail = ErrorDetail("X-Aegis-Tenant", "must be a UUID")
+            raise ValidationFailedError("VALIDATION_ERROR", "request failed validation", (detail,)) from None
         if acting_tenant.lower() == PLATFORM_TENANT_ID:
             raise NotFoundError("NOT_FOUND", "tenant not found")
         return TenantAccess(acting_tenant.lower(), actor, principal.roles, True)

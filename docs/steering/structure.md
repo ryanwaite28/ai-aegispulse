@@ -27,6 +27,7 @@
 | LibreDB Studio registration | `deploy/libredb/` (ADR-0021; operator-run) | — | literal credentials |
 | A CI step | `ci/{verb}-{thing}.sh` + one job line in `.gitlab-ci.yml` | — | inline multi-line shell in YAML |
 | A test | unit: next to the code; integration: `services/{svc}/tests/integration/`; cross-service: `tests/e2e/`; security/chaos/load: `tests/{security,chaos,load}/` | Testcontainers | mocks for DB/broker in integration tests |
+| Golden-dataset evaluation tooling | `eval/runner/` (data in `eval/golden/`, baseline `eval/baseline.json`) | service `domain/` modules and model loaders (as their unit tests do), contract types; HTTP only to the gateway (`post.py`) | service `adapters/`, `db/`, `storage/`; any datastore connection; imports from services back into `eval/` |
 | A design rationale | `docs/adr/NNNN-*.md` | — | decisions not reflected in PROJECT.md |
 | An FR implementation plan | `docs/specs/FR-XXX-NN-*.md` | — | — |
 | Proof that something works | `docs/evidence/phase-NN.md` | — | claims without commands and output |

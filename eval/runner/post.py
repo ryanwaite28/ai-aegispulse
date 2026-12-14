@@ -1,6 +1,10 @@
 """Post an evaluation report to data-intel ``recordEvalRun`` (FR-EVAL-02) through the gateway: one
 ``POST /v1/intel/eval-runs`` per component, with a PLATFORM_ADMIN bearer token read from a file (never printed).
 
+The token goes only over TLS (plain http only to a loopback or compose host), and redirects are refused, never
+followed: a followed redirect would carry the token to another origin, and urllib would turn the POST into a GET that
+the list route answers 200. An answer must echo the posted run and component.
+
 Runs are idempotent by (runKey, component): data-intel answers 201 for a new run and 200 for one already recorded, so a
 report can be posted again safely. A degraded self-test run and a run without a real commit are never posted: they
 would put a deliberately broken or unattributable measurement into the history.
@@ -13,6 +17,7 @@ import json
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -22,10 +27,29 @@ ROUTE = "/v1/intel/eval-runs"
 TIMEOUT_S = 15
 _SHA = re.compile(r"[0-9a-f]{7,40}")
 _PLACEHOLDER = re.compile(r"0+")
+PLAIN_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "gateway"})  # workstation and compose only
 
 
 class PostError(Exception):
     pass
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Every 3xx is an error: the bearer token never follows a redirect."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        raise urllib.error.HTTPError(req.full_url, code, f"redirect refused ({msg})", headers, fp)
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def endpoint(base_url: str) -> str:
+    """The route URL; PostError unless https, or http to a loopback or compose host."""
+    parts = urllib.parse.urlsplit(base_url)
+    if parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in PLAIN_HTTP_HOSTS):
+        return base_url.rstrip("/") + ROUTE
+    raise PostError("the gateway URL must be https (http only for localhost, 127.0.0.1 or the compose gateway)")
 
 
 def records(report: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -52,9 +76,7 @@ def records(report: Mapping[str, Any]) -> list[dict[str, Any]]:
 def post_report(report: Mapping[str, Any], base_url: str, token: str) -> list[tuple[str, int]]:
     """(component, HTTP status) per record; PostError on any answer other than 200/201."""
     out: list[tuple[str, int]] = []
-    url = base_url.rstrip("/") + ROUTE
-    if not url.startswith(("https://", "http://")):
-        raise PostError("the gateway URL must be http(s)")
+    url = endpoint(base_url)
     for body in records(report):
         req = urllib.request.Request(  # noqa: S310
             # the scheme is checked above
@@ -64,15 +86,19 @@ def post_report(report: Mapping[str, Any], base_url: str, token: str) -> list[tu
             headers={"authorization": f"Bearer {token}", "content-type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as res:  # noqa: S310
-                # the scheme is checked above
+            with _OPENER.open(req, timeout=TIMEOUT_S) as res:
                 status = int(res.status)
+                answer = json.loads(res.read() or b"{}")
         except urllib.error.HTTPError as e:
             raise PostError(f"{body['component']}: the gateway answered {e.code}") from None
         except urllib.error.URLError as e:
             raise PostError(f"{body['component']}: the gateway is unreachable ({e.reason})") from None
         if status not in (200, 201):
             raise PostError(f"{body['component']}: the gateway answered {status}")
+        data = answer.get("data") if isinstance(answer, dict) else None
+        if not isinstance(data, dict) or (data.get("runKey"), data.get("component")) != (body["runKey"],
+                                                                                        body["component"]):  # fmt: skip
+            raise PostError(f"{body['component']}: the answer is not the posted run")
         out.append((body["component"], status))
     return out
 

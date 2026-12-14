@@ -40,9 +40,12 @@ class _Gateway(BaseHTTPRequestHandler):
         status = _Gateway.answer or (200 if key in _Gateway.recorded else 201)
         _Gateway.recorded.add(key)
         self.send_response(status)
+        if status in (301, 302, 307):
+            self.send_header("location", "/v1/intel/eval-runs")
         self.send_header("content-type", "application/json")
         self.end_headers()
-        self.wfile.write(b'{"data":{},"meta":{}}')
+        echo = {"runKey": body["runKey"], "component": body["component"]}
+        self.wfile.write(json.dumps({"data": echo if status < 300 else {}, "meta": {}}).encode())
 
     def log_message(self, *_: object) -> None:
         pass
@@ -92,3 +95,18 @@ def test_fr_eval_02_the_cli_reads_the_token_from_a_file(gateway: str, tmp_path: 
     assert {auth for _, auth, _ in _Gateway.seen} == {"Bearer secret-token"}
     token.write_text("")
     assert post.main(["post", str(report), "--url", gateway, "--token-file", str(token)]) == 1
+
+
+def test_fr_eval_02_the_token_never_goes_over_plain_http_to_a_remote_host() -> None:
+    for url in ("http://aegispulse-api.example.com", "ftp://127.0.0.1", "file:///etc/passwd"):
+        with pytest.raises(post.PostError, match="https"):
+            post.endpoint(url)
+    assert post.endpoint("https://aegispulse-api.example.com/").endswith("/v1/intel/eval-runs")
+    assert post.endpoint("http://127.0.0.1:18090").startswith("http://127.0.0.1:18090/")
+
+
+def test_fr_eval_02_a_redirect_is_refused_not_followed(gateway: str) -> None:
+    _Gateway.answer = 301
+    with pytest.raises(post.PostError, match="301"):
+        post.post_report(REPORT, gateway, "tok")
+    assert len(_Gateway.seen) == 1  # the redirect target was never asked

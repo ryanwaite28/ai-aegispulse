@@ -153,7 +153,7 @@ export type paths = {
         put?: never;
         /**
          * Record an evaluation run
-         * @description Idempotent by (runKey, component): 201 when created, 200 with the stored run when it already exists (the first record wins). Creating a run emits `intel.eval.completed` (outbox). Callers: the gateway's `POST /v1/intel/eval-runs` with a forwarded PLATFORM_ADMIN token (the evaluation runner posts through it, spec FR-EVAL-01-04).
+         * @description Idempotent by (runKey, component) in the body, so no Idempotency-Key header: 201 when created, 200 with the stored run when it already exists (the first record wins). Creating a run emits `intel.eval.completed` (outbox). Callers: the gateway's `POST /v1/intel/eval-runs` with a forwarded PLATFORM_ADMIN token (the evaluation runner posts through it, spec FR-EVAL-01-04).
          *
          *     Internal action `dataIntel.recordEvalRun`. Requires a JWT: the user token forwarded by the gateway, or a SERVICE token (aud=aegispulse-internal) whose `act[]` includes `recordEvalRun`.
          */
@@ -447,10 +447,7 @@ export type components = {
             };
         };
     };
-    parameters: {
-        /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
-        IdempotencyKey: string;
-    };
+    parameters: never;
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -691,10 +688,7 @@ export interface operations {
     recordEvalRun: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description Optional idempotency key (<= 128 chars) accepted by all mutations (PROJECT.md §2.0). Same key + same body returns the original response; same key + different body returns 409 IDEMPOTENCY_KEY_REUSED. Mandatory where an FR says "idempotent by". */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };

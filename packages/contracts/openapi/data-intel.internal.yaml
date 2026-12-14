@@ -193,15 +193,13 @@ paths:
       operationId: recordEvalRun
       summary: Record an evaluation run
       description: |-
-        Idempotent by (runKey, component): 201 when created, 200 with the stored run when it already exists (the first record wins). Creating a run emits `intel.eval.completed` (outbox). Callers: the gateway's `POST /v1/intel/eval-runs` with a forwarded PLATFORM_ADMIN token (the evaluation runner posts through it, spec FR-EVAL-01-04).
+        Idempotent by (runKey, component) in the body, so no Idempotency-Key header: 201 when created, 200 with the stored run when it already exists (the first record wins). Creating a run emits `intel.eval.completed` (outbox). Callers: the gateway's `POST /v1/intel/eval-runs` with a forwarded PLATFORM_ADMIN token (the evaluation runner posts through it, spec FR-EVAL-01-04).
 
         Internal action `dataIntel.recordEvalRun`. Requires a JWT: the user token forwarded by the gateway, or a SERVICE token (aud=aegispulse-internal) whose `act[]` includes `recordEvalRun`.
       tags:
         - data-intel
       security:
         - bearerJwt: []
-      parameters:
-        - $ref: ./components/common.yaml#/components/parameters/IdempotencyKey
       requestBody:
         required: true
         content:
