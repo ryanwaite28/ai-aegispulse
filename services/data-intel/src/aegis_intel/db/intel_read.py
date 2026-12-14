@@ -52,23 +52,31 @@ SELECT dimension, key, count(*) FILTER (WHERE disposition = 'TRUE_POSITIVE'),
 """
 
 
-_DRIFT_COLUMNS = (
-    "SELECT id, tenant_id, metric, scope, window_start, window_end, value::float8, threshold::float8, severity,"
-    " created_at FROM analytics.drift_metrics WHERE window_end >= %(start)s AND window_end < %(end)s"
-)
-_DRIFT_FIRST = _DRIFT_COLUMNS + " ORDER BY window_end DESC, id DESC LIMIT %(limit)s"
-_DRIFT_NEXT = (
-    _DRIFT_COLUMNS + " AND (window_end, id) < (%(k1)s, %(k2)s) ORDER BY window_end DESC, id DESC LIMIT %(limit)s"
-)
-_SOURCE_COLUMNS = (
-    "SELECT source, day, event_count, disagreement_count, disagreement_rate::float8, override_count, p50_latency_ms,"
-    " p95_latency_ms FROM analytics.rollup_source_reliability_daily WHERE day >= %(start)s AND day <= %(end)s"
-)
-_SOURCE_FIRST = _SOURCE_COLUMNS + " ORDER BY day DESC, source LIMIT %(limit)s"
-_SOURCE_NEXT = (
-    _SOURCE_COLUMNS
-    + " AND (day < %(k1)s OR (day = %(k1)s AND source > %(k2)s)) ORDER BY day DESC, source LIMIT %(limit)s"
-)
+# Keyset pages as whole literal queries (no SQL text is assembled at run time; semgrep bandit.B608, pipeline 198).
+_DRIFT_FIRST = """
+SELECT id, tenant_id, metric, scope, window_start, window_end, value::float8, threshold::float8, severity, created_at
+  FROM analytics.drift_metrics WHERE window_end >= %(start)s AND window_end < %(end)s
+ ORDER BY window_end DESC, id DESC LIMIT %(limit)s
+"""
+_DRIFT_NEXT = """
+SELECT id, tenant_id, metric, scope, window_start, window_end, value::float8, threshold::float8, severity, created_at
+  FROM analytics.drift_metrics WHERE window_end >= %(start)s AND window_end < %(end)s
+   AND (window_end, id) < (%(k1)s, %(k2)s)
+ ORDER BY window_end DESC, id DESC LIMIT %(limit)s
+"""
+_SOURCE_FIRST = """
+SELECT source, day, event_count, disagreement_count, disagreement_rate::float8, override_count, p50_latency_ms,
+       p95_latency_ms
+  FROM analytics.rollup_source_reliability_daily WHERE day >= %(start)s AND day <= %(end)s
+ ORDER BY day DESC, source LIMIT %(limit)s
+"""
+_SOURCE_NEXT = """
+SELECT source, day, event_count, disagreement_count, disagreement_rate::float8, override_count, p50_latency_ms,
+       p95_latency_ms
+  FROM analytics.rollup_source_reliability_daily WHERE day >= %(start)s AND day <= %(end)s
+   AND (day < %(k1)s OR (day = %(k1)s AND source > %(k2)s))
+ ORDER BY day DESC, source LIMIT %(limit)s
+"""
 
 
 class PostgresIntelReader:
@@ -86,12 +94,12 @@ class PostgresIntelReader:
         self, tenant: uuid.UUID, start: datetime, end: datetime, after: tuple[datetime, uuid.UUID] | None, limit: int
     ) -> list[dict[str, Any]]:
         """Newest first by (window_end, id); ``after`` = the last row of the previous page."""
-        query = _DRIFT_NEXT if after else _DRIFT_FIRST
         params: dict[str, Any] = {"start": start, "end": end, "limit": limit}
-        if after:
-            params.update(k1=after[0], k2=after[1])
         async with tenant_transaction(self._pool, tenant) as conn:
-            cur = await conn.execute(query, params)
+            if after is None:
+                cur = await conn.execute(_DRIFT_FIRST, params)
+            else:
+                cur = await conn.execute(_DRIFT_NEXT, {**params, "k1": after[0], "k2": after[1]})
             names = [d.name for d in cur.description or []]
             return [dict(zip(names, r, strict=True)) for r in await cur.fetchall()]
 
@@ -99,12 +107,12 @@ class PostgresIntelReader:
         self, tenant: uuid.UUID, start: date, end: date, after: tuple[date, str] | None, limit: int
     ) -> list[dict[str, Any]]:
         """Source reliability rows, newest day first then source; ``after`` = the previous page's last (day, source)."""
-        query = _SOURCE_NEXT if after else _SOURCE_FIRST
         params: dict[str, Any] = {"start": start, "end": end, "limit": limit}
-        if after:
-            params.update(k1=after[0], k2=after[1])
         async with tenant_transaction(self._pool, tenant) as conn:
-            cur = await conn.execute(query, params)
+            if after is None:
+                cur = await conn.execute(_SOURCE_FIRST, params)
+            else:
+                cur = await conn.execute(_SOURCE_NEXT, {**params, "k1": after[0], "k2": after[1]})
             names = [d.name for d in cur.description or []]
             return [dict(zip(names, r, strict=True)) for r in await cur.fetchall()]
 

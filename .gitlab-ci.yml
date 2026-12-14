@@ -321,6 +321,26 @@ test:python:
     reports: { junit: "ci-out/junit/python/*.xml" }
     expire_in: 30 days
 
+# PROJECT.md §9 / FR-EVAL-03: the golden-dataset gate for Python model changes (thresholds + no regression > 3 points
+# vs eval/baseline.json). allow_failure until it is green on a pipeline (Phase 16 slice 16e1), then blocking.
+eval:models:
+  <<: *python
+  stage: test
+  allow_failure: true
+  rules:
+    - !reference [.full-run, rules]
+    - changes:
+        - "services/risk-scoring/**/*"
+        - "services/sensitivity-scanner/**/*"
+        - "services/doc-extraction/**/*"
+        - "eval/**/*"
+        - ci/eval.sh
+  script: [./ci/eval.sh]
+  artifacts:
+    when: always
+    paths: [ci-out/eval/]
+    expire_in: 30 days
+
 test:java:
   <<: *java
   stage: test

@@ -94,7 +94,7 @@ module = ["boto3", "botocore.*", "requests", "pytesseract", "sklearn", "sklearn.
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["packages/contracts/tests", "packages/py-platform/tests/unit", "services/risk-scoring/tests/unit", "services/sensitivity-scanner/tests/unit", "services/doc-extraction/tests/unit", "services/data-intel/tests/unit", "ci/lib", "scripts/infisical", "scripts/observability", "scripts/cloudflare", "scripts/llm", "scripts/ciops"]
+testpaths = ["packages/contracts/tests", "packages/py-platform/tests/unit", "services/risk-scoring/tests/unit", "services/sensitivity-scanner/tests/unit", "services/doc-extraction/tests/unit", "services/data-intel/tests/unit", "eval/tests", "ci/lib", "scripts/infisical", "scripts/observability", "scripts/cloudflare", "scripts/llm", "scripts/ciops"]
 addopts = "-q"
 pythonpath = ["."] # eval.runner (training scripts) is imported by the artifact reproduction test
 asyncio_mode = "auto"

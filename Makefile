@@ -105,7 +105,7 @@ build: ## Build all workspaces
 	./gradlew --no-daemon assemble
 
 # ---------------------------------------------------------------- data & contracts
-.PHONY: migrate seed contracts eval
+.PHONY: migrate seed contracts eval eval-suites
 migrate: ## Flyway (5 schemas) + migrate-mongo + RabbitMQ topology (local)
 	@scripts/dev/pg-bootstrap.sh
 	$(COMPOSE) --profile tools run --rm --build migrate
@@ -117,8 +117,11 @@ seed: ## Seed demo tenants/entities/watchlists via the API (re-runnable; make up
 	@scripts/dev/seed.sh
 contracts: ## Validate contracts + regenerate TS/Python types (fails in CI on generated drift)
 	@ci/contract.sh
-eval: ## Golden-dataset evaluation
-	$(call not_yet,Phase 16)
+eval: ## Golden-dataset evaluation + gate (FR-EVAL-02/03): eval/reports/{ts}.json, exit 1 on failure; SUITE_REPORT=<vitest json> adds FR-EVAL-04
+	uv run python -m eval.runner.evaluate --git-sha "$$(git rev-parse HEAD)" $(if $(SUITE_REPORT),--suite-report $(SUITE_REPORT))
+eval-suites: ## FR-EVAL-04 adversarial + idempotency suites against the compose stack -> eval/reports/suites.json (for make eval SUITE_REPORT=)
+	@mkdir -p eval/reports
+	scripts/dev/test-e2e.sh security/webhooks-golden.spec.ts e2e/idempotency.e2e.test.ts --reporter=default --reporter=json --outputFile.json=$(CURDIR)/eval/reports/suites.json
 
 # ---------------------------------------------------------------- runtime helpers
 .PHONY: dev images demo demo-webhook demo-upload demo-dlq demo-mvp check-dlq-alert chaos trigger k3d-up k3d-smoke k3d-down env-sleep env-wake env-reset

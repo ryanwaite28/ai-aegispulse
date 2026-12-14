@@ -1,0 +1,24 @@
+{
+  "EXTRACTION": {
+    "entity_precision": 0.9782,
+    "entity_recall": 0.9697,
+    "event_type_accuracy": 1.0,
+    "schema_compliance": 1.0
+  },
+  "SCANNER": {
+    "algorithm_elevated_share": 0.3114,
+    "final_severity_accuracy": 0.9,
+    "publisher_algorithm_agreement": 0.5886,
+    "publisher_severity_accuracy": 0.5886,
+    "sensitivity_macro_f1": 1.0,
+    "severity_accuracy": 1.0
+  },
+  "SCORING": {
+    "auc_combined": 0.999,
+    "auc_heuristic": 0.9999,
+    "false_open_rate_combined": 0.0,
+    "false_open_rate_heuristic": 0.0,
+    "recall_at_70_combined": 0.68,
+    "recall_at_70_heuristic": 0.06
+  }
+}

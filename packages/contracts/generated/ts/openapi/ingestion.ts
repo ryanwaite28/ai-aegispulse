@@ -644,12 +644,13 @@ export type components = {
             signatureSlot: "CURRENT" | "PREVIOUS";
             sourceId: components["schemas"]["Uuid"];
         };
-        /** @description Verbatim signature headers; all optional at the schema level so that the service (not the transport) produces WEBHOOK_SIGNATURE_INVALID for missing headers. */
+        /** @description Verbatim signature headers. All optional, and bounded only by the HTTP server's 16 KiB header limit, so that the service (not the transport) answers WEBHOOK_SIGNATURE_INVALID for missing or malformed headers. */
         WebhookHeaders: {
+            /** @description 1-128 printable ASCII characters, checked by the service; a longer or malformed id => 401 WEBHOOK_SIGNATURE_INVALID, never 422 (FR-WHK-03; golden case adv-026). */
             "X-Aegis-Delivery-Id"?: string;
             /** @description v1=<hex>; comma-separated list allowed during rotation. Absent/malformed => 401 WEBHOOK_SIGNATURE_INVALID. */
             "X-Aegis-Signature"?: string;
-            /** @description Unix seconds as received. */
+            /** @description Unix seconds as received; anything else => 401 WEBHOOK_SIGNATURE_INVALID. */
             "X-Aegis-Timestamp"?: string;
         };
         /** @description The old secret becomes PREVIOUS for 72 h (dual-key window). */

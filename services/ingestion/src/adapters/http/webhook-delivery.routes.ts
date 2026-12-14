@@ -11,14 +11,18 @@ import type { IngestWebhookUseCase } from "../../service/orchestrators/ingest-we
 const INGEST_BODY_LIMIT = 1_536 * 1024;
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 
-const ingest = z
+const HEADER_MAX = 16_384;
+
+export const ingestWebhookInput = z
   .object({
     sourceKey: z.string().regex(/^[a-z0-9-]{3,60}$/),
     headers: z
       .object({
-        "X-Aegis-Signature": z.string().max(1024).optional(),
-        "X-Aegis-Timestamp": z.string().max(32).optional(),
-        "X-Aegis-Delivery-Id": z.string().max(128).optional(),
+        // Bounded by the HTTP server's 16 KiB header limit only: the use case judges their form, so a malformed
+        // header is 401 WEBHOOK_SIGNATURE_INVALID, never 422 (FR-WHK-03; golden case adv-026).
+        "X-Aegis-Signature": z.string().max(HEADER_MAX).optional(),
+        "X-Aegis-Timestamp": z.string().max(HEADER_MAX).optional(),
+        "X-Aegis-Delivery-Id": z.string().max(HEADER_MAX).optional(),
       })
       .strict(),
     rawBodyBase64: z
@@ -75,7 +79,7 @@ export function registerWebhookDeliveryRoutes(
 
   app.post("/internal/v1/ingestWebhookDelivery", { bodyLimit: INGEST_BODY_LIMIT }, async (req, reply) => {
     const principal = await auth(req.headers, "ingestWebhookDelivery");
-    const result = await usecase.execute(principal, parse(ingest, req.body));
+    const result = await usecase.execute(principal, parse(ingestWebhookInput, req.body));
     return reply.status(202).send({ data: result, meta: meta() });
   });
 
