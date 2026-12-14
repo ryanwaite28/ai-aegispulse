@@ -130,7 +130,8 @@ class ClientCredentialsIT extends RegistryIt {
     Reply revoked = post("revokeServiceAccount", ta, Map.of("serviceAccountId", id));
     assertThat(revoked.data().get("status").asString()).isEqualTo("REVOKED");
     assertThat(token(clientId, secret2, "aegispulse").status()).isEqualTo(401);
-    // A number is not a status (Jackson would read "0" as the first enum constant; Schemathesis, Phase 17).
+    // A number is not a status (Jackson would read "0" as the first enum constant; Schemathesis,
+    // Phase 17).
     assertThat(post("listServiceAccounts", ta, Map.of("status", "0")).status()).isEqualTo(422);
     Reply list = post("listServiceAccounts", ta, Map.of());
     assertThat(list.data())
