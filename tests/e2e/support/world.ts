@@ -31,7 +31,16 @@ export async function call(
     ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
   });
   const text = await res.text();
-  return { status: res.status, body: text === "" ? {} : (JSON.parse(text) as Reply["body"]) };
+  if (text === "") return { status: res.status, body: {} };
+  try {
+    return { status: res.status, body: JSON.parse(text) as Reply["body"] };
+  } catch {
+    // Not the gateway's JSON: an ingress or Cloudflare page (smoke, pipeline 201). Say who answered, not "Unexpected <".
+    const title = /<title>([^<]{0,120})<\/title>/i.exec(text)?.[1] ?? text.slice(0, 120);
+    throw new Error(
+      `${method} ${path}: HTTP ${String(res.status)} answered with a non-JSON body (${res.headers.get("content-type") ?? "no content-type"}; server ${res.headers.get("server") ?? "?"}): ${title}`,
+    );
+  }
 }
 
 export const strongPassword = (): string => `E2e-${randomBytes(12).toString("hex")}`;

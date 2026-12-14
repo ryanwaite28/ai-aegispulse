@@ -44,7 +44,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-26 | Job cache for the `aegis-build` runner (ADR-0015 addendum 2026-12-07): apply `deploy/bootstrap/gitlab-runner-build/cache.yaml` (a 40 Gi local-path PVC and a weekly prune CronJob in `gitlab-runner`), then upgrade the `gitlab-runner-build` release (`cache_dir` and the PVC mount) | Phase 10: pipeline duration, the Trivy scan reuse of slice 10e | cluster admin | **DONE** 2026-12-08: applied by the owner (PVC, prune CronJob, runner revisions 3 and 4 with `helper_memory_limit = "2Gi"`); verified in pipeline 172 (`Successfully extracted cache`, 15 scans green, scan results reused) |
 | MB-27 | Anthropic API key for the optional adjudicator: a workspace with a monthly spend limit, its key in Infisical AegisPulse Dev as `ANTHROPIC_API_KEY` | Phase 12 slice 12b2, dev opt-in only (nothing else waits for it) | Anthropic Console owner, Infisical admin | **OPEN** (optional) |
 | MB-28 | ntfy for notifications (self-hosted, owner decision 2026-12-11): users, a publisher token per environment in Infisical as `NTFY_TOKEN`, the phone subscribed | Phase 14 slice 14a; possible only after Phase 18 deploys ntfy in the cluster | ntfy admin (owner), Infisical admin | **OPEN** (after Phase 18) |
-| MB-29 | Gateway broker access for SSE (Phase 17 slice 17a, FR-SSE-01): write `/gateway/AMQP_URL` with the seeder's `--references` run, and re-run MB-09 `topic` for the new `svc_gateway` read limits (ADR-0018 L-3) | the 17a dev deploy: without `AMQP_URL` the gateway does not start | Infisical admin, RabbitMQ admin (owner) | **OPEN** |
+| MB-29 | Gateway broker access for SSE (Phase 17 slice 17a, FR-SSE-01): write `/gateway/AMQP_URL` with the seeder's `--references` run, and re-run MB-09 `topic` for the new `svc_gateway` read limits (ADR-0018 L-3) | the 17a dev deploy: without `AMQP_URL` the gateway does not start | Infisical admin, RabbitMQ admin (owner) | **DONE for dev** 2026-12-14: step 1 by the owner (seeder `--references`); verified read-only: `AMQP_URL` is a key of `aegispulse-gateway-secrets`. Step 2 applied by the agent with the owner's go-ahead, admin login from Infisical `/rabbitmq/RABBITMQ_ADMIN_*`: "26 topic permissions applied"; `rabbitmqctl list_topic_permissions -p aegispulse-dev` shows the two `svc_gateway-dev` lines of the generated table. Prod: both steps open |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -67,7 +67,7 @@ Script: `deploy/bootstrap/30-rabbitmq-grants.sh` (idempotent; tested against the
 Passwords come only from the environment, through `infisical run`, so they are never printed or typed. `P` is the environment's Infisical project: dev `cd65a162-22ba-45c8-85d0-1443f87769e7`, prod `16d178ac-eebb-4295-9243-b52b04ff3286` (one project per environment, ADR-0012 addendum). The script refuses to set an empty password.
 
 For each environment `E` (dev, then prod):
-1. **Open the management API:** `kubectl -n rabbitmq port-forward svc/rabbitmq 15672:15672` in a second terminal.
+1. **Open the management API:** `kubectl -n rabbitmq port-forward svc/rabbitmq 25673:15672` in a second terminal, and pass `RABBITMQ_API=http://127.0.0.1:25673/api` to the script. Not local port 15672: the compose stack's own RabbitMQ listens there, and the script would then talk to the local broker and fail with 401 (seen 2026-12-14). The admin login is in Infisical `/rabbitmq/RABBITMQ_ADMIN_USERNAME` and `RABBITMQ_ADMIN_PASSWORD` (dev project, since 2026-12-14); the script reads `RABBITMQ_ADMIN_USER`, so map it: `infisical run … --path=/rabbitmq -- bash -c 'RABBITMQ_ADMIN_USER="$RABBITMQ_ADMIN_USERNAME" RABBITMQ_API=http://127.0.0.1:25673/api deploy/bootstrap/30-rabbitmq-grants.sh dev topic'`.
 2. **Users and vhost permissions** (before the first deploy):
    `RABBITMQ_ADMIN_USER=<admin user> RABBITMQ_ADMIN_PASSWORD=<admin password, from the rabbitmq admin Secret into the variable> infisical run --projectId P --env=E --path=/rabbitmq -- deploy/bootstrap/30-rabbitmq-grants.sh E users`
 3. **Topic permissions** (after the first deploy's topology Job has declared the exchanges):
@@ -149,7 +149,7 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 
 **Steps** (dev, then prod; `P` and the broker host as in MB-09 and infisical.md):
 1. From the MB-03 shell: `uv run python -I scripts/infisical/seed.py --env dev --references --broker-host rabbitmq.rabbitmq.svc.cluster.local:5672`. It rewrites the reference keys only and prints names, never values.
-2. Topic permissions: with the management API port-forwarded as in MB-09, `RABBITMQ_ADMIN_USER=<admin user> RABBITMQ_ADMIN_PASSWORD=<admin password> infisical run --projectId P --env=dev --path=/rabbitmq -- deploy/bootstrap/30-rabbitmq-grants.sh dev topic`.
+2. Topic permissions: with the management API port-forwarded as in MB-09 (local port 25673, not 15672), run the MB-09 `topic` command; the admin login comes from Infisical `/rabbitmq` (see MB-09 step 1).
 3. Prod the same way with `--env prod` (the seeder asks you to type `prod`), when prod is next deployed.
 
 **Report back:** the seeder's summary line and "MB-29 topic done for dev". Never a value.

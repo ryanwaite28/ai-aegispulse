@@ -169,6 +169,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Pipeline 201 (bb98876): `verify:dev:smoke`** passed 481 of 483 tests. FR-FILE-13 (the 200 MiB multipart upload) and the FR-DOC-01 extraction test failed with `SyntaxError: Unexpected token '<'`: an HTML page answered where the gateway's JSON was expected.
+  - The cause is not established. Dev events show only the gateway and doc-extraction probe failures from the rollout, about 39 minutes earlier.
+  - The E2E `call()` helper now reports the status, content type, server and page title of a non-JSON answer, so a recurrence names who answered.
+  - SonarQube, `eval:models`, ZAP and netpol passed. The integration jobs failed with the known worker-saturation signature.
+- MB-29 step 2 on dev: the first automated run hit the compose stack's local RabbitMQ on port 15672 (401), not the cluster's. The runbook now port-forwards to 25673 and sets `RABBITMQ_API`.
 - **Pipeline 200 (a3df539, slice 16e2): SonarQube gate**, 2 new issues in the slice's tests. `python:S8997`: the eval-post tests changed a class attribute by hand; they now use `monkeypatch`, the fixture too. `python:S5778`: the append-only integration test had two calls in one `pytest.raises` block; the transaction moved into a helper. The three integration jobs failed again with the known worker-saturation signature (allowed to fail).
 - **Pipeline 199 (dd4f10b, slice 16e1): success.**
   - `check:sast` passes with the rewritten 16d queries, and `eval:models` and the smoke suites ran green (see Added).
