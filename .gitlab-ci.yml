@@ -379,6 +379,10 @@ contract:
   stage: scan
   tags: [aegis-build]
   allow_failure: true
+  # One integration job at a time (ADR-0015 addendum 2026-12-14): their Testcontainers pods share optiplex-tower with
+  # the dev and prod data stores and the build runner; three suites at once exhausted its CPU *requests* (pipeline 205:
+  # 514 FailedScheduling "Insufficient cpu" events at 46-62% CPU use), and the Java suite's container launch gave up.
+  resource_group: ci-integration
   needs:
     - plan:images
     - job: build:images
