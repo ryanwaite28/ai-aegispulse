@@ -177,6 +177,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Pipeline 206 (dc0c4a8).** With the integration jobs serialized, `test:integration:node` and `test:integration:python` passed. The capture recorded no `FailedScheduling` warnings this time (pipeline 205 had 514).
+  - `test:integration:java` failed 3 of 14 platform tests with `AlreadyClosedException`. The JUnit report shows the cause: `406 TIMEOUT WAITING FOR ACK`, the RabbitMQ client closing the shared admin channel because one publish confirm took more than 5 s on the CI broker (a kubedock pod on the shared node). Every later test failed on the closed channel.
+  - The confirm wait is now 30 s in `PlatformIntegrationTest` and `CasesIT`; the assertions are unchanged. The suite passes locally (14/14).
+  - SonarQube: `nulPath` was too complex (19 against 15). It is now split into a helper per JSON shape.
 - **Schemathesis findings (17c2c, part 2).**
   - Assigning a case with an `expectedVersion` above 2⁵³−1 answered a bare 400: the gateway's JavaScript numbers rounded the value past Java's `long` range. The contract now caps it at 9007199254740991.
   - The Java services read `"0"` as an enum's first value; registry and cases now refuse numbers for enums.

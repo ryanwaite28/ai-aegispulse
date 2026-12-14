@@ -207,7 +207,11 @@ class PlatformIntegrationTest {
             .userId(userId)
             .build();
     adminCh.basicPublish("aegispulse.domain", "registry.tenant.created", true, props, body);
-    adminCh.waitForConfirmsOrDie(5_000);
+    // 30 s: on the CI broker (a kubedock pod on the shared storage node) one confirm took over 5 s,
+    // and the client
+    // then closes the channel (406 TIMEOUT WAITING FOR ACK), failing every later test on it
+    // (pipeline 206).
+    adminCh.waitForConfirmsOrDie(30_000);
   }
 
   private static void publish(CanonicalEnvelope e, Map<String, Object> headers) throws Exception {

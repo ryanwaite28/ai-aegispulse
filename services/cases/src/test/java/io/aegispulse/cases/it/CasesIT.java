@@ -766,7 +766,8 @@ class CasesIT {
               .headers(headers)
               .build(),
           body.getBytes(StandardCharsets.UTF_8));
-      ch.waitForConfirmsOrDie(5_000);
+      ch.waitForConfirmsOrDie(
+          30_000); // as PlatformIntegrationTest: slow CI broker confirms (pipeline 206)
     }
   }
 

@@ -42,22 +42,29 @@ export function installBodyParsing(app: HttpServer): void {
   });
 }
 
+const NUL = "\u0000";
+
 /** The path of the first string (key or value) containing U+0000, or undefined. */
 export function nulPath(value: unknown, path: string): string | undefined {
-  if (typeof value === "string") return value.includes("\u0000") ? path : undefined;
-  if (Array.isArray(value)) {
-    for (const [i, item] of value.entries()) {
-      const found = nulPath(item, `${path}[${String(i)}]`);
-      if (found !== undefined) return found;
-    }
-    return undefined;
+  if (typeof value === "string") return value.includes(NUL) ? path : undefined;
+  if (Array.isArray(value)) return nulInArray(value, path);
+  if (typeof value === "object" && value !== null) return nulInObject(value as Record<string, unknown>, path);
+  return undefined;
+}
+
+function nulInArray(items: readonly unknown[], path: string): string | undefined {
+  for (const [i, item] of items.entries()) {
+    const found = nulPath(item, `${path}[${String(i)}]`);
+    if (found !== undefined) return found;
   }
-  if (typeof value === "object" && value !== null) {
-    for (const [key, item] of Object.entries(value)) {
-      if (key.includes("\u0000")) return `${path}.<key>`;
-      const found = nulPath(item, `${path}.${key}`);
-      if (found !== undefined) return found;
-    }
+  return undefined;
+}
+
+function nulInObject(object: Record<string, unknown>, path: string): string | undefined {
+  for (const [key, item] of Object.entries(object)) {
+    if (key.includes(NUL)) return `${path}.<key>`;
+    const found = nulPath(item, `${path}.${key}`);
+    if (found !== undefined) return found;
   }
   return undefined;
 }
