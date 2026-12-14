@@ -37,13 +37,15 @@ async function webhook(
   expect(res.status).toBe(202);
 }
 
-async function poll<T>(probe: () => Promise<T | undefined>, what: string): Promise<T> {
+// `seen` names the last state observed, so a timeout says where the pipeline stopped (not archived, archived but not
+// scanned, ...) instead of only that it did (ci-triage: pipeline 197's smoke failure gave no state).
+async function poll<T>(probe: () => Promise<T | undefined>, what: string, seen: () => string = () => "-"): Promise<T> {
   for (let i = 0; i < 60; i++) {
     const v = await probe();
     if (v !== undefined) return v;
     await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error(`timed out waiting for ${what}`);
+  throw new Error(`timed out waiting for ${what} (last seen: ${seen()})`);
 }
 
 const alert = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -64,11 +66,17 @@ describe("events archive over the gateway (FR-EVT-04/05, Phase 6 exit)", () => {
     await webhook(s, corr, alert());
     const viewer = w.a.users.VIEWER.token;
     // Stage 2 runs right after the archive (FR-CLS-03): the journey waits for the scan to have been applied.
-    const summary = await poll(async () => {
-      const r = await call("GET", `/v1/events?correlationId=${corr}&eventType=external.`, { token: viewer });
-      const first = (r.body.data as unknown as Record<string, unknown>[] | undefined)?.[0];
-      return first?.["status"] === "CLASSIFIED" ? first : undefined;
-    }, "archived and scanned webhook");
+    let last = "no response";
+    const summary = await poll(
+      async () => {
+        const r = await call("GET", `/v1/events?correlationId=${corr}&eventType=external.`, { token: viewer });
+        const first = (r.body.data as unknown as Record<string, unknown>[] | undefined)?.[0];
+        last = `HTTP ${r.status}, ${first === undefined ? "not archived" : `status ${String(first["status"])}`}`;
+        return first?.["status"] === "CLASSIFIED" ? first : undefined;
+      },
+      "archived and scanned webhook",
+      () => last,
+    );
     expect(summary).toMatchObject({
       correlationId: corr,
       eventType: "external.market.alert",

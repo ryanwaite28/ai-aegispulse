@@ -8,6 +8,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from aegis_platform.auth import (
+    JWKS_FETCH_OPTIONS,
     PLATFORM_TENANT_ID,
     IntegrationPrincipal,
     JwtVerifier,
@@ -59,6 +60,13 @@ def test_user_and_integration_tokens_are_tenant_principals() -> None:
 def test_rejects_wrong_tokens(claims: dict[str, Any], aud: str, exp_in: int, key: Any, alg: str) -> None:
     with pytest.raises(UnauthorizedError):
         VERIFIER.verify_tenant(sign(claims, aud, exp_in, key, alg))
+
+
+def test_jwks_fetch_settings_match_the_ts_kit() -> None:
+    # FR-AUTH-05: 10 min cache, 5 s cooldown, 5 s timeout (1 s rejected valid tokens on a busy registry).
+    assert JWKS_FETCH_OPTIONS == {"lifespan": 600, "cooldown_duration": 5, "timeout": 5}
+    client = JwtVerifier(issuer=ISS, audience="aegispulse", jwks_url="http://registry.invalid/jwks")
+    assert isinstance(client, JwtVerifier)
 
 
 def test_leeway_accepts_recently_expired() -> None:

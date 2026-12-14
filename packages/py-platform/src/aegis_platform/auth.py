@@ -50,6 +50,11 @@ TenantPrincipal = UserPrincipal | IntegrationPrincipal
 Principal = TenantPrincipal | ServicePrincipal
 
 KeyResolver = Callable[[str], Any]
+
+# Remote JWKS fetch settings, the same as the TS kit's JWKS_FETCH_OPTIONS (FR-AUTH-05): keys cached 10 min, a rotated-in
+# kid picked up within 5 s, and a 5 s fetch timeout. At 1 s a CPU-starved registry on dev made a refetch fail and a
+# valid scheduler token was rejected (dataIntel.runRollups, 401 PyJWKClientConnectionError, pipeline 197).
+JWKS_FETCH_OPTIONS: dict[str, int] = {"lifespan": 600, "cooldown_duration": 5, "timeout": 5}
 """Returns the verification key for a token (default: PyJWKClient over the registry JWKS)."""
 
 
@@ -89,7 +94,13 @@ class JwtVerifier:
         if key_resolver is None:
             if jwks_url is None:
                 raise ValueError("jwks_url or key_resolver is required")
-            client = PyJWKClient(jwks_url, cache_jwk_set=True, lifespan=600, timeout=1, cooldown_duration=5)
+            client = PyJWKClient(
+                jwks_url,
+                cache_jwk_set=True,
+                lifespan=JWKS_FETCH_OPTIONS["lifespan"],
+                timeout=JWKS_FETCH_OPTIONS["timeout"],
+                cooldown_duration=JWKS_FETCH_OPTIONS["cooldown_duration"],
+            )
             key_resolver = lambda token: client.get_signing_key_from_jwt(token).key  # noqa: E731
         self._keys = key_resolver
         self._issuer = issuer
