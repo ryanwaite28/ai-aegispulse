@@ -57,7 +57,7 @@ logs: ## Tail local stack logs (SERVICE=name to filter)
 	@scripts/dev/gen-local-secrets.sh
 
 # ---------------------------------------------------------------- quality
-.PHONY: lint lint-node lint-python lint-java lint-shell typecheck format check test test-unit test-integration test-e2e build
+.PHONY: lint lint-node lint-python lint-java lint-shell typecheck format check test test-unit test-integration test-e2e build prepush
 lint: lint-shell lint-node lint-python lint-java check ## All linters + guardrail checks
 
 lint-shell:
@@ -68,6 +68,8 @@ lint-python:
 	@ci/lint-python.sh
 lint-k8s: ## Phase 9 manifests: kustomize build | kubeconform, cross-env isolation, trivy config, budget, secret refs
 	@ci/lint-k8s.sh
+prepush: ## Local pre-push gates: GitLab SAST semgrep + check:sast, sast:custom, lint:manifests (needs Docker)
+	@ci/prepush.sh
 lint-java:
 	@ci/lint-java.sh
 

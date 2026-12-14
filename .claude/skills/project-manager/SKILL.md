@@ -53,7 +53,7 @@ Decide with PROJECT.md, in this order:
 
 ## Turnaround (a pipeline is about 70 minutes; make each one count)
 - Before pushing: `scripts/ciops/pipeline.py running` must report nothing running; batch local commits into one push.
-- Verify locally everything that can be verified locally first: `make lint typecheck test-unit`, the touched integration suites, `kubectl kustomize` plus a server-side dry run for manifests, the CI self-tests (`ci/tests/run.sh`) for `ci/` changes.
+- Verify locally everything that can be verified locally first: `make lint typecheck test-unit`, `make prepush` (SAST gate, custom rules, manifests), the touched integration suites, `kubectl kustomize` plus a server-side dry run for manifests, the CI self-tests (`ci/tests/run.sh`) for `ci/` changes.
 - New CI jobs start as `allow_failure` with that stated in the checklist, and become blocking in the slice that makes them green.
 - A failing or flaky job: follow the `ci-triage` skill. No fix without a measurement; say plainly when a cause is not established.
 - When a number or mechanism you reported turns out wrong, correct it in the same place (CHANGELOG, ADR, spec) in the next commit.

@@ -110,3 +110,11 @@ We will:
 - **Unchanged:** build pods' scratch space stays on the OS disk; data stores and their PVs are untouched.
 - **Verification:** the PV's node is `optiplex-tower`; a second pipeline's jobs log "Successfully extracted cache"; `scan:images` reports reused results for unchanged images; no data-store pod restarts.
 
+
+## Addendum (2026-12-14): CI integration test pods run on `optiplex-tower`
+**Owner decision, 2026-12-14** ("do both": move the test pods and add local pre-push checks).
+
+- **Problem:** the three `test:integration:*` jobs (ADR-0025: Testcontainers containers as kubedock pods) failed at container start in every pipeline from 183 to 202. Their pods were pinned to the worker `optiplex`, measured at 98–99% CPU through pipeline 183 and 91% on 2026-12-14, shared with the shared-runner jobs and the dev pods. `optiplex-tower` ran at 14–45%. The suites pass on the workstation.
+- **Decision:** kubedock selects `node-role.kubernetes.io/storage=true` and bases every pod on `ci/kubedock-pod-template.yaml`, priority class `ci-build-low` (−100, never preempts), the class the CI image builds on that node already use. The requests stay 100m CPU / 256 Mi per pod, within the `aegispulse-ci-it` quota (4 CPU, 8 Gi requests).
+- **Trade-off:** ephemeral test databases now share the node with the dev and prod data stores. The priority class keeps them from displacing a data store; the quota bounds them; they live only for a job. If a data store's latency or the node's memory pressure shows them as the cause, the fallback is to run the three jobs one after another on the worker.
+- **Verification:** the next pipelines' integration jobs (pod placement from the kubedock log, `kubectl top node optiplex-tower` during a run).

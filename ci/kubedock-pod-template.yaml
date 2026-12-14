@@ -1,0 +1,11 @@
+# Base pod for the integration suites' Testcontainers containers (ADR-0025), passed to kubedock with --pod-template.
+# ADR-0015 addendum 2026-12-14: they run on the storage node optiplex-tower (selected by ci/test-integration.sh) at the
+# lowest priority, like the CI image builds there: they never preempt a data store, dev or prod, and are the first to be
+# evicted. kubedock fills in the containers, ports, labels and the requests it is given.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kubedock-template
+spec:
+  priorityClassName: ci-build-low
+  automountServiceAccountToken: false

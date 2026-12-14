@@ -31,11 +31,14 @@ ci/lib/k8s-pull-secret.sh create "$ns" "$secret"
 # In the cluster kubedock uses the pod's ServiceAccount. --reverse-proxy: mapped ports listen in this pod.
 # --pre-archive: files copied into a created container (init scripts) are in place before it starts.
 # --request-*: test pods share nodes with other CI work; with the LimitRange's 100m they were starved (pipeline 168).
-# --node-selector: test pods run on the app-compute worker (ADR-0015), never on the control-plane node. The one
-#   RabbitMQ pod that landed there lost its log stream 5 s after start (pipeline 170); every pod on the worker was fine.
+# --node-selector: test pods run on the storage node optiplex-tower (ADR-0015 addendum 2026-12-14), never on the
+#   control-plane node (a RabbitMQ pod there lost its log stream 5 s after start, pipeline 170). Until pipeline 202 they
+#   ran on the worker optiplex, which sat at 91-99% CPU through every pipeline (shared-runner jobs + dev pods), and the
+#   three integration jobs failed at container start in every pipeline from 183 to 202; the tower ran at 14-45%.
+# --pod-template: priority class ci-build-low (never preempts, evicted first), as the CI image builds on that node.
 "$kubedock" server --namespace "$ns" --listen-addr 127.0.0.1:2475 --reverse-proxy --pre-archive --disable-dind \
   --image-pull-secrets "$secret" --timeout 5m --reapmax 30m --request-cpu 100m --request-memory 256Mi \
-  --node-selector node-role.kubernetes.io/worker=true \
+  --node-selector node-role.kubernetes.io/storage=true --pod-template ci/kubedock-pod-template.yaml \
   --label "aegispulse.io/ci-job=$CI_JOB_ID" > "ci-out/kubedock/$rt.log" 2>&1 &
 kd_pid=$!
 for _ in $(seq 1 30); do

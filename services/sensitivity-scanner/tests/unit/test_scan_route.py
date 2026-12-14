@@ -52,11 +52,13 @@ def body(**over: Any) -> dict[str, Any]:
     }
 
 
-AUTH = {"authorization": f"Bearer {token()}"}
+def auth() -> dict[str, str]:
+    """A fresh token per request: one built at import expired before the tests ran (30-minute CI job, pipeline 202)."""
+    return {"authorization": f"Bearer {token()}"}
 
 
 def test_fr_cls_04_answers_the_contract_result_validated_by_pydantic() -> None:
-    r = client().post("/internal/v1/scan", json=body(), headers=AUTH)
+    r = client().post("/internal/v1/scan", json=body(), headers=auth())
     assert r.status_code == 200
     result = ScanResult.model_validate(r.json()["data"])
     assert (result.sensitivity.value, result.severity.value) == ("CONFIDENTIAL", "HIGH")
@@ -68,7 +70,7 @@ def test_fr_cls_04_answers_the_contract_result_validated_by_pydantic() -> None:
 
 def test_fr_cls_04_the_same_request_always_gets_the_same_answer() -> None:
     c, b = client(), body()
-    answers = [c.post("/internal/v1/scan", json=b, headers=AUTH).json()["data"] for _ in range(3)]
+    answers = [c.post("/internal/v1/scan", json=b, headers=auth()).json()["data"] for _ in range(3)]
     assert answers[0] == answers[1] == answers[2]
 
 
@@ -97,14 +99,14 @@ def test_fr_cls_03_only_text_fields_within_the_limits_are_accepted() -> None:
         body(revision=-1),
     ]
     for case in cases:
-        r = c.post("/internal/v1/scan", json=case, headers=AUTH)
+        r = c.post("/internal/v1/scan", json=case, headers=auth())
         assert r.status_code == 422, case.keys()
         assert "xxxx" not in r.text  # an error never echoes the text
-    assert c.post("/internal/v1/scan", json=body(fields={}), headers=AUTH).json()["data"]["confidence"] == 0.3
+    assert c.post("/internal/v1/scan", json=body(fields={}), headers=auth()).json()["data"]["confidence"] == 0.3
 
 
 def test_fr_cls_03_the_log_line_carries_counts_and_labels_never_the_text(capsys: pytest.CaptureFixture[str]) -> None:
     text = "embargoed until the merger closes on 9 March"
-    client().post("/internal/v1/scan", json=body(fields={"body": text}), headers=AUTH)
+    client().post("/internal/v1/scan", json=body(fields={"body": text}), headers=auth())
     logged = capsys.readouterr()
     assert "merger closes" not in logged.out + logged.err

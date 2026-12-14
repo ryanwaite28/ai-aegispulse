@@ -169,6 +169,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **CI reliability (owner decision 2026-12-14, "do both").**
+  - The integration test pods (kubedock) move from the worker `optiplex` to the storage node `optiplex-tower`, at priority `ci-build-low` (`ci/kubedock-pod-template.yaml`; ADR-0015 addendum). `optiplex` measured 91–99% CPU, and the three `test:integration:*` jobs failed at container start in every pipeline from 183 to 202. `optiplex-tower` ran at 14–45%.
+  - New `make prepush` (`ci/prepush.sh`) runs locally the gates that failed pipelines on new code: the GitLab Semgrep analyzer (the pinned image, native arm64) with the `check:sast` gate, `sast:custom`, and `lint:manifests`. It takes about 80 s. The project-manager and ci-triage skills now require it before a push.
+- **Pipeline 202 (ce90184): `test:python`.** Three scanner route tests answered 401 in CI and passed locally. The test token was built at import time with a 600 s lifetime, and expired before the tests ran in the job, which takes about 30 minutes. Tokens are now built per request. The deploy was skipped, so the Phase 17 slices did not reach dev in this pipeline.
 - **Pipeline 201 (bb98876): `verify:dev:smoke`** passed 481 of 483 tests. FR-FILE-13 (the 200 MiB multipart upload) and the FR-DOC-01 extraction test failed with `SyntaxError: Unexpected token '<'`: an HTML page answered where the gateway's JSON was expected.
   - The cause is not established. Dev events show only the gateway and doc-extraction probe failures from the rollout, about 39 minutes earlier.
   - The E2E `call()` helper now reports the status, content type, server and page title of a non-JSON answer, so a recurrence names who answered.
