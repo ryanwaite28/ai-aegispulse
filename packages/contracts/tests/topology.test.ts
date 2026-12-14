@@ -82,6 +82,22 @@ describe("RabbitMQ topology contract (PROJECT.md §5.5, ADR-0003)", () => {
       expect(t.exchanges.find((e) => e.name === "aegispulse.retry")?.type).toBe("topic");
     });
 
+    it("L-3: lets the SSE principal bind exactly its contract keys and publish nothing on the source exchanges", () => {
+      const lines = readFileSync(join(contractsRoot, "generated", "broker", "topic-permissions.txt"), "utf8")
+        .split("\n")
+        .filter((l) => l.startsWith("svc_gateway "));
+      expect(lines).toEqual([
+        "svc_gateway aegispulse.domain ^$ ^(case\\.#|risk\\.evaluation\\.recorded)$",
+        "svc_gateway aegispulse.enrichment ^$ ^(classification\\.finalized|doc\\.extraction\\.#|file\\.status\\.changed)$",
+      ]);
+      for (const line of lines) {
+        const read = new RegExp(line.split(" ")[3] ?? "^$");
+        expect(read.test("case.#") || read.test("doc.extraction.#")).toBe(true);
+        for (const key of ["#", "ops.audit.*", "txn.submitted", "case.*", "case.opened.x"])
+          expect(read.test(key), key).toBe(false);
+      }
+    });
+
     it("detects a queue without an owner and a second replayer", () => {
       const broken = structuredClone(t);
       broken.principals = broken.principals.filter((p) => p.name !== "svc_cases");

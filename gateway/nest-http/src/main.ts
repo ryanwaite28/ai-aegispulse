@@ -6,7 +6,7 @@ import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fa
 import { JwtVerifier } from "@aegispulse/ts-platform/auth";
 import { buildVersion } from "@aegispulse/ts-platform/build-info";
 import { ConfigError, loadConfig } from "@aegispulse/ts-platform/config";
-import { HealthRegistry, Lifecycle } from "@aegispulse/ts-platform/health";
+import { connectWithRetry, HealthRegistry, Lifecycle } from "@aegispulse/ts-platform/health";
 import { createHttpServer } from "@aegispulse/ts-platform/http";
 import { createLogger } from "@aegispulse/ts-platform/logging";
 import { startTelemetry } from "@aegispulse/ts-platform/telemetry";
@@ -19,6 +19,8 @@ import { FilesClient } from "./clients/files.client.js";
 import { IngestionClient } from "./clients/ingestion.client.js";
 import { RegistryClient } from "./clients/registry.client.js";
 import { configSchema, JSON_BODY_LIMIT, PORT, SERVICE, type Config } from "./config.js";
+import { createGatewayFeed } from "./stream/feed.js";
+import { StreamHub } from "./stream/streams.js";
 
 export async function createGateway(
   config: Config,
@@ -31,11 +33,12 @@ export async function createGateway(
   events: EventsClient = new EventsClient(config),
   cases: CasesClient = new CasesClient(config),
   intel: DataIntelClient = new DataIntelClient(config),
+  streams: StreamHub = new StreamHub(logger, () => false),
 ): Promise<NestFastifyApplication> {
   const fastify = createHttpServer({ logger, bodyLimit: JSON_BODY_LIMIT, nestManaged: true });
   installBodyParsing(fastify);
   const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule.register({ config, verifier, health, registry, ingestion, files, events, cases, intel }),
+    AppModule.register({ config, verifier, health, registry, ingestion, files, events, cases, intel, streams }),
     new FastifyAdapter(fastify as never),
     { logger: false, bodyParser: false },
   );
@@ -66,10 +69,37 @@ async function main(): Promise<void> {
   const events = new EventsClient(config);
   const cases = new CasesClient(config);
   const intel = new DataIntelClient(config);
-  const app = await createGateway(config, verifier, health, logger, registry, ingestion, files, events, cases, intel);
+  // FR-SSE-01: the per-pod feed; streams are refused (503) while it is not ready.
+  let feedReady = (): boolean => false;
+  const streams = new StreamHub(logger, () => feedReady());
+  const feed = createGatewayFeed(config.AMQP_URL, logger, streams);
+  feedReady = feed.ready;
+  await connectWithRetry("rabbitmq", () => feed.client.init(), { logger });
+  health.addCheck("rabbitmq", async () => {
+    if (!feed.ready()) throw new Error(`amqp feed is ${feed.client.state}`);
+  });
+  const app = await createGateway(
+    config,
+    verifier,
+    health,
+    logger,
+    registry,
+    ingestion,
+    files,
+    events,
+    cases,
+    intel,
+    streams,
+  );
   await app.listen({ host: "0.0.0.0", port: PORT });
   lifecycle
+    // NFR-11: end every stream with a shutdown frame first, then stop HTTP, then the feed.
+    .onShutdown("http", "sse", () => {
+      streams.shutdown();
+      return Promise.resolve();
+    })
     .onShutdown("http", "nest", () => app.close())
+    .onShutdown("consumers", "sse-feed", () => feed.client.close({ drainTimeoutMs: 2_000 }))
     .onShutdown("pools", "registry", () => registry.close())
     .onShutdown("pools", "ingestion", () => ingestion.close())
     .onShutdown("pools", "files", () => files.close())

@@ -23,3 +23,5 @@ svc_doc_extraction aegispulse.dlx ^doc\. .*
 svc_data_intel aegispulse.intelligence ^(intel\.drift\.detected|intel\.eval\.completed|intel\.rollup\.completed|notification\.requested)$ .*
 svc_data_intel aegispulse.retry ^intel\. .*
 svc_data_intel aegispulse.dlx ^intel\. .*
+svc_gateway aegispulse.domain ^$ ^(case\.#|risk\.evaluation\.recorded)$
+svc_gateway aegispulse.enrichment ^$ ^(classification\.finalized|doc\.extraction\.#|file\.status\.changed)$

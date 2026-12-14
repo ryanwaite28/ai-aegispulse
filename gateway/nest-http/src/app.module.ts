@@ -14,6 +14,7 @@ import {
   INGESTION,
   JWT_VERIFIER,
   REGISTRY,
+  STREAM_HUB,
 } from "./config.js";
 import type { CasesClient } from "./clients/cases.client.js";
 import type { DataIntelClient } from "./clients/data-intel.client.js";
@@ -26,6 +27,8 @@ import { JwtAuthGuard } from "./common/guards/jwt-auth.guard.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { OpenApiModule } from "./modules/openapi/openapi.module.js";
 import { RegistryRoutesModule } from "./modules/registry.module.js";
+import { StreamModule } from "./stream/stream.module.js";
+import type { StreamHub } from "./stream/streams.js";
 
 @Module({})
 export class AppModule {
@@ -39,11 +42,12 @@ export class AppModule {
     events: EventsClient;
     cases: CasesClient;
     intel: DataIntelClient;
+    streams: StreamHub;
   }): DynamicModule {
     return {
       module: AppModule,
       global: true,
-      imports: [HealthModule, OpenApiModule, RegistryRoutesModule],
+      imports: [HealthModule, OpenApiModule, RegistryRoutesModule, StreamModule],
       providers: [
         { provide: CONFIG, useValue: deps.config },
         { provide: JWT_VERIFIER, useValue: deps.verifier },
@@ -54,10 +58,11 @@ export class AppModule {
         { provide: EVENTS, useValue: deps.events },
         { provide: CASES, useValue: deps.cases },
         { provide: DATA_INTEL, useValue: deps.intel },
+        { provide: STREAM_HUB, useValue: deps.streams },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_FILTER, useClass: ErrorEnvelopeFilter },
       ],
-      exports: [CONFIG, JWT_VERIFIER, HEALTH, REGISTRY, INGESTION, FILES, EVENTS, CASES, DATA_INTEL],
+      exports: [CONFIG, JWT_VERIFIER, HEALTH, REGISTRY, INGESTION, FILES, EVENTS, CASES, DATA_INTEL, STREAM_HUB],
     };
   }
 }

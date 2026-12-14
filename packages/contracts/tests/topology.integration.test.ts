@@ -1,8 +1,11 @@
 // Real RabbitMQ 4 via Testcontainers (no broker mocks — PROJECT.md §12 rule 10).
 import { RabbitMQContainer, type StartedRabbitMQContainer } from "@testcontainers/rabbitmq";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import amqp from "amqplib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assertTopology } from "../scripts/topology-assert.js";
+import { contractsRoot } from "../src/schemas.js";
 import { loadTopology } from "../src/topology.js";
 
 describe("topology-assert against RabbitMQ 4 (FR-MSG-01, ADR-0003)", () => {
@@ -83,5 +86,36 @@ describe("topology-assert against RabbitMQ 4 (FR-MSG-01, ADR-0003)", () => {
     await ch.purgeQueue("orchestrator.txn.q.retry.1s");
     await ch.purgeQueue("orchestrator.txn.q.retry.30s");
     await conn.close();
+  });
+
+  it("L-3: svc_gateway may bind its SSE queue to its contract keys only (generated grants)", async () => {
+    await assertTopology(url, false);
+    const ctl = async (...args: string[]): Promise<string> => {
+      const r = await broker.exec(["rabbitmqctl", ...args]);
+      expect(r.exitCode, `rabbitmqctl ${args.join(" ")}: ${r.output}`).toBe(0);
+      return r.output;
+    };
+    const grant = (file: string): string[][] =>
+      readFileSync(join(contractsRoot, "generated", "broker", file), "utf8")
+        .split("\n")
+        .filter((l) => l.startsWith("svc_gateway "))
+        .map((l) => l.split(" "));
+    await ctl("add_user", "svc_gateway", "l3-probe-password");
+    for (const [, configure, write, read] of grant("vhost-permissions.txt")) {
+      await ctl("set_permissions", "-p", "/", "svc_gateway", configure ?? "^$", write ?? "^$", read ?? "^$");
+    }
+    for (const [, exchange, write, read] of grant("topic-permissions.txt")) {
+      await ctl("set_topic_permissions", "-p", "/", "svc_gateway", exchange ?? "", write ?? "^$", read ?? "^$");
+    }
+    expect(await ctl("list_topic_permissions", "-p", "/")).toContain("svc_gateway");
+    const asGateway = `amqp://svc_gateway:l3-probe-password@${broker.getHost()}:${String(broker.getMappedPort(5672))}`;
+    const conn = await amqp.connect(asGateway);
+    const ch = await conn.createChannel();
+    const q = await ch.assertQueue("gateway.sse.l3-probe", { exclusive: true, autoDelete: true });
+    await ch.bindQueue(q.queue, "aegispulse.domain", "case.#");
+    await ch.bindQueue(q.queue, "aegispulse.enrichment", "file.status.changed");
+    ch.on("error", () => undefined);
+    await expect(ch.bindQueue(q.queue, "aegispulse.domain", "#")).rejects.toThrow(/ACCESS_REFUSED/);
+    await conn.close().catch(() => undefined);
   });
 });

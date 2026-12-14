@@ -36,6 +36,7 @@ import {
 } from "./producers.js";
 
 export * from "./producers.js";
+export * from "./feed.js";
 
 export type AegisAmqpClient = RabbitMQClient<QueueName, ExchangeName, string>;
 export type AegisDelivery = RmqEventMessage<unknown, QueueName, ExchangeName, string>;

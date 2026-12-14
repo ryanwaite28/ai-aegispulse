@@ -10,8 +10,14 @@ replacements:
       - select: { kind: Ingress, name: aegispulse-api }
         fieldPaths: ["metadata.annotations.[nginx.ingress.kubernetes.io/limit-rps]"]
         options: { create: true }
+      - select: { kind: Ingress, name: aegispulse-api-stream }
+        fieldPaths: ["metadata.annotations.[nginx.ingress.kubernetes.io/limit-rps]"]
+        options: { create: true }
   - source: { kind: ConfigMap, name: aegispulse-edge-options, fieldPath: data.apiLimitBurstMultiplier }
     targets:
       - select: { kind: Ingress, name: aegispulse-api }
+        fieldPaths: ["metadata.annotations.[nginx.ingress.kubernetes.io/limit-burst-multiplier]"]
+        options: { create: true }
+      - select: { kind: Ingress, name: aegispulse-api-stream }
         fieldPaths: ["metadata.annotations.[nginx.ingress.kubernetes.io/limit-burst-multiplier]"]
         options: { create: true }

@@ -62,6 +62,11 @@ patches:
       - op: replace
         path: /spec/rules/0/host
         value: aegispulse-api.localhost
+  - target: { kind: Ingress, name: aegispulse-api-stream }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: aegispulse-api.localhost
   - target: { kind: Ingress, name: aegispulse-objects }
     patch: |-
       - op: replace

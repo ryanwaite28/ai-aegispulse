@@ -44,6 +44,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-26 | Job cache for the `aegis-build` runner (ADR-0015 addendum 2026-12-07): apply `deploy/bootstrap/gitlab-runner-build/cache.yaml` (a 40 Gi local-path PVC and a weekly prune CronJob in `gitlab-runner`), then upgrade the `gitlab-runner-build` release (`cache_dir` and the PVC mount) | Phase 10: pipeline duration, the Trivy scan reuse of slice 10e | cluster admin | **DONE** 2026-12-08: applied by the owner (PVC, prune CronJob, runner revisions 3 and 4 with `helper_memory_limit = "2Gi"`); verified in pipeline 172 (`Successfully extracted cache`, 15 scans green, scan results reused) |
 | MB-27 | Anthropic API key for the optional adjudicator: a workspace with a monthly spend limit, its key in Infisical AegisPulse Dev as `ANTHROPIC_API_KEY` | Phase 12 slice 12b2, dev opt-in only (nothing else waits for it) | Anthropic Console owner, Infisical admin | **OPEN** (optional) |
 | MB-28 | ntfy for notifications (self-hosted, owner decision 2026-12-11): users, a publisher token per environment in Infisical as `NTFY_TOKEN`, the phone subscribed | Phase 14 slice 14a; possible only after Phase 18 deploys ntfy in the cluster | ntfy admin (owner), Infisical admin | **OPEN** (after Phase 18) |
+| MB-29 | Gateway broker access for SSE (Phase 17 slice 17a, FR-SSE-01): write `/gateway/AMQP_URL` with the seeder's `--references` run, and re-run MB-09 `topic` for the new `svc_gateway` read limits (ADR-0018 L-3) | the 17a dev deploy: without `AMQP_URL` the gateway does not start | Infisical admin, RabbitMQ admin (owner) | **OPEN** |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -140,6 +141,20 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-29 — Gateway broker access for SSE (Phase 17 slice 17a)
+**Why:**
+- The gateway now consumes a per-pod feed for `GET /v1/stream` (FR-SSE-01). It connects as `svc_gateway` (dev: `svc_gateway-dev`) with `AMQP_URL` from the Infisical folder `/gateway`, which the seeder composes from `/rabbitmq/RABBITMQ_PASSWORD_GATEWAY` (a reference: no secret is copied). The gateway refuses to start without it, so the 17a commit is pushed only after this step.
+- The broker user already exists (MB-09 users created every principal). The new part is its topic permissions: `svc_gateway` may bind its SSE queue to its contract keys only (ADR-0018 re-review L-3).
+
+**Steps** (dev, then prod; `P` and the broker host as in MB-09 and infisical.md):
+1. From the MB-03 shell: `uv run python -I scripts/infisical/seed.py --env dev --references --broker-host rabbitmq.rabbitmq.svc.cluster.local:5672`. It rewrites the reference keys only and prints names, never values.
+2. Topic permissions: with the management API port-forwarded as in MB-09, `RABBITMQ_ADMIN_USER=<admin user> RABBITMQ_ADMIN_PASSWORD=<admin password> infisical run --projectId P --env=dev --path=/rabbitmq -- deploy/bootstrap/30-rabbitmq-grants.sh dev topic`.
+3. Prod the same way with `--env prod` (the seeder asks you to type `prod`), when prod is next deployed.
+
+**Report back:** the seeder's summary line and "MB-29 topic done for dev". Never a value.
+
+**Verify** (agent, read-only): `/gateway/AMQP_URL` exists in AegisPulse Dev (name only); `rabbitmqctl list_topic_permissions -p aegispulse-dev` shows the two `svc_gateway-dev` lines of `packages/contracts/generated/broker/topic-permissions.txt`.
 
 ## MB-28 — ntfy topic and token for notifications (Phase 14; done after Phase 18 installs ntfy)
 **Owner decision, 2026-12-11:** ntfy is self-hosted in the cluster (not the public ntfy.sh server). Phase 18 deploys it with access control on (unknown users denied). This step cannot be done before that deployment exists.

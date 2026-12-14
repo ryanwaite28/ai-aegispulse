@@ -46,6 +46,35 @@ spec:
                   number: 8080
 
 ---
+# FR-SSE-01 / §5.9: the SSE path on its own Ingress, so only it gets unbuffered proxying and hour-long reads (an
+# Ingress's annotations apply to all its paths). Same host and backend as aegispulse-api; the longest path wins.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aegispulse-api-stream
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 1k
+spec:
+  ingressClassName: nginx-external
+  rules:
+    - host: API_HOST
+      http:
+        paths:
+          - path: /v1/stream
+            pathType: Exact
+            backend:
+              service:
+                name: aegispulse-gateway
+                port:
+                  number: 8080
+
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

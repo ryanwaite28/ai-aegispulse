@@ -16,6 +16,7 @@ export const configSchema = platformEnvSchema.extend(authEnvSchema.shape).extend
   EVENTS_URL: z.url().default("http://events:8083"),
   CASES_URL: z.url().default("http://cases:8085"),
   DATA_INTEL_URL: z.url(), // FR-INTEL-05 reads; no default in code (S5332)
+  AMQP_URL: z.string().regex(/^amqps?:\/\//, "must be an amqp(s) URL"), // FR-SSE-01 feed as svc_gateway (secret)
 });
 export type Config = z.output<typeof configSchema>;
 
@@ -28,6 +29,7 @@ export const FILES = Symbol("FILES");
 export const EVENTS = Symbol("EVENTS");
 export const CASES = Symbol("CASES");
 export const DATA_INTEL = Symbol("DATA_INTEL");
+export const STREAM_HUB = Symbol("STREAM_HUB");
 
 /** §6.5 per-call timeouts: registry 1 s is too short for Argon2id actions (queued up to 10 s by the registry). */
 export const REGISTRY_TIMEOUT_MS = 3_000;

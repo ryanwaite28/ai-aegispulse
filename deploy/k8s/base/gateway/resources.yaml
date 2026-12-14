@@ -98,6 +98,12 @@ spec:
                 secretKeyRef:
                   name: aegispulse-gateway-secrets
                   key: SERVICE_CLIENT_SECRET
+            # FR-SSE-01 per-pod feed as svc_gateway (Infisical /gateway/AMQP_URL, a reference to rabbitmq's password)
+            - name: AMQP_URL
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-gateway-secrets
+                  key: AMQP_URL
           resources:
             requests:
               cpu: 100m
@@ -194,6 +200,14 @@ spec:
       ports:
         - protocol: TCP
           port: 5080
+    # FR-SSE-01: the per-pod SSE feed (the shared broker of the platform layer, as every consuming runtime)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rabbitmq
+      ports:
+        - protocol: TCP
+          port: 5672
   ingress:
     - from:
         - namespaceSelector:

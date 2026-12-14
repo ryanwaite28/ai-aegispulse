@@ -13,6 +13,20 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- FR-SSE-01/02 (Phase 17 slice 17a): `GET /v1/stream`, live projections of case, file, classification, extraction and risk-evaluation events ([spec](docs/specs/FR-SSE-01-02-streaming.md)).
+  - The gateway consumes a per-pod exclusive, auto-delete queue `gateway.sse.{hostname}`. The topology contract defines it; the new kit module `amqp/feed.ts` declares it, also after a reconnect. Deliveries are acked on receipt, and the kit's ADR-0018 producer check applies.
+  - Streams filter by tenant and never carry RESTRICTED events. Projections hold ids, status, severity and timestamps only: no scores, factors, excerpts or names.
+  - Limits: heartbeat every 15 s, idle timeout 1 h, 5 streams per user per gateway pod (429 `STREAM_LIMIT`), and 503 while the feed is down. A client with more than 1 MiB of unsent output misses frames.
+  - On shutdown, every stream gets a final `shutdown` frame. Frames that carry no event echo the client's `Last-Event-ID`.
+  - ADR-0018 re-review L-3: the broker grants are generated so that `svc_gateway` may bind only its contract keys on `aegispulse.domain` and `aegispulse.enrichment`, and publish nothing there.
+  - Ingress `aegispulse-api-stream` for `/v1/stream`: buffering off, 3600 s timeouts, the edge rate limit.
+  - The gateway reads `AMQP_URL`. The secrets catalog reference is `gateway/AMQP_URL`, and compose sets it.
+  - New manual step 🛑 MB-29: write the gateway's `AMQP_URL` and re-apply the topic grants before this deploys to dev.
+  - Verified locally:
+    - unit: gateway stream 13, contracts topology 10;
+    - integration on RabbitMQ 4: the feed client, and the L-3 refusal of `#`;
+    - compose E2E: `stream.e2e.test.ts` 2/2 (two tenants see only their own events; the sixth stream gets 429). The local broker lists the queue as exclusive and auto-delete, with the five bindings.
+  - Not yet: dev (after MB-29), and the Cloudflare tunnel check.
 - FR-EVAL-02 / FR-INTEL-05 (Phase 16 slice 16e2): evaluation run history ([spec §2.6](docs/specs/FR-EVAL-01-04-evaluation.md)).
   - data-intel: migration V8 `analytics.eval_runs` (platform-level, append-only for `svc_analytics`); `recordEvalRun` is idempotent by run key and component (201 new, 200 with the stored run; the first record wins, also under concurrent posts) and emits `intel.eval.completed` through the outbox; `listEvalRuns` pages newest first for ANALYST, TENANT_ADMIN and PLATFORM_ADMIN.
   - Gateway: `GET /v1/intel/eval-runs` and the new `POST /v1/intel/eval-runs` (PLATFORM_ADMIN, §8.3 amended). The TS kit's `InternalServiceClient.invokeWithStatus` returns the service's 2xx status, so the gateway keeps 201/200.
