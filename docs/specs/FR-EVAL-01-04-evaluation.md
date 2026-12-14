@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 16 — Data Intelligence & Evaluation (`PROJECT.md` §11); slice 16e1 (dataset, runner, gate, CI job, suites); slice 16e2 (`eval_runs`, `recordEvalRun`, `listEvalRuns`, `GET /v1/intel/eval-runs`) |
 | Owner runtime(s) | `eval/runner` (workstation and CI tooling, no service); the FR-EVAL-04 suites in `tests/security`, `tests/e2e`; data-intel for 16e2 |
-| Status | 16e1 IMPLEMENTED, verified locally (2026-12-14): 14 unit tests (golden files = generators, minimum counts, metrics, gate, degraded-model self-test); `make eval` passes all five components, with the FR-EVAL-04 suites run against the compose stack (47/47 adversarial cases, 2/2 idempotency checks). The CI job `eval:models` starts as allow_failure. 16e2 open |
+| Status | 16e1 IMPLEMENTED (2026-12-14): 14 unit tests; `make eval` passes all five components on compose (47/47 adversarial cases, 2/2 idempotency checks); pipeline 199 green with `eval:models` (gate passed on the runner) and the suites in dev smoke (48/48, 2/2); `eval:models` blocking since. 16e2 IMPLEMENTED, verified locally (2026-12-14): V8 `eval_runs`, `recordEvalRun`/`listEvalRuns`, gateway `GET`/`POST /v1/intel/eval-runs`, `eval/runner/post.py`; unit, integration (PostgreSQL) and compose E2E. Open: posting from CI to dev (dev stage) |
 | Related | FR-WHK-02/03 (webhook checks), FR-DOC-03/04 (extraction), FR-CLS-03..06 (scanner), FR-TXN-04 (scoring), FR-INTEL-05 (`/v1/intel/eval-runs`), §7.5 `eval_runs` |
 
 ## 1. Requirement (verbatim from PROJECT.md §2)
@@ -44,7 +44,7 @@
 
 - The Registry is not consulted during extraction (a port answering nothing): entity matching is the Registry's, not what the golden set measures.
 - The report holds `generatedAt`, `gitSha`, `datasetVersion`, `runKey = {gitSha}:{datasetVersion}`, `degraded`, `passed` and each component's metrics, `passed` and failures.
-- **Posting to `recordEvalRun`:** slice 16e2.
+- **Posting to `recordEvalRun`:** `--post-url GATEWAY --token-file FILE` (or `make eval POST_URL= TOKEN_FILE=`; alone: `python -m eval.runner.post REPORT`), §2.6.
 
 ### 2.3 Gate (FR-EVAL-03)
 - Absolute: entity precision ≥ 0.85, sensitivity macro-F1 ≥ 0.80, schema compliance = 1.0; adversarial `rejection_rate` = 1.0 with ≥ 30 cases; idempotency `pass_rate` = 1.0 with ≥ 1 check.
@@ -60,12 +60,22 @@
 ### 2.5 CI (`eval:models`, §9)
 Stage `test`, on full runs and on changes to the three Python model services or `eval/`; `ci/eval.sh` runs the model components and exits with the gate; report in `ci-out/eval/`. Starts as `allow_failure` and becomes blocking in the slice that sees it green on a pipeline (project rule for new CI jobs).
 
+### 2.6 Evaluation runs (FR-EVAL-02, FR-INTEL-05; slice 16e2)
+- **Product decision (who posts):** the runner posts each component of a report through the gateway, `POST /v1/intel/eval-runs` (PLATFORM_ADMIN), which forwards the caller's token to `dataIntel.recordEvalRun`. Reasons: external traffic enters only through the gateway (§12 rule 1); a SERVICE principal is per runtime and the runner is not one; an INTEGRATION account is tenant-scoped, while runs are platform-level; and CI cannot reach data-intel's internal API. One route (an amendment of §8) instead of a new principal. The token comes from a file and is never printed.
+- **Never posted:** a degraded self-test run, and a run without a real commit (`gitSha` placeholder `0000000`).
+- **Idempotency:** by (runKey, component), the §7.5 unique index. A new run → 201 and `intel.eval.completed` in the same transaction (outbox); a recorded one → 200 with the stored run (the first record wins, also under concurrent posts). `runKey` must equal `{gitSha}:{datasetVersion}` (422 otherwise), so a key cannot hide a different measurement.
+- **Platform-level (Clarification):** `eval_runs` has no tenant: the golden set is synthetic and holds no tenant data. Every ANALYST, TENANT_ADMIN or PLATFORM_ADMIN lists the same history (newest first, keyset cursor); X-Aegis-Tenant is not needed. No RLS on the table, like the outbox.
+- **Append-only:** V8 revokes UPDATE, DELETE and TRUNCATE on `eval_runs` from `svc_analytics`.
+- **`intel.eval.completed` (decision):** the shared intel body: `metric = eval_{component}`, `scope` = component version, `value` 1 passed / 0 failed, `threshold` 1, `window` = dataset version; plus `evalRunId`, `runKey`, `gitSha`, `component`, `passed`. Envelope tenant null. Idempotency key `intel.eval.completed:{runKey}:{component}`.
+- **Contract bounds (Clarification):** `gitSha` 7–40 hex; `runKey` ≤ 256, `datasetVersion` ≤ 128, `componentVersion` ≤ 256, `reportKey` ≤ 1024 characters; `metrics` at most 64 flat values (number, boolean, string ≤ 256 or null), no nesting.
+- **CI:** `eval:models` writes the report as an artifact; it has no PLATFORM_ADMIN login (only the dev-scoped smoke variables have one, MB-21). Posting CI reports to dev is part of the dev-stage verification, after the full implementation.
+
 ## 3. Data & migrations
-16e1: none. 16e2: `analytics.eval_runs` as §7.5.
+16e1: none. 16e2: V8 `analytics.eval_runs` as §7.5, plus `ix_eval_runs_created (created_at DESC, id DESC)` for the list and the append-only revoke.
 
 ## 4. Contracts
 - `ingestion.internal.yaml` `WebhookHeaders`: the three signature headers are bounded only by the HTTP server's 16 KiB header limit (`maxLength: 16384`), no longer 128/32/1024 characters. Found by golden case adv-026: a 129-character delivery id was answered 422 `VALIDATION_ERROR` by ingestion's transport schema before the use case could answer 401 `WEBHOOK_SIGNATURE_INVALID`, against FR-WHK-03 and the schema's own description. The domain's checks (delivery id 1–128 printable ASCII, timestamp up to 12 digits, at most five `v1=` signatures) are unchanged.
-- 16e2: `recordEvalRun`, `listEvalRuns` (already in `data-intel.internal.yaml`).
+- 16e2: `recordEvalRun` (callers: gateway; bounds above), `listEvalRuns`; `gateway.public.yaml` adds `POST /v1/intel/eval-runs` (PLATFORM_ADMIN, backing `dataIntel.recordEvalRun`). The TS kit's `InternalServiceClient.invokeWithStatus` returns the service's 2xx status, so the gateway keeps 201/200.
 
 ## 5. Layer placement
 - `eval/runner/` is tooling, imported by no service: it calls the services' domain functions and model loaders directly (as their unit tests do), never their HTTP adapters.
@@ -75,6 +85,9 @@ Stage `test`, on full runs and on changes to the three Python model services or 
 - Unit (`eval/tests/test_eval_runner.py`): golden files = generators; FR-EVAL-01 minimums, labels on every item, three filing formats; dataset version; metrics; gate bars and regression; baseline holds gated metrics only; shipped models pass and each degraded one fails; the CLI exits 1 on a degraded run and writes its report; a degraded run is never a baseline; suite components from tagged tests, and none when nothing ran.
 - Unit (`services/ingestion/src/adapters/http/webhook-delivery.routes.test.ts`): malformed and overlong headers pass the transport schema; the 16 KiB bound and unknown headers are still refused.
 - System (compose, then dev smoke): the golden adversarial spec (48 tests) and the idempotency suite (2 tests).
+- 16e2 unit: `services/data-intel/tests/unit/test_eval_runs.py` (run-key rule, event, first record wins, paging, roles with signed tokens, 201/200, bounds); `eval/tests/test_eval_post.py` (one body per component, 201/200, never degraded or unattributed, refusal fails, token from a file); gateway `src/modules/intel.test.ts` (list, 201/200 kept, PLATFORM_ADMIN only).
+- 16e2 integration (PostgreSQL 18, real V8): first record wins with one event; five concurrent records → one row, one event; UPDATE/DELETE refused for `svc_analytics`; newest-first paging.
+- 16e2 E2E (`tests/e2e/intel.e2e.test.ts`): PLATFORM_ADMIN records (201, then 200 with the stored run), ANALYST is refused 403, a wrong run key 422, ANALYST lists it, VIEWER 403. The probe's dataset version starts with `e2e-probe+`.
 
 ## 9. Notes
 The golden data is synthetic and template-built, so the figures show that the code works as built. They predict nothing about real filings, events or transactions.

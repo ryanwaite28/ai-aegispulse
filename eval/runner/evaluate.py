@@ -24,6 +24,10 @@ text or transactions.
 
     uv run python -m eval.runner.evaluate [--components EXTRACTION,SCANNER,SCORING] [--suite-report FILE]
         [--git-sha SHA] [--out DIR] [--baseline FILE] [--write-baseline] [--degrade COMPONENT]
+        [--post-url GATEWAY --token-file FILE]
+
+With ``--post-url`` the report is also posted to data-intel ``recordEvalRun`` through the gateway
+(``eval/runner/post.py``; a PLATFORM_ADMIN token from ``--token-file``).
 """
 
 import argparse
@@ -39,7 +43,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from eval.runner import build_labels, gate, metrics
+from eval.runner import build_labels, gate, metrics, post
 
 EVAL = Path(__file__).resolve().parents[1]
 BASELINE = EVAL / "baseline.json"
@@ -338,6 +342,8 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("--baseline", type=Path, default=BASELINE)
     parser.add_argument("--write-baseline", action="store_true", help="record this run's metrics as the baseline")
     parser.add_argument("--degrade", choices=MODEL_COMPONENTS, help="self-test: evaluate a deliberately broken model")
+    parser.add_argument("--post-url", help="gateway base URL: post the report to recordEvalRun (FR-EVAL-02)")
+    parser.add_argument("--token-file", type=Path, help="file holding a PLATFORM_ADMIN access token (with --post-url)")
     args = parser.parse_args(argv[1:])
     components = [c.strip() for c in args.components.split(",") if c.strip()]
     unknown = set(components) - set(MODEL_COMPONENTS)
@@ -345,6 +351,8 @@ def main(argv: Sequence[str]) -> int:
         parser.error(f"unknown components: {sorted(unknown)}")
     if args.write_baseline and args.degrade:
         parser.error("a degraded run is never a baseline")
+    if (args.post_url is None) != (args.token_file is None):
+        parser.error("--post-url and --token-file go together")
 
     results = asyncio.run(run_models(components, args.degrade))
     if args.suite_report is not None:
@@ -368,6 +376,13 @@ def main(argv: Sequence[str]) -> int:
         for failure in r.failures:
             print(f"  - {failure}")
     print(f"eval: dataset {body['datasetVersion']}, report {path}, gate {'passed' if body['passed'] else 'FAILED'}")
+    if args.post_url is not None:
+        try:
+            for component, status in post.post_report(body, args.post_url, post.read_token(args.token_file)):
+                print(f"eval post [{component}]: {'recorded' if status == 201 else 'already recorded'}")
+        except post.PostError as e:
+            print(f"eval post: {e}", file=sys.stderr)
+            return 1
     return 0 if body["passed"] else 1
 
 

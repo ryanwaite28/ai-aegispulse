@@ -326,7 +326,6 @@ test:python:
 eval:models:
   <<: *python
   stage: test
-  allow_failure: true
   rules:
     - !reference [.full-run, rules]
     - changes:

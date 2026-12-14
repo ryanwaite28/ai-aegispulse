@@ -4901,6 +4901,79 @@ paths:
         - RATE_LIMITED
         - BAD_REQUEST
         - VALIDATION_ERROR
+    post:
+      operationId: recordEvalRun
+      summary: Record an evaluation run
+      description: "One component's result of a golden-dataset evaluation (FR-EVAL-02), posted by the evaluation runner (`make eval POST_URL=…`, spec FR-EVAL-01-04). Idempotent by (runKey, component): 201 when created, 200 with the stored run when it already exists. PLATFORM_ADMIN only: evaluation runs are platform-level."
+      tags:
+        - Intelligence
+      security:
+        - bearerJwt: []
+      parameters:
+        - $ref: ./components/common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./data-intel.internal.yaml#/components/schemas/EvalRunInput
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    $ref: ./data-intel.internal.yaml#/components/schemas/EvalRun
+                  meta:
+                    $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    $ref: ./data-intel.internal.yaml#/components/schemas/EvalRun
+                  meta:
+                    $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+        "400":
+          $ref: ./components/common.yaml#/components/responses/BadRequest
+        "401":
+          $ref: ./components/common.yaml#/components/responses/Unauthorized
+        "403":
+          $ref: ./components/common.yaml#/components/responses/Forbidden
+        "422":
+          $ref: ./components/common.yaml#/components/responses/ValidationError
+        "429":
+          $ref: ./components/common.yaml#/components/responses/RateLimited
+        "500":
+          $ref: ./components/common.yaml#/components/responses/InternalError
+        "503":
+          $ref: ./components/common.yaml#/components/responses/DependencyUnavailable
+      x-aegis-roles:
+        - PLATFORM_ADMIN
+      x-aegis-backing-action:
+        - dataIntel.recordEvalRun
+      x-aegis-fr:
+        - FR-EVAL-02
+      x-aegis-error-codes:
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - DEPENDENCY_UNAVAILABLE
+        - INTERNAL_ERROR
+        - RATE_LIMITED
+        - BAD_REQUEST
+        - VALIDATION_ERROR
   /v1/ops/dead-letters:
     get:
       operationId: listDeadLetters

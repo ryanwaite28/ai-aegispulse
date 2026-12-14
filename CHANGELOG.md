@@ -13,6 +13,14 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+- FR-EVAL-02 / FR-INTEL-05 (Phase 16 slice 16e2): evaluation run history ([spec §2.6](docs/specs/FR-EVAL-01-04-evaluation.md)).
+  - data-intel: migration V8 `analytics.eval_runs` (platform-level, append-only for `svc_analytics`); `recordEvalRun` is idempotent by run key and component (201 new, 200 with the stored run; the first record wins, also under concurrent posts) and emits `intel.eval.completed` through the outbox; `listEvalRuns` pages newest first for ANALYST, TENANT_ADMIN and PLATFORM_ADMIN.
+  - Gateway: `GET /v1/intel/eval-runs` and the new `POST /v1/intel/eval-runs` (PLATFORM_ADMIN, §8.3 amended). The TS kit's `InternalServiceClient.invokeWithStatus` returns the service's 2xx status, so the gateway keeps 201/200.
+  - `eval/runner/post.py` and `make eval POST_URL= TOKEN_FILE=`: post a report's components through the gateway with a PLATFORM_ADMIN token read from a file. Degraded and unattributed runs are never posted.
+  - Contract: `EvalRunInput` bounds (`gitSha` 7–40 hex, string lengths, at most 64 flat metric values); `runKey` must equal `{gitSha}:{datasetVersion}`.
+  - Decision: runs are posted through the gateway, not with a new service principal: the runner is not a runtime, INTEGRATION accounts are tenant-scoped, and external traffic enters only through the gateway.
+  - Verified locally: data-intel unit (7) and integration against PostgreSQL 18 (4 new; 14/14), runner post tests (4), gateway route tests (6/6), and compose E2E `intel.e2e.test.ts` 3/3 (with the event relayed: outbox row SENT). Not yet: posting the pipeline's reports to dev (dev stage; `eval:models` has no PLATFORM_ADMIN login).
+- CI: `eval:models` is blocking. Pipeline 199 (dd4f10b) ran it green: gate passed on dataset `golden-v2+b8f349304044`. The same pipeline ran the FR-EVAL-04 suites green in `verify:dev:smoke` (48/48 adversarial, 2/2 idempotency, 482 tests in all).
 - FR-EVAL-01..04 (Phase 16 slice 16e1): the evaluation harness and its gate ([spec](docs/specs/FR-EVAL-01-04-evaluation.md)).
   - Golden set v2: `eval/golden/labels.jsonl` (1,137 labelled items), `eval/golden/VERSION` plus a content hash. Also the 20 ad-hoc filings as PDF, HTML and CSV files (`eval/runner/render_filings.py`) and 47 adversarial or malformed webhook deliveries (`eval/runner/synth_webhooks.py`). Every generator has `--check`.
   - `make eval` runs the shipped extraction, scanner and scoring code over the set and writes `eval/reports/{ts}.json`. It covers entity precision and recall, event-type accuracy, schema compliance, sensitivity macro-F1, severity accuracy, the publisher-vs-algorithm comparison under elevate-only, AUC, recall and false opens at the case threshold, and latency p50/p95. It exits 1 when the gate fails: the FR-EVAL-03 bars, or a regression of more than 3 points against `eval/baseline.json`.
@@ -129,6 +137,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Pipeline 199 (dd4f10b, slice 16e1): success.**
+  - `check:sast` passes with the rewritten 16d queries, and `eval:models` and the smoke suites ran green (see Added).
+  - The three integration jobs failed again with the known signature, and they are allowed to fail (environment). Java: 21/21 at context start. Node: `Container not accessible after 180000ms`, and RabbitMQ `Server startup complete` not received. Python: `Read timed out` on kubedock port 2475. Where test pods run is still the owner's decision (ADR-0015, ADR-0025).
+  - Local `make migrate` with the port override: the migrations apply (analytics V8 `Success`), but the target exits 1 because its readiness wait polls the default gateway and files ports. This is a workstation artefact only.
 - **Pipeline 198 (8528a22, slice 16d).**
   - `check:sast` blocked on two High semgrep findings (bandit B608, SQL from string concatenation) in the slice-16d intel read queries (`db/intel_read.py`). The drift and source-reliability page queries were module constants joined with `+` and chosen at run time. They are now four whole literal queries, each passed to `execute` directly. Behaviour unchanged (the intel-read integration tests, paging included, pass).
   - `report:allure` "no test results" (also pipeline 196): the unit-test jobs were skipped because an earlier-stage gate failed (`check:sast` here, `lint:manifests` in 196), so there was nothing to publish. This follows from the gate failure; it is not a separate defect.

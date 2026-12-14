@@ -1,5 +1,6 @@
 // /v1/intel/* (FR-INTEL-04, FR-INTEL-05): transport only. The gateway checks the contract roles, forwards the caller's
 // token and X-Aegis-Tenant, passes query values through (limit as a number) and returns data-intel's nextCursor.
+// /v1/intel/eval-runs (FR-EVAL-02): POST is PLATFORM_ADMIN only and keeps data-intel's 201 (new) / 200 (recorded).
 import "reflect-metadata";
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -18,6 +19,7 @@ let fake: Server;
 let app: Awaited<ReturnType<typeof createGateway>>;
 let analyst: string;
 let viewer: string;
+let platformAdmin: string;
 let seen: { path: string; auth?: string | undefined; tenant?: string | undefined; body: Record<string, unknown> }[] =
   [];
 
@@ -45,8 +47,9 @@ beforeAll(async () => {
         ...(h("x-aegis-tenant") === undefined ? {} : { tenant: h("x-aegis-tenant") }),
         body: raw === "" ? {} : (JSON.parse(raw) as Record<string, unknown>),
       });
-      const list = req.url !== "/internal/v1/getIntelSummary";
-      res.writeHead(200, { "content-type": "application/json" });
+      const list = req.url !== "/internal/v1/getIntelSummary" && req.url !== "/internal/v1/recordEvalRun";
+      const created = req.url === "/internal/v1/recordEvalRun" && raw.includes('"new"');
+      res.writeHead(created ? 201 : 200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({ data: list ? [{ source: "s" }] : { eventCount: 3 }, meta: list ? { nextCursor: "abc" } : {} }),
       );
@@ -74,6 +77,7 @@ beforeAll(async () => {
   const verifier = new JwtVerifier({ jwks, issuer: config.JWT_ISSUER, audience: config.JWT_AUDIENCE });
   analyst = await sign(privateKey, config, ["ANALYST"]);
   viewer = await sign(privateKey, config, ["VIEWER"]);
+  platformAdmin = await sign(privateKey, config, ["PLATFORM_ADMIN"]);
   const logger = createLogger({
     service: "gateway",
     version: "test",
@@ -130,6 +134,39 @@ describe("intel routes (FR-INTEL-04, FR-INTEL-05)", () => {
 
   it("refuse a role outside the contract before calling data-intel", async () => {
     expect((await get("/v1/intel/drift", viewer)).statusCode).toBe(403);
+    expect(seen).toHaveLength(0);
+  });
+});
+
+function post(url: string, token: string, body: unknown): Promise<{ statusCode: number; json: () => unknown }> {
+  return app
+    .getHttpAdapter()
+    .getInstance()
+    .inject({ method: "POST", url, headers: { authorization: `Bearer ${token}` }, payload: body as object });
+}
+
+describe("evaluation runs (FR-EVAL-02, FR-INTEL-05)", () => {
+  it("FR-INTEL-05 GET /v1/intel/eval-runs lists with the caller's token and the page query", async () => {
+    const r = await get("/v1/intel/eval-runs?limit=5", analyst);
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ meta: { nextCursor: "abc" } });
+    expect(seen).toEqual([{ path: "/internal/v1/listEvalRuns", auth: `Bearer ${analyst}`, body: { limit: 5 } }]);
+  });
+
+  it("FR-EVAL-02 POST /v1/intel/eval-runs keeps data-intel's 201 for a new run and 200 for a recorded one", async () => {
+    const first = await post("/v1/intel/eval-runs", platformAdmin, { runKey: "new" });
+    const again = await post("/v1/intel/eval-runs", platformAdmin, { runKey: "recorded" });
+    expect([first.statusCode, again.statusCode]).toEqual([201, 200]);
+    expect(seen.map((s) => [s.path, s.auth])).toEqual([
+      ["/internal/v1/recordEvalRun", `Bearer ${platformAdmin}`],
+      ["/internal/v1/recordEvalRun", `Bearer ${platformAdmin}`],
+    ]);
+    expect(seen[0]?.body).toEqual({ runKey: "new" });
+  });
+
+  it("FR-EVAL-02 only a PLATFORM_ADMIN may record a run, and the body must be an object", async () => {
+    expect((await post("/v1/intel/eval-runs", analyst, { runKey: "new" })).statusCode).toBe(403);
+    expect((await post("/v1/intel/eval-runs", platformAdmin, [1])).statusCode).toBe(400);
     expect(seen).toHaveLength(0);
   });
 });

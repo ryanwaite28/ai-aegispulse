@@ -133,7 +133,7 @@ export type paths = {
         put?: never;
         /**
          * List evaluation runs
-         * @description Internal action `dataIntel.listEvalRuns`. Requires a JWT: the user token forwarded by the gateway, or a SERVICE token (aud=aegispulse-internal) whose `act[]` includes `listEvalRuns`.
+         * @description Newest first. Evaluation runs are platform-level (synthetic golden set, no tenant data): every ANALYST, TENANT_ADMIN or PLATFORM_ADMIN sees the same history, and X-Aegis-Tenant is not needed. Internal action `dataIntel.listEvalRuns`. Requires a JWT: the user token forwarded by the gateway, or a SERVICE token (aud=aegispulse-internal) whose `act[]` includes `listEvalRuns`.
          */
         post: operations["listEvalRuns"];
         delete?: never;
@@ -153,7 +153,7 @@ export type paths = {
         put?: never;
         /**
          * Record an evaluation run
-         * @description Idempotent by runKey: 201 when created, 200 when the run already exists.
+         * @description Idempotent by (runKey, component): 201 when created, 200 with the stored run when it already exists (the first record wins). Creating a run emits `intel.eval.completed` (outbox). Callers: the gateway's `POST /v1/intel/eval-runs` with a forwarded PLATFORM_ADMIN token (the evaluation runner posts through it, spec FR-EVAL-01-04).
          *
          *     Internal action `dataIntel.recordEvalRun`. Requires a JWT: the user token forwarded by the gateway, or a SERVICE token (aud=aegispulse-internal) whose `act[]` includes `recordEvalRun`.
          */
@@ -275,14 +275,14 @@ export type components = {
             componentVersion: string;
             datasetVersion: string;
             gitSha: string;
-            /** @description precision/recall/f1/etc. */
+            /** @description precision/recall/f1/etc.: flat name → value (the runner's per-component metrics). */
             metrics: {
-                [key: string]: unknown;
+                [key: string]: number | boolean | string | null;
             };
             passed: boolean;
-            /** @description Object-store key of the full report. */
+            /** @description Where the full report is stored (its object-store path). */
             reportKey?: string;
-            /** @description git sha + dataset version; idempotency key. */
+            /** @description git sha + dataset version; idempotency key. Must equal `{gitSha}:{datasetVersion}` (spec FR-EVAL-01-04). */
             runKey: string;
         };
         /** @description date: the UTC day to export (FR-INTEL-06); default the previous UTC day (the nightly job sends none). */

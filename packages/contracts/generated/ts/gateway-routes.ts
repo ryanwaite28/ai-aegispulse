@@ -81,6 +81,7 @@ export const GATEWAY_ROUTES = {
   "getIntelLatency": { method: "GET", path: "/v1/intel/latency", roles: ["ANALYST","TENANT_ADMIN","PLATFORM_ADMIN"], backing: ["dataIntel.getLatency"] },
   "getIntelPrecision": { method: "GET", path: "/v1/intel/precision", roles: ["ANALYST","TENANT_ADMIN","PLATFORM_ADMIN"], backing: ["dataIntel.getPrecision"] },
   "listEvalRuns": { method: "GET", path: "/v1/intel/eval-runs", roles: ["ANALYST","TENANT_ADMIN","PLATFORM_ADMIN"], backing: ["dataIntel.listEvalRuns"] },
+  "recordEvalRun": { method: "POST", path: "/v1/intel/eval-runs", roles: ["PLATFORM_ADMIN"], backing: ["dataIntel.recordEvalRun"] },
   "listDeadLetters": { method: "GET", path: "/v1/ops/dead-letters", roles: ["PLATFORM_ADMIN","TENANT_ADMIN"], backing: ["events.listDeadLetters"] },
   "getDeadLetter": { method: "GET", path: "/v1/ops/dead-letters/{id}", roles: ["PLATFORM_ADMIN","TENANT_ADMIN"], backing: ["events.getDeadLetter"] },
   "replayDeadLetter": { method: "POST", path: "/v1/ops/dead-letters/{id}/replay", roles: ["PLATFORM_ADMIN","TENANT_ADMIN"], backing: ["events.replayDeadLetter"] },

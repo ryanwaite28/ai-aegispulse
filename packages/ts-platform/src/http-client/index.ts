@@ -319,18 +319,17 @@ export class InternalServiceClient<S extends ServiceName> {
     payload: PayloadOf<S, A>,
     options: InvokeOptions = {},
   ): Promise<SuccessEnvelope<R>> {
-    let authorization = options.authorization;
-    if (authorization === undefined && this.serviceToken !== undefined) {
-      authorization = `Bearer ${await this.serviceToken()}`;
-    }
-    const res = await this.http.request<SuccessEnvelope<R>>({
-      method: "POST",
-      path: `/internal/v1/${action}`,
-      body: payload,
-      headers: { ...options.headers, ...(authorization === undefined ? {} : { authorization }) },
-      ...(options.idempotent === undefined ? {} : { idempotent: options.idempotent }),
-    });
-    return res.body;
+    return (await this.send<SuccessEnvelope<R>>(action, payload, options)).body;
+  }
+
+  /** The success envelope with the service's 2xx status (a create that answers 201 new / 200 existing). */
+  async invokeWithStatus<A extends ActionOf<S>, R = unknown>(
+    action: A,
+    payload: PayloadOf<S, A>,
+    options: InvokeOptions = {},
+  ): Promise<{ status: number; envelope: SuccessEnvelope<R> }> {
+    const res = await this.send<SuccessEnvelope<R>>(action, payload, options);
+    return { status: res.status, envelope: res.body };
   }
 
   async invoke<A extends ActionOf<S>, R = unknown>(
@@ -338,18 +337,21 @@ export class InternalServiceClient<S extends ServiceName> {
     payload: PayloadOf<S, A>,
     options: InvokeOptions = {},
   ): Promise<R> {
+    return (await this.send<{ data: R }>(action, payload, options)).body.data;
+  }
+
+  private async send<T>(action: string, payload: unknown, options: InvokeOptions): Promise<HttpResponse<T>> {
     let authorization = options.authorization;
     if (authorization === undefined && this.serviceToken !== undefined) {
       authorization = `Bearer ${await this.serviceToken()}`;
     }
-    const res = await this.http.request<{ data: R }>({
+    return this.http.request<T>({
       method: "POST",
       path: `/internal/v1/${action}`,
       body: payload,
       headers: { ...options.headers, ...(authorization === undefined ? {} : { authorization }) },
       ...(options.idempotent === undefined ? {} : { idempotent: options.idempotent }),
     });
-    return res.body.data;
   }
 
   get breakerState(): "closed" | "open" | "half-open" {

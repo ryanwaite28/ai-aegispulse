@@ -31,9 +31,18 @@ export class DataIntelClient {
     payload: PayloadOf<"dataIntel", A>,
     forward: Forward,
   ): Promise<SuccessEnvelope<R>> {
+    return (await this.callWithStatus<A, R>(action, payload, forward)).envelope;
+  }
+
+  /** As `call`, with data-intel's 2xx status (recordEvalRun: 201 new, 200 already recorded). */
+  async callWithStatus<A extends ActionOf<"dataIntel">, R>(
+    action: A,
+    payload: PayloadOf<"dataIntel", A>,
+    forward: Forward,
+  ): Promise<{ status: number; envelope: SuccessEnvelope<R> }> {
     const headers: Record<string, string> = {};
     if (forward.tenant !== undefined) headers["x-aegis-tenant"] = forward.tenant;
-    return this.api.invokeEnvelope<A, R>(action, payload, {
+    return this.api.invokeWithStatus<A, R>(action, payload, {
       ...(forward.authorization === undefined ? {} : { authorization: forward.authorization }),
       headers,
     });

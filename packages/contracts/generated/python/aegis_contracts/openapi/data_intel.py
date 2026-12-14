@@ -219,21 +219,34 @@ class EvalComponent(StrEnum):
     IDEMPOTENCY = 'IDEMPOTENCY'
 
 
+class Metrics(RootModel[str]):
+    root: str = Field(..., max_length=256)
+
+
 class EvalRunInput(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
     runKey: str = Field(
-        ..., description='git sha + dataset version; idempotency key.', min_length=1
+        ...,
+        description='git sha + dataset version; idempotency key. Must equal `{gitSha}:{datasetVersion}` (spec FR-EVAL-01-04).',
+        max_length=256,
+        min_length=1,
     )
-    gitSha: str = Field(..., min_length=7)
-    datasetVersion: str = Field(..., min_length=1)
+    gitSha: str = Field(..., pattern='^[0-9a-f]{7,40}$')
+    datasetVersion: str = Field(..., max_length=128, min_length=1)
     component: EvalComponent
-    componentVersion: str = Field(..., min_length=1)
-    metrics: dict[str, Any] = Field(..., description='precision/recall/f1/etc.')
+    componentVersion: str = Field(..., max_length=256, min_length=1)
+    metrics: dict[str, float | bool | Metrics | None] = Field(
+        ...,
+        description="precision/recall/f1/etc.: flat name → value (the runner's per-component metrics).",
+        max_length=64,
+    )
     passed: bool
     reportKey: str | None = Field(
-        None, description='Object-store key of the full report.'
+        None,
+        description='Where the full report is stored (its object-store path).',
+        max_length=1024,
     )
 
 

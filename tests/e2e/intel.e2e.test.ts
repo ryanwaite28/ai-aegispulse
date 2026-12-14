@@ -1,5 +1,8 @@
 // FR-INTEL-04 / FR-INTEL-05 through the gateway against the compose stack: an ANALYST reads its tenant's intel
 // summary, drift, disagreement, latency and precision; VIEWER and a tenant header from a non-admin are refused.
+// FR-EVAL-02: a PLATFORM_ADMIN records an evaluation run (201, then 200 for the same run) and an ANALYST lists it. The
+// probe's dataset version starts with `e2e-probe+`, so the (append-only) history shows it as a test record.
+import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { call, world } from "./support/world.js";
 
@@ -37,5 +40,34 @@ describe("intel read APIs over the gateway (FR-INTEL-04, FR-INTEL-05)", () => {
       token: w.token("ANALYST"),
     });
     expect(bad.status).toBe(422);
+  });
+
+  it("FR-EVAL-02 a PLATFORM_ADMIN records an evaluation run once and an ANALYST lists it", async () => {
+    const w = await world();
+    const gitSha = randomBytes(6).toString("hex");
+    const datasetVersion = `e2e-probe+${randomBytes(6).toString("hex")}`;
+    const run = {
+      runKey: `${gitSha}:${datasetVersion}`,
+      gitSha,
+      datasetVersion,
+      component: "IDEMPOTENCY",
+      componentVersion: "system-tests",
+      metrics: { pass_rate: 1, checks: 2 },
+      passed: true,
+    };
+    const first = await call("POST", "/v1/intel/eval-runs", { token: w.pa, body: run });
+    expect(first.status, JSON.stringify(first.body.error)).toBe(201);
+    const again = await call("POST", "/v1/intel/eval-runs", { token: w.pa, body: { ...run, passed: false } });
+    expect(again.status).toBe(200);
+    expect(again.body.data).toMatchObject({ id: first.body.data?.["id"], passed: true });
+    expect((await call("POST", "/v1/intel/eval-runs", { token: w.token("ANALYST"), body: run })).status).toBe(403);
+    const wrongKey = await call("POST", "/v1/intel/eval-runs", { token: w.pa, body: { ...run, runKey: "x" } });
+    expect(wrongKey.status).toBe(422);
+
+    const listed = await call("GET", "/v1/intel/eval-runs?limit=100", { token: w.token("ANALYST") });
+    expect(listed.status, JSON.stringify(listed.body.error)).toBe(200);
+    const runs = listed.body.data as unknown as { runKey: string; component: string }[];
+    expect(runs.filter((r) => r.runKey === run.runKey).map((r) => r.component)).toEqual(["IDEMPOTENCY"]);
+    expect((await call("GET", "/v1/intel/eval-runs", { token: w.token("VIEWER") })).status).toBe(403);
   });
 });

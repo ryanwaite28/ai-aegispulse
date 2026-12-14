@@ -117,8 +117,8 @@ seed: ## Seed demo tenants/entities/watchlists via the API (re-runnable; make up
 	@scripts/dev/seed.sh
 contracts: ## Validate contracts + regenerate TS/Python types (fails in CI on generated drift)
 	@ci/contract.sh
-eval: ## Golden-dataset evaluation + gate (FR-EVAL-02/03): eval/reports/{ts}.json, exit 1 on failure; SUITE_REPORT=<vitest json> adds FR-EVAL-04
-	uv run python -m eval.runner.evaluate --git-sha "$$(git rev-parse HEAD)" $(if $(SUITE_REPORT),--suite-report $(SUITE_REPORT))
+eval: ## Golden-dataset evaluation + gate (FR-EVAL-02/03): eval/reports/{ts}.json, exit 1 on failure; SUITE_REPORT=<vitest json> adds FR-EVAL-04; POST_URL=<gateway> TOKEN_FILE=<PA token file> posts to recordEvalRun
+	uv run python -m eval.runner.evaluate --git-sha "$$(git rev-parse HEAD)" $(if $(SUITE_REPORT),--suite-report $(SUITE_REPORT)) $(if $(POST_URL),--post-url $(POST_URL) --token-file $(TOKEN_FILE))
 eval-suites: ## FR-EVAL-04 adversarial + idempotency suites against the compose stack -> eval/reports/suites.json (for make eval SUITE_REPORT=)
 	@mkdir -p eval/reports
 	scripts/dev/test-e2e.sh security/webhooks-golden.spec.ts e2e/idempotency.e2e.test.ts --reporter=default --reporter=json --outputFile.json=$(CURDIR)/eval/reports/suites.json

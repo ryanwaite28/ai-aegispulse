@@ -18,15 +18,18 @@ from psycopg_pool import AsyncConnectionPool
 from aegis_contracts.topology import ExchangeName, QueueName
 from aegis_intel.adapters.amqp.facts import facts_handler
 from aegis_intel.adapters.http.drift import drift_router
+from aegis_intel.adapters.http.eval_runs import eval_runs_router
 from aegis_intel.adapters.http.export import export_router
 from aegis_intel.adapters.http.intel import intel_router
 from aegis_intel.adapters.http.rollups import rollups_router
 from aegis_intel.config import PORT, SERVICE, Settings
 from aegis_intel.db.drift import PostgresDriftStore
+from aegis_intel.db.eval_runs import PostgresEvalRunStore
 from aegis_intel.db.export import PostgresFactReader
 from aegis_intel.db.facts import PostgresFactStore
 from aegis_intel.db.intel_read import PostgresIntelReader
 from aegis_intel.db.rollups import PostgresRollupStore
+from aegis_intel.service.eval_runs import EvalRunService
 from aegis_intel.service.export_parquet import ExportParquetService
 from aegis_intel.service.intel_queries import IntelQueryService
 from aegis_intel.service.record_fact import RecordFactService
@@ -91,7 +94,7 @@ async def _start(settings: Settings, app: FastAPI, health: HealthRegistry, lifec
     pool: AsyncConnectionPool = AsyncConnectionPool(settings.conninfo(), min_size=1, max_size=8, open=False)
     await connect_with_retry("postgres", lambda: pool.open(wait=True, timeout=5))
     health.add_check("postgres", postgres_ping_check(pool)).add_check(
-        "schema", flyway_version_check(pool, "analytics", "7")
+        "schema", flyway_version_check(pool, "analytics", "8")
     )
     lifecycle.on_shutdown(Stage.POOLS, "postgres", pool.close)
     s3 = boto3.client(
@@ -135,6 +138,8 @@ async def _start(settings: Settings, app: FastAPI, health: HealthRegistry, lifec
     app.include_router(drift_router(verifier, RunDriftChecksService(PostgresDriftStore(pool), version)))
     # FR-INTEL-04/05: read APIs, called by the gateway with the caller's token.
     app.include_router(intel_router(verifier, IntelQueryService(PostgresIntelReader(pool))))
+    # FR-EVAL-02 / FR-INTEL-05: evaluation runs, recorded and listed through the gateway.
+    app.include_router(eval_runs_router(verifier, EvalRunService(PostgresEvalRunStore(pool), version)))
 
 
 def _app() -> FastAPI:

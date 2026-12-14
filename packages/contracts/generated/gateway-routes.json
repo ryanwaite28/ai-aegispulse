@@ -819,6 +819,16 @@
       "dataIntel.listEvalRuns"
     ]
   },
+  "recordEvalRun": {
+    "method": "POST",
+    "path": "/v1/intel/eval-runs",
+    "roles": [
+      "PLATFORM_ADMIN"
+    ],
+    "backing": [
+      "dataIntel.recordEvalRun"
+    ]
+  },
   "listDeadLetters": {
     "method": "GET",
     "path": "/v1/ops/dead-letters",
