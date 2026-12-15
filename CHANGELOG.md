@@ -12,6 +12,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Status
+- **MB-30 measured on pipeline 217 (2832bba)** (see the [ADR-0015 addendum](docs/adr/0015-node-roles-storage-on-optiplex-tower.md)).
+  - The unit-test jobs run on `optiplex-tower` and finish 6–20× faster: `test:node` 168 s, `test:python` 269 s, `test:java` 132 s, against 1076–2847 s in pipelines 213–215. Tower CPU had a median of 19% and a maximum of 87%.
+  - A fifth concurrent CI pod sometimes waits up to about 3 minutes for CPU on the tower.
+  - Still open: the integration test pods remain on the worker `optiplex`, which reached 96–99% CPU. The Node and Python integration jobs failed on RabbitMQ start and an RPC timeout, and both passed on retry.
+
 ### Added
 - Schemathesis fuzz run of the public API (Phase 17 slice 17c2b; [spec](docs/specs/gateway-hardening.md#schemathesis-fuzz-run-17c2b)).
   - `tests/security/api-fuzz.spec.ts` runs Schemathesis 4.35.3 against the stack with a synthetic tenant token. It is opt-in (`FUZZ=1`).

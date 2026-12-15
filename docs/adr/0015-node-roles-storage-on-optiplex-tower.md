@@ -149,3 +149,8 @@ We will:
   - `kubectl top node` during it;
   - `kubectl describe node optiplex-tower` allocated requests;
   - no `FailedScheduling` events.
+- **Verified, pipeline 217 (commit 2832bba, MB-30 partial: midpoint and DefectDojo requests not yet lowered).** `kubectl` was sampled every 30 s for the whole pipeline (128 samples).
+  - All three unit-test jobs ran on `optiplex-tower` and passed: `test:node` took 168 s (1076–2797 s in pipelines 213–215), `test:python` 269 s (1545–2566 s), `test:java` 132 s (2739–2847 s).
+  - Tower CPU: median 19%, maximum 87%, never at or above 95%.
+  - `FailedScheduling` did occur: with five CI pods at once, the fifth `aegis-build` pod waited for CPU ("Insufficient cpu", `preemptionPolicy=Never`), from about 30 s up to about 3 minutes. Every pod started. This is a queue, not a failure; lowering the midpoint and DefectDojo requests (the rest of MB-30) shortens it.
+  - Still open: `optiplex` had a median of 77% and was at 96–99% from 13:52 to 13:56, while the integration test pods (pinned to it, ADR-0025) ran. `test:integration:node` failed to see RabbitMQ start, and `test:integration:python` failed with an AMQP RPC timeout. Both retries passed (766 s and 254 s) once the worker was at 53–61%. Moving the integration test pods is a separate owner decision.
