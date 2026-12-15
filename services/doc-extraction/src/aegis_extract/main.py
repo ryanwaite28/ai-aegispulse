@@ -20,6 +20,7 @@ from aegis_extract.config import PORT, SERVICE, Settings
 from aegis_extract.models import load_event_type_model
 from aegis_extract.nlp.spacy_ner import SpacyNer
 from aegis_extract.parsing.runner import SubprocessParser
+from aegis_extract.service.cpu import ProcessCpu
 from aegis_extract.service.extract import ExtractionService
 from aegis_extract.service.process_file import ProcessFileService
 from aegis_extract.storage.artifact_store import S3ArtifactStore
@@ -95,13 +96,21 @@ async def _start(settings: Settings, health: HealthRegistry, lifecycle: Lifecycl
     lifecycle.on_shutdown(Stage.POOLS, "registry-client", registry_http.close)
     # Both loads fail the start when the artifact is missing or does not match its manifest (FR-DOC-03): a service
     # without its models must not consume.
-    extraction = ExtractionService(SpacyNer(), RegistryClient(registry_http), load_event_type_model())
+    cpu = ProcessCpu()
+    lifecycle.on_shutdown(Stage.POOLS, "cpu-worker", cpu.close)
+    extraction = ExtractionService(SpacyNer(), RegistryClient(registry_http), load_event_type_model(), cpu)
     ingestion_http = InternalServiceClient(
         "ingestion", str(settings.INGESTION_URL), timeout_s=INGESTION_TIMEOUT_S, token=tokens.token
     )
     lifecycle.on_shutdown(Stage.POOLS, "ingestion-client", ingestion_http.close)
     service = ProcessFileService(
-        FilesClient(files_http), downloads, store, SubprocessParser(), extraction, IngestionClient(ingestion_http)
+        FilesClient(files_http),
+        downloads,
+        store,
+        SubprocessParser(),
+        extraction,
+        IngestionClient(ingestion_http),
+        cpu=cpu,
     )
 
     amqp = AmqpClient(

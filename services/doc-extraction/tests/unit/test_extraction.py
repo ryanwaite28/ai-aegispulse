@@ -17,6 +17,7 @@ from aegis_extract.domain.event_type import EventType, LinearModel, Source
 from aegis_extract.domain.extraction_result import EntityV1, ExtractionResultV1
 from aegis_extract.domain.parsing import ParsedDocument, Parser
 from aegis_extract.nlp.spacy_ner import SpacyNer, pieces
+from aegis_extract.service.cpu import ProcessCpu
 from aegis_extract.service.extract import ExtractionService
 from aegis_extract.storage.registry_client import RegistryClient
 from aegis_platform.errors import TransientError
@@ -442,12 +443,14 @@ async def test_fr_doc_03_golden_extraction_precision(ner: SpacyNer) -> None:
 
 async def test_fr_doc_05_the_rule_scans_of_a_large_text_never_block_the_event_loop() -> None:
     # Pipeline 212 (dev): 8 MiB of text scanned on the event loop kept /livez from answering for 30 s, and the kubelet
-    # killed the pod mid-extraction. The scans now run in a thread; the loop keeps turning while they work.
+    # killed the pod mid-extraction. A thread was not enough (pipeline 213, CI: 7.8 s, a regex call holds the GIL); the
+    # scans run in the CPU worker process, and the loop keeps turning while they work.
     import asyncio
 
     words = ["market", "filing", "acquisition", "the", "company", "shall", "report", "revenue", "notice", "regulator"]
     big = " ".join(words[(i * 7) % len(words)] for i in range(1_500_000))[: 8 * 1024 * 1024]
-    service = ExtractionService(Ner([]), Registry({}), None)
+    cpu = ProcessCpu()
+    service = ExtractionService(Ner([]), Registry({}), None, cpu)
     loop = asyncio.get_running_loop()
     worst = 0.0
     done = False
@@ -461,8 +464,11 @@ async def test_fr_doc_05_the_rule_scans_of_a_large_text_never_block_the_event_lo
 
     beat = asyncio.create_task(heartbeat())
     await asyncio.sleep(0)  # the heartbeat is waiting on the loop before the extraction starts
-    extracted = await service.extract("t1", big)
-    done = True
-    await beat
+    try:
+        extracted = await service.extract("t1", big)
+    finally:
+        done = True
+        await beat
+        await cpu.close()
     assert extracted.event is not None
     assert worst < 1.0, f"the event loop stalled for {worst:.2f} s"

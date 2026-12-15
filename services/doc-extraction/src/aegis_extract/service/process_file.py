@@ -32,6 +32,7 @@ from aegis_extract.domain.extraction_result import ExtractionResultV1
 from aegis_extract.domain.parsing import ParsedDocument, Parser, Skip, parser_for, spool_limit
 from aegis_extract.domain.result import Extracted, FileFacts
 from aegis_extract.domain.routing import Route, route
+from aegis_extract.service.cpu import CpuPort, ThreadCpu
 from aegis_extract.service.process_batch import BatchFailedError, IngestionPort, ProcessBatchService
 from aegis_platform.errors import PermanentError, TransientError
 from aegis_platform.logging import get_logger
@@ -103,7 +104,9 @@ class ProcessFileService:
         *,
         extractor_version: str = artifacts.EXTRACTOR_VERSION,
         budget_seconds: float = BUDGET_SECONDS,
+        cpu: CpuPort | None = None,
     ) -> None:
+        self._cpu: CpuPort = cpu if cpu is not None else ThreadCpu()
         self._batches = ProcessBatchService(files, store, ingestion, extractor_version=extractor_version)
         self._files = files
         self._downloads = downloads
@@ -188,8 +191,8 @@ class ProcessFileService:
         return await self._parser.parse(kind, downloaded.path)
 
     async def _extract(self, job: FileJob, downloaded: Downloaded, parsed: ParsedDocument) -> None:
-        # CPU work over up to 8 MiB runs off the event loop, so the probes keep answering (pipeline 212).
-        body, cut, chunks = await asyncio.to_thread(_prepare, job.file_id, parsed.text)
+        # CPU work over up to 8 MiB runs in the CPU worker, so the probes keep answering (pipelines 212, 213).
+        body, cut, chunks = await self._cpu.run(prepare_text, job.file_id, parsed.text)
         in_memory = parsed.parser in (Parser.TEXT, Parser.JSON)
         facts = FileFacts(
             file_id=job.file_id,
@@ -254,7 +257,7 @@ class ProcessFileService:
         return ProcessOutcome.FAILED
 
 
-def _prepare(file_id: str, raw: str) -> tuple[str, bool, list[artifacts.Chunk]]:
+def prepare_text(file_id: str, raw: str) -> tuple[str, bool, list[artifacts.Chunk]]:
     """Normalized text within the extraction limit, whether it was cut, and its chunks (FR-DOC-05)."""
     body, cut = text.limit(text.normalize(raw), MAX_TEXT_BYTES)
     return body, cut, text.chunk(file_id, body)

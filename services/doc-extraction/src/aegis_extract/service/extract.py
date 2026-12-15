@@ -4,7 +4,6 @@ The NER model and the Registry are ports. Everything else is the domain's rules.
 the pinned model and rule versions and the Registry's answers, so a redelivery extracts the same.
 """
 
-import asyncio
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -13,6 +12,7 @@ from aegis_extract.domain.clauses import RedFlag
 from aegis_extract.domain.entities import Mention, Resolution
 from aegis_extract.domain.event_type import EventGuess, LinearModel
 from aegis_extract.domain.result import Extracted, ResolvedMention, entities_confidence
+from aegis_extract.service.cpu import CpuPort, ThreadCpu
 
 
 class NerPort(Protocol):
@@ -26,7 +26,10 @@ class RegistryPort(Protocol):
 
 
 class ExtractionService:
-    def __init__(self, ner: NerPort, registry: RegistryPort, model: LinearModel | None) -> None:
+    def __init__(
+        self, ner: NerPort, registry: RegistryPort, model: LinearModel | None, cpu: CpuPort | None = None
+    ) -> None:
+        self._cpu: CpuPort = cpu if cpu is not None else ThreadCpu()
         self._ner = ner
         self._registry = registry
         self._model = model
@@ -55,9 +58,9 @@ class ExtractionService:
         ]
         named = [ResolvedMention(m, answers.get(m.text) if m.label == entities.ORG else None) for m in kept]
         found = sorted([*named, *tickers], key=lambda r: (r.mention.start, r.mention.end))
-        # The rule scans read the whole text (up to 8 MiB: seconds of CPU); off the event loop, so /livez answers
-        # while they run (dev, pipeline 212: a blocked loop failed the liveness probe and the pod was killed).
-        event, red_flags = await asyncio.to_thread(self._scan, text)
+        # The rule scans read the whole text (up to 8 MiB: seconds of CPU) in the CPU worker, so /livez answers while
+        # they run (dev, pipeline 212: a blocked loop failed the liveness probe and the pod was killed).
+        event, red_flags = await self._cpu.run(scan, text, self._model)
         return Extracted(
             mentions=tuple(found),
             truncated=cut or len(text) > len(analysed) or len(candidates) == entities.MAX_TICKER_CANDIDATES,
@@ -66,9 +69,6 @@ class ExtractionService:
             red_flags=red_flags,
             entities_confidence=entities_confidence(tuple(found)),
         )
-
-    def _scan(self, text: str) -> tuple[EventGuess, tuple[RedFlag, ...]]:
-        return event_type.guess(text, self._model), tuple(clauses.find_red_flags(text))
 
     async def _resolve(
         self, tenant_id: str, organisations: Sequence[Mention], candidates: Sequence[Mention]
@@ -83,3 +83,8 @@ class ExtractionService:
             if known is None or entities.match_quality(answer) > entities.match_quality(known):
                 resolved[answer.mention] = answer
         return resolved
+
+
+def scan(text: str, model: LinearModel | None) -> tuple[EventGuess, tuple[RedFlag, ...]]:
+    """The event-type guess and the red flags over the whole text (module level: it runs in the CPU worker)."""
+    return event_type.guess(text, model), tuple(clauses.find_red_flags(text))
