@@ -71,7 +71,10 @@ case "$rt" in
     # shellcheck source=ci/lib/gradle-warmup.sh
     . ci/lib/gradle-warmup.sh
     gradle_warmup
-    ./gradlew --no-daemon integrationTest || rc=$?
+    # One module at a time (--no-parallel): with Gradle's parallel build, java-platform, registry and cases started their
+    # Testcontainers at once and ran out of schedulable CPU on the storage node (pipeline 208: every test failed at
+    # container start, "Insufficient cpu"; node and python, one suite at a time, passed).
+    ./gradlew --no-daemon --no-parallel integrationTest || rc=$?
     while IFS= read -r f; do
       module="$(echo "$f" | sed 's|^\./||; s|/build/test-results/.*||; s|/|-|g')"
       cp "$f" "ci-out/junit/java/$module-integration-$(basename "$f")"

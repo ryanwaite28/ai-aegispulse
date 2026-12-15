@@ -47,8 +47,8 @@ fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
 if [[ -d "$root/gateway/nest-http/src" ]] && ! (command -v node >/dev/null && node -e "require.resolve('typescript')" 2>/dev/null); then
-  # The python-image guardrail job has no Node: lint:node enforces rule 4 (ci/lint-node.sh).
-  echo "check-boundaries: rule 4 (controller calls) skipped here: no node/typescript; enforced in lint:node"
+  # The python-image guardrail job has no Node: test:node enforces rule 4 (ci/lint-node.sh runs first there).
+  echo "check-boundaries: rule 4 (controller calls) skipped here: no node/typescript; enforced in test:node (ci/lint-node.sh)"
 elif [[ -d "$root/gateway/nest-http/src" ]]; then
   if ! out="$(node "$here/lib/gateway-controller-calls.mts" "$root" 2>&1)"; then
     while IFS= read -r line; do [[ -n "$line" ]] && report "${line#gateway-controllers: }"; done <<<"$out"

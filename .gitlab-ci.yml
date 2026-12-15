@@ -244,30 +244,6 @@ lint:shell:
     - changes: *paths_shell
   script: [apk add --no-cache bash git >/dev/null, ./ci/lint-shell.sh]
 
-lint:node:
-  <<: *node
-  stage: lint
-  rules:
-    - !reference [.full-run, rules]
-    - changes: *paths_node
-  script: [./ci/lint-node.sh]
-
-lint:python:
-  <<: *python
-  stage: lint
-  rules:
-    - !reference [.full-run, rules]
-    - changes: *paths_python
-  script: [./ci/lint-python.sh]
-
-lint:java:
-  <<: *java
-  stage: lint
-  rules:
-    - !reference [.full-run, rules]
-    - changes: *paths_java
-  script: [./ci/lint-java.sh]
-
 check:guardrails:
   <<: *python
   stage: lint
@@ -301,7 +277,9 @@ test:node:
   rules:
     - !reference [.full-run, rules]
     - changes: *paths_node
-  script: [./ci/test-node.sh]
+  # Lint + typecheck + the controller rule, then the tests, in one pod: one install and one build per pipeline instead
+  # of two jobs competing for the shared runner's CPU (pipeline speed, 2026-12-14).
+  script: [./ci/lint-node.sh, ./ci/test-node.sh]
   artifacts: # JUnit XML: GitLab test report + Allure (report:allure); coverage: sonarqube (all text, well under 1 MB)
     when: always
     paths: [ci-out/junit/, ci-out/coverage/]
@@ -314,7 +292,8 @@ test:python:
   rules:
     - !reference [.full-run, rules]
     - changes: *paths_python
-  script: [./ci/test-python.sh]
+  # ruff, mypy, import-linter, then pytest, in one pod: one `uv sync` per pipeline (pipeline speed, 2026-12-14).
+  script: [./ci/lint-python.sh, ./ci/test-python.sh]
   artifacts: # JUnit XML: GitLab test report + Allure (report:allure); coverage: sonarqube (all text, well under 1 MB)
     when: always
     paths: [ci-out/junit/, ci-out/coverage/]
@@ -343,12 +322,11 @@ eval:models:
 test:java:
   <<: *java
   stage: test
-  # Pull-only: lint:java (earlier stage, same key) already pushed the dependency + build cache; skipping a second
-  # upload of .gradle-home saves time on every pipeline.
+  # `check` includes spotlessCheck and the Error Prone compile, so this job is also the Java lint (the separate lint:java
+  # job compiled everything a second time; removed 2026-12-14 for pipeline speed).
   cache:
     key: { files: [gradle/wrapper/gradle-wrapper.properties, gradle/libs.versions.toml] }
     paths: [.gradle-home]
-    policy: pull
   rules:
     - !reference [.full-run, rules]
     - changes: *paths_java
@@ -675,9 +653,8 @@ scan:images:
         matrix:
           - IMAGE: ["$[[ matrix.IMAGE ]]"]
   tags: [aegis-build]
-  before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
-    - INSTALL_ONLY="trivy syft" ./ci/install-k8s-tools.sh
+  # No before_script: ci/scan-trivy.sh installs its tools only when a digest really needs a scan, so an unchanged image
+  # (report reused from the cache) costs a cache restore and a copy, not package and tool installs (pipeline speed).
   cache:
     - key: trivy-db
       paths: [.cache/trivy]
@@ -762,9 +739,6 @@ deploy:dev:
     - { job: gitleaks, optional: true }
     - { job: check:guardrails, optional: true }
     - { job: lint:shell, optional: true }
-    - { job: lint:node, optional: true }
-    - { job: lint:python, optional: true }
-    - { job: lint:java, optional: true }
     - { job: lint:manifests, optional: true }
     - { job: test:node, optional: true }
     - { job: test:python, optional: true }
@@ -915,9 +889,6 @@ deploy:prod:
     - { job: gitleaks, optional: true }
     - { job: check:guardrails, optional: true }
     - { job: lint:shell, optional: true }
-    - { job: lint:node, optional: true }
-    - { job: lint:python, optional: true }
-    - { job: lint:java, optional: true }
     - { job: lint:manifests, optional: true }
     - { job: test:node, optional: true }
     - { job: test:python, optional: true }

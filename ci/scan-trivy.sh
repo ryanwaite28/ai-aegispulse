@@ -30,6 +30,19 @@ if [[ ${#images[@]} -eq 0 ]]; then
   done < ci/images.tsv
 fi
 
+# Tools are installed on the first digest that needs a real scan (CI); a run that only reuses reports installs nothing.
+tools_ready=0
+ensure_tools() {
+  [[ $tools_ready -eq 1 ]] && return 0
+  if ! command -v trivy >/dev/null || ! command -v syft >/dev/null; then
+    if command -v apt-get >/dev/null && ! command -v curl >/dev/null; then
+      apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
+    fi
+    INSTALL_ONLY="trivy syft" ./ci/install-k8s-tools.sh
+  fi
+  tools_ready=1
+}
+
 db_ready=0
 failed=()
 for name in "${images[@]}"; do
@@ -43,6 +56,7 @@ for name in "${images[@]}"; do
     echo "scan $name: ok (digest unchanged and passed within ${max_age} min: report and SBOM reused)"
     continue
   fi
+  ensure_tools
   if [[ $db_ready -eq 0 ]]; then trivy image --download-db-only --quiet; db_ready=1; fi
   ref="$CI_REGISTRY_IMAGE/$name@$digest"
   rc=0

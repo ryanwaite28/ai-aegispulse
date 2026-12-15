@@ -55,7 +55,7 @@ export class XController {
 TS
 expect "boundaries: one call per path (oneOf dispatch by if/else or ?:) passes" 0 "$ci/check-boundaries.sh" "$tmp/ok6"
 else
-  echo "skip - boundaries: controller-call rule self-tests (no node/typescript here; lint:node enforces the rule)"
+  echo "skip - boundaries: controller-call rule self-tests (no node/typescript here; test:node enforces the rule)"
 fi
 
 # --- check-migrations (throwaway repo) ---
