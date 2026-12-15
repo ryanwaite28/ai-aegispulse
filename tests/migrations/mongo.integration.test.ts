@@ -54,6 +54,7 @@ describe("MongoDB migrations (FR-EVT-02, FR-RPL, FR-MSG-02)", () => {
       "dead_letters",
       "events_archive",
       "events_restricted_audit",
+      "idempotency_records",
       "leases",
       "outbox",
       "processed_messages",

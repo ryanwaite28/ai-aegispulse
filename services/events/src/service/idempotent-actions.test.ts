@@ -1,6 +1,7 @@
 // §3 / NFR-02 Idempotency-Key in the Events service: the claim, wait and take-over rules (Phase 17).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "@aegispulse/ts-platform/idempotency";
+import type { Logger } from "@aegispulse/ts-platform/logging";
 import type { ClaimResult, IdempotencyRecord, IdempotencyRecordRepository } from "../db/idempotency.repository.js";
 import { CLAIM_MS, IdempotentActions } from "./idempotent-actions.js";
 
@@ -169,5 +170,44 @@ describe("IdempotentActions (§3, NFR-02)", () => {
     expect([...records.rows.values()][0]?.response).toEqual({ ref: "e-1" });
     current = { id: "e-1", tier: "restricted" };
     expect(await actions.run(req("k-7"), () => Promise.resolve({ id: "x", tier: "x" }), codec)).toEqual(current);
+  });
+
+  it("the claim is extended while a slow action runs, so no repeat takes it over (security review M-2)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { actions, records, clock } = setup();
+      let finish: (v: string) => void = () => undefined;
+      const slow = new Promise<string>((r) => (finish = r));
+      const first = actions.run(req("k-8"), () => slow);
+      await vi.advanceTimersByTimeAsync(0);
+      const before = [...records.rows.values()][0]?.claimedUntil.getTime() ?? 0;
+      clock.t += CLAIM_MS - 1000;
+      await vi.advanceTimersByTimeAsync(CLAIM_MS / 3);
+      expect([...records.rows.values()][0]?.claimedUntil.getTime()).toBeGreaterThan(before);
+      finish("done");
+      expect(await first).toBe("done");
+      expect([...records.rows.values()][0]).toMatchObject({ status: "DONE", response: "done" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a release or completion that fails is logged; the action's own error and answer still reach the caller", async () => {
+    const records = new MemoryRecords();
+    const warn = vi.fn();
+    const actions = new IdempotentActions(records as unknown as IdempotencyRecordRepository, {
+      logger: { warn } as unknown as Logger,
+    });
+    records.release = () => Promise.reject(new Error("mongo down"));
+    await expect(actions.run(req("k-9"), () => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "createReplayJob" }),
+      "idempotency.release_failed",
+    );
+    records.rows.clear();
+    records.complete = () => Promise.reject(new Error("mongo down"));
+    expect(await actions.run(req("k-10"), () => Promise.resolve("answer"))).toBe("answer");
+    expect(warn).toHaveBeenCalledWith(expect.anything(), "idempotency.complete_failed");
+    expect(warn).toHaveBeenCalledWith(expect.anything(), "idempotency.answer_not_stored");
   });
 });

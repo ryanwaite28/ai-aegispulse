@@ -95,21 +95,7 @@ export class OverrideService {
     const access = tenantAccess(principal, actingTenant, rolesFor("overrideEventClassification"));
     const actorId = access.userId;
     if (actorId === null) throw new DomainError("FORBIDDEN", "overrides are made by people");
-    const justification = input.justification.trim();
-    if (justification.length < MIN_JUSTIFICATION) {
-      throw new DomainError(
-        "CLASSIFICATION_JUSTIFICATION_REQUIRED",
-        `a justification of at least ${String(MIN_JUSTIFICATION)} characters is required`,
-        {
-          details: [{ field: "justification", message: `≥ ${String(MIN_JUSTIFICATION)} characters` }],
-        },
-      );
-    }
-    if (input.finalSeverity === undefined && input.sensitivity === undefined) {
-      throw new DomainError("VALIDATION_ERROR", "request failed validation", {
-        details: [{ field: "body", message: "finalSeverity and/or sensitivity is required" }],
-      });
-    }
+    const justification = validJustification(input);
 
     for (let attempt = 1; ; attempt++) {
       const current = await this.deps.archive.find("standard", access.tenantId, input.eventId);
@@ -188,4 +174,22 @@ export class OverrideService {
       if (attempt >= MAX_ATTEMPTS) throw new DomainError("CONFLICT", "the classification changed concurrently; retry");
     }
   }
+}
+
+/** The trimmed justification; refuses a short one, and a request that changes nothing it could change. */
+function validJustification(input: OverrideInput): string {
+  const justification = input.justification.trim();
+  if (justification.length < MIN_JUSTIFICATION) {
+    throw new DomainError(
+      "CLASSIFICATION_JUSTIFICATION_REQUIRED",
+      `a justification of at least ${String(MIN_JUSTIFICATION)} characters is required`,
+      { details: [{ field: "justification", message: `≥ ${String(MIN_JUSTIFICATION)} characters` }] },
+    );
+  }
+  if (input.finalSeverity === undefined && input.sensitivity === undefined) {
+    throw new DomainError("VALIDATION_ERROR", "request failed validation", {
+      details: [{ field: "body", message: "finalSeverity and/or sensitivity is required" }],
+    });
+  }
+  return justification;
 }

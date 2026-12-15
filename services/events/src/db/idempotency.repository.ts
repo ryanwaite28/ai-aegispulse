@@ -3,6 +3,7 @@
 // the stored answer (or a reference to it) for 24 h, and while the first request runs, a short claim. _id is
 // "{tenantId|-}|{caller}|{scope}|{key}".
 import { MongoServerError, type Collection, type Db } from "mongodb";
+// Every filter matches with $eq (CWE-943 hardening, as archiveKeyFilter): a value is never read as an operator.
 
 export interface IdempotencyRecord {
   _id: string; // "{tenantId|-}|{caller}|{scope}|{key}"
@@ -39,7 +40,7 @@ export class IdempotencyRecordRepository {
     } catch (error) {
       if (!(error instanceof MongoServerError) || error.code !== DUPLICATE_KEY) throw error;
     }
-    const existing = await this.col.findOne({ _id: record._id });
+    const existing = await this.col.findOne({ _id: { $eq: record._id } });
     // Gone between the insert and the read (released, or expired by the TTL monitor): claim it again.
     if (existing === null) return this.claim(record);
     return { kind: "existing", record: existing };
@@ -48,20 +49,20 @@ export class IdempotencyRecordRepository {
   /** Takes over a lapsed or expired claim; false when another request took it first. */
   async takeOver(previous: IdempotencyRecord, next: IdempotencyRecord): Promise<boolean> {
     const r = await this.col.replaceOne(
-      { _id: previous._id, status: previous.status, claimedUntil: previous.claimedUntil },
+      { _id: { $eq: previous._id }, status: previous.status, claimedUntil: { $eq: previous.claimedUntil } },
       next,
     );
     return r.modifiedCount === 1;
   }
 
   async get(id: string): Promise<IdempotencyRecord | null> {
-    return this.col.findOne({ _id: id });
+    return this.col.findOne({ _id: { $eq: id } });
   }
 
   /** Only the holder's own claim (matched by its claimedUntil) is extended, completed or released. */
   async extend(claim: IdempotencyRecord, until: Date): Promise<boolean> {
     const r = await this.col.updateOne(
-      { _id: claim._id, status: "PENDING", claimedUntil: claim.claimedUntil },
+      { _id: { $eq: claim._id }, status: "PENDING", claimedUntil: { $eq: claim.claimedUntil } },
       { $set: { claimedUntil: until } },
     );
     return r.modifiedCount === 1;
@@ -70,7 +71,7 @@ export class IdempotencyRecordRepository {
   /** false when the claim was no longer this holder's (the answer is then not stored). */
   async complete(claim: IdempotencyRecord, response: unknown, expireAt: Date): Promise<boolean> {
     const r = await this.col.updateOne(
-      { _id: claim._id, status: "PENDING", claimedUntil: claim.claimedUntil },
+      { _id: { $eq: claim._id }, status: "PENDING", claimedUntil: { $eq: claim.claimedUntil } },
       { $set: { status: "DONE", response, expireAt } },
       { ignoreUndefined: true },
     );
@@ -79,6 +80,6 @@ export class IdempotencyRecordRepository {
 
   /** The first request failed: nothing is stored, so the key is free again (as a rolled-back PostgreSQL claim). */
   async release(claim: IdempotencyRecord): Promise<void> {
-    await this.col.deleteOne({ _id: claim._id, status: "PENDING", claimedUntil: claim.claimedUntil });
+    await this.col.deleteOne({ _id: { $eq: claim._id }, status: "PENDING", claimedUntil: { $eq: claim.claimedUntil } });
   }
 }
