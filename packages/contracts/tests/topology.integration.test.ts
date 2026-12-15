@@ -1,5 +1,6 @@
 // Real RabbitMQ 4 via Testcontainers (no broker mocks — PROJECT.md §12 rule 10).
 import { RabbitMQContainer, type StartedRabbitMQContainer } from "@testcontainers/rabbitmq";
+import { Wait } from "testcontainers";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import amqp from "amqplib";
@@ -13,7 +14,15 @@ describe("topology-assert against RabbitMQ 4 (FR-MSG-01, ADR-0003)", () => {
   let url: string;
 
   beforeAll(async () => {
-    broker = await new RabbitMQContainer("rabbitmq:4.4.1-management-alpine").start();
+    broker = await new RabbitMQContainer("rabbitmq:4.4.1-management-alpine")
+      // Ready when the AMQP listener is up, asked over HTTP: under kubedock (CI, ADR-0025) the followed log stream can end
+      // before "Server startup complete" (pipelines 217, 218, 220), and a rabbitmq-diagnostics exec before the broker
+      // starts would create the Erlang cookie as root.
+      .withWaitStrategy(
+        Wait.forHttp("/api/health/checks/port-listener/5672", 15672).withBasicCredentials("guest", "guest"),
+      )
+      .withStartupTimeout(180_000)
+      .start();
     url = broker.getAmqpUrl();
   }, 180_000);
 

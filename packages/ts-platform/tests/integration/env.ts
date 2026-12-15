@@ -121,7 +121,15 @@ export interface BrokerEnv {
 }
 
 export async function startBroker(): Promise<BrokerEnv> {
-  const container = await new RabbitMQContainer("rabbitmq:4.4.1-management-alpine").start();
+  const container = await new RabbitMQContainer("rabbitmq:4.4.1-management-alpine")
+    // Ready when the AMQP listener is up, asked over HTTP: under kubedock (CI, ADR-0025) the followed log stream can end
+    // before "Server startup complete" (pipelines 217, 218, 220), and a rabbitmq-diagnostics exec before the broker
+    // starts would create the Erlang cookie as root.
+    .withWaitStrategy(
+      Wait.forHttp("/api/health/checks/port-listener/5672", 15672).withBasicCredentials("guest", "guest"),
+    )
+    .withStartupTimeout(180_000)
+    .start();
   const adminUrl = container.getAmqpUrl();
   await assertTopology(adminUrl, false);
   const ctl = async (...args: string[]): Promise<string> => {
