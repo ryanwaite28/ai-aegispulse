@@ -274,6 +274,9 @@ lint:manifests:
 test:node:
   <<: *node
   stage: test
+  # The project's runner on optiplex-tower (ADR-0015 addendum 2026-12-15, MB-30): on the shared runner these pods
+  # landed on the saturated worker (pipelines 213-215: a unit test 65x slower than on the workstation).
+  tags: [aegis-build]
   needs: [] # starts at once: it needs nothing from the lint stage (lint:manifests alone held it back 15 min, pipeline 209)
   rules:
     - !reference [.full-run, rules]
@@ -290,6 +293,9 @@ test:node:
 test:python:
   <<: *python
   stage: test
+  # The project's runner on optiplex-tower (ADR-0015 addendum 2026-12-15, MB-30): on the shared runner these pods
+  # landed on the saturated worker (pipelines 213-215: a unit test 65x slower than on the workstation).
+  tags: [aegis-build]
   needs: [] # starts at once: it needs nothing from the lint stage (lint:manifests alone held it back 15 min, pipeline 209)
   rules:
     - !reference [.full-run, rules]
@@ -324,6 +330,9 @@ eval:models:
 test:java:
   <<: *java
   stage: test
+  # The project's runner on optiplex-tower (ADR-0015 addendum 2026-12-15, MB-30): on the shared runner these pods
+  # landed on the saturated worker (pipelines 213-215: a unit test 65x slower than on the workstation).
+  tags: [aegis-build]
   needs: [] # starts at once: it needs nothing from the lint stage (lint:manifests alone held it back 15 min, pipeline 209)
   # `check` includes spotlessCheck and the Error Prone compile, so this job is also the Java lint (the separate lint:java
   # job compiled everything a second time; removed 2026-12-14 for pipeline speed).
