@@ -177,6 +177,14 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Integration tests that failed on test data and harness, not product (pipelines 209 and 210).**
+  - FR-RPL-02/04 backfill (Node, pipeline 209: 4,998 of 5,000 marked). The seed put a random UUID in each payload. About one random UUID in 8,000 passes the Stage 1 card check (measured: 246 of 2,000,000), so that record is archived in the restricted tier. `markReplayed` marked it there, but the test counted only `events_archive`. The seed now uses a fixed reference, and the test counts both tiers. The detector false positive on UUIDs is recorded as an open question in `docs/specs/FR-EVT-CLS-events-archive-classification.md` (needs `rules-v2`; owner to schedule).
+  - FR-MSG-01 retry chain and DLX-requeue (Python, pipeline 210). The chain test ended on aio-pika's own 5 s RPC timeout for one `basic.get` (an asyncio `TimeoutError`, not the helper's 60 s deadline). The next test counted a stray delivery as its own: `permanent_once` failed "the first message", not "this event's first delivery", which gave `[False, False]`. Changes:
+    - `wait_for_message` keeps polling until its deadline.
+    - The recorder keeps each delivery's eventId.
+    - Both tests assert only on their own event's deliveries.
+
+    The FR assertions are unchanged (gaps ≥ 0.9 / 4.5 / 29 s, `[False, True]`). Why the broker answered slowly on that run (the 1 s tier took about 4 s) is not established; the job's test pods request 100m CPU, and the broker is reached through kubedock's proxy in the job pod on the worker. Local: 14/14 Python platform integration, 4/4 replay-runner.
 - **Pipeline 210 (0e0b387).** The test jobs started at minute 0 (`needs: []`) and took about 45 minutes each, still contended. Node and Java integration passed.
   - `scan:images: [ingestion]` failed on its `git` checkout (`curl 56 Connection reset by peer`); a retry passed in 76 s and the deploy ran. Netpol and ZAP passed.
   - Python integration failed two timing tests. The retry chain timed out (second time, after 203), and the requeued delivery arrived flagged `redelivered: false`. Both pass locally and in other pipelines; the cause is not established.

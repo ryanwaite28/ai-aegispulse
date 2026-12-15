@@ -59,7 +59,9 @@ async function seed(tenantId: string, n: number, correlationId: string): Promise
       ingestedAt: new Date(base + i * 1000 + 10).toISOString(),
       idempotencyKey: `k-${eventId}`,
       classification: { sensitivity: "INTERNAL", status: "INGESTED", classification_source: "PRODUCER" },
-      payload: { eventId: randomUUID(), eventType: "external.market.alert", final_severity: "HIGH" },
+      // No random digits in the payload: a random UUID passes the Stage 1 card check about once in 8,000 and moves
+      // its record to the restricted tier (pipeline 209 counted 4,998 in the standard one).
+      payload: { ref: `alert-${String(i)}`, eventType: "external.market.alert", final_severity: "HIGH" },
     } as unknown as CanonicalEnvelope);
   }
   for (const env of docs) {
@@ -170,12 +172,13 @@ describe("replay runner (FR-RPL-02, FR-RPL-04)", () => {
       lastCheckpoint: { eventId: ids.at(-1) },
       leaseOwner: null,
     });
-    // FR-RPL-04: every replayed record is marked, and the run is audited (started and completed).
-    expect(
-      await db
-        .collection("events_archive")
-        .countDocuments({ tenantId: tenant, status: "REPLAYED", "replay.lastJobId": jobId }),
-    ).toBe(5_000);
+    // FR-RPL-04: every replayed record is marked, in whichever tier it lives, and the run is audited (started and
+    // completed).
+    const replayed = { tenantId: tenant, status: "REPLAYED", "replay.lastJobId": jobId };
+    const marked = await Promise.all(
+      ["events_archive", "events_restricted_audit"].map((c) => db.collection(c).countDocuments(replayed)),
+    );
+    expect(marked.reduce((a, b) => a + b, 0)).toBe(5_000);
     const audit = await db
       .collection("outbox")
       .find({ "envelope.payload.jobId": jobId }, { projection: { _id: 0, routingKey: 1, "envelope.payload": 1 } })

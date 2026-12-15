@@ -5,6 +5,8 @@ queue, DLQ, poison, replay headers, graceful drain).
 """
 
 import asyncio
+import contextlib
+import itertools
 import json
 import re
 import uuid
@@ -67,9 +69,11 @@ async def wait_for_message(
     q = await channel.get_queue(queue)
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
-        m = await q.get(no_ack=True, fail=False)
-        if m is not None:
-            return m
+        # One basic.get has its own 5 s RPC timeout; a slow answer is not the end of this wait (pipeline 210).
+        with contextlib.suppress(TimeoutError):
+            m = await q.get(no_ack=True, fail=False)
+            if m is not None:
+                return m
         await asyncio.sleep(0.05)
     raise AssertionError(f"no message on {queue}")
 
@@ -258,17 +262,28 @@ class Recorder:
     def __init__(self) -> None:
         self.mode = "ok"
         self.received: list[DeliveryContext] = []
+        self.event_ids: list[str] = []
         self.finished: list[str] = []
         self.at: list[float] = []
 
+    def clear(self) -> None:
+        self.received.clear()
+        self.event_ids.clear()
+        self.at.clear()
+
+    def of(self, event_id: str) -> list[tuple[DeliveryContext, float]]:
+        """This event's deliveries and their times: a stray message from an earlier test never counts (pipeline 210)."""
+        return [(c, t) for c, i, t in zip(self.received, self.event_ids, self.at, strict=True) if i == event_id]
+
     async def __call__(self, e: CanonicalEnvelope, ctx: DeliveryContext) -> Outcome | None:
         self.received.append(ctx)
+        self.event_ids.append(e.eventId.root)
         self.at.append(asyncio.get_running_loop().time())
         if self.mode == "transient_once" and ctx.retry_count == 0:
             raise TransientError("DEPENDENCY_UNAVAILABLE", "scanner down")
         if self.mode == "transient_always":
             raise TransientError("DEPENDENCY_UNAVAILABLE", "still down")
-        if self.mode == "permanent_once" and len(self.received) == 1:
+        if self.mode == "permanent_once" and self.event_ids.count(e.eventId.root) == 1:
             raise NotFoundError("NOT_FOUND", "fact source missing")
         if self.mode == "permanent":
             raise NotFoundError("NOT_FOUND", "fact source missing")
@@ -347,7 +362,7 @@ async def test_dead_letters_permanent_poison_and_exhausted(
     assert json.loads(dead.body)["eventId"] == e.eventId.root
     await wait_for_message(admin, "events.deadletter.q")
 
-    recorder.received.clear()
+    recorder.clear()
     await publish(admin, b"{not json")
     assert (await wait_for_message(admin, "intel.facts.q.dlq")).headers["x-aegis-error-code"] == "ENVELOPE_INVALID"
     assert recorder.received == []
@@ -365,10 +380,13 @@ async def test_walks_the_full_retry_chain_with_increasing_delays_then_dead_lette
     # FR-MSG-01: 1 s → 5 s → 30 s through the real TTL queues, then the DLQ.
     _, recorder = consumer
     recorder.mode = "transient_always"
-    await publish(admin, encode_envelope(envelope()))
+    e = envelope()
+    await publish(admin, encode_envelope(e))
     dead = await wait_for_message(admin, "intel.facts.q.dlq", timeout=60)
-    assert [c.retry_count for c in recorder.received] == [0, 1, 2, 3]
-    gaps = [b - a for a, b in zip(recorder.at, recorder.at[1:], strict=False)]
+    mine = recorder.of(e.eventId.root)
+    assert [c.retry_count for c, _ in mine] == [0, 1, 2, 3]
+    at = [t for _, t in mine]
+    gaps = [b - a for a, b in itertools.pairwise(at)]
     assert gaps[0] >= 0.9
     assert gaps[1] >= 4.5
     assert gaps[2] >= 29
@@ -389,7 +407,7 @@ async def test_requeues_the_original_when_the_dead_letter_republish_fails(
         e = envelope()
         await publish(admin, encode_envelope(e))
         await until(lambda: e.eventId.root in recorder.finished, timeout=30)
-        assert [c.redelivered for c in recorder.received] == [False, True]
+        assert [c.redelivered for c, _ in recorder.of(e.eventId.root)] == [False, True]
     finally:
         dlx = await admin.declare_exchange("aegispulse.dlx", aio_pika.ExchangeType.TOPIC, durable=True)
         await (await admin.get_queue("intel.facts.q.dlq")).bind(dlx, "intel.facts.q")
