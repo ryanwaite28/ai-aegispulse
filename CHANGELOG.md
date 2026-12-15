@@ -177,6 +177,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Pipeline 209 (4c46e0b): success, 103 min.**
+  - `test:integration:java` passed for the first time since pipeline 182 (modules one at a time), and python passed.
+  - Wall time did not improve. With the lint jobs gone, the test jobs declared no `needs` and waited for the whole lint stage: `lint:manifests` held them back 15 minutes. They now declare `needs: []` and start at once. Each still ran about 39 minutes (lint and test in one pod, on the contended shared runner).
+  - Reused scans took 97–146 s: restoring and saving the cache costs more than the tool installs that were removed.
+  - `test:integration:node` failed once in `FR-RPL-02 backfill`: 4,998 of 5,000 archived records were marked `REPLAYED` by the job, although all 5,000 were published and counted. It passed in pipelines 205, 206 and 208. The cause is not established (a concurrent status update, or an update that matched nothing; `markReplayed` does not report a miss). Open, to investigate under FR-RPL-04.
 - **Pipeline speed (owner request, 2026-12-14).** In full pipelines (199, 206), lint and unit jobs took 25–42 minutes each on the shared runner. The same jobs took 12–16 minutes in a partial pipeline (203), so they were waiting for CPU, not working.
   - `lint:node`, `lint:python` and `lint:java` are removed. `test:node` and `test:python` run their lint scripts first, in the same pod. `test:java`'s `gradle check` already ran `spotlessCheck` and the Error Prone compile, so `lint:java` duplicated it. Each runtime now installs and compiles once per pipeline, and three fewer jobs compete for the runner.
   - `scan:images`: an image whose digest passed a scan within 24 hours was already reused (slice 10e), but each such job still took 105–146 s installing packages and tools before checking. `ci/scan-trivy.sh` now installs them only when a digest needs a real scan.
