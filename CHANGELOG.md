@@ -25,7 +25,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - A repeat gets the first answer, and another body under the key is 409 `IDEMPOTENCY_KEY_REUSED`. Before this, the gateway validated and forwarded the key, but these services ignored it.
   - Keys are scoped per tenant and caller. Override and dead-letter answers are stored as references and re-read with the caller's current rights, so a repeat never returns restricted-tier content. Authorization runs before any stored answer is used. These were the security review's fixes.
   - Pipeline 218 fixes:
-    - `check:sast` blocked on semgrep `node_nosqli_injection` in the new repository. Every filter now matches with `$eq`, as `archiveKeyFilter` does.
+    - `check:sast` blocked on semgrep `node_nosqli_injection` in the new repository. Every filter now matches with `$eq`, as `archiveKeyFilter` does. That alone did not clear it in pipeline 219, because the rule is syntactic and matches any `findOne` filter built from a member path (`record._id`). The read now goes through `get(id)`.
     - The migrations test did not list the new collection.
     - SonarQube flagged the override's cognitive complexity (19 against 15); validation moved into a function.
     - Sonar new-code coverage was 54%: the Node integration job stopped at the failing migrations test, so the Events and Files suites never ran. Unit tests now cover the claim heartbeat and the failure logging.

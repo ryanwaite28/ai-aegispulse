@@ -40,7 +40,7 @@ export class IdempotencyRecordRepository {
     } catch (error) {
       if (!(error instanceof MongoServerError) || error.code !== DUPLICATE_KEY) throw error;
     }
-    const existing = await this.col.findOne({ _id: { $eq: record._id } });
+    const existing = await this.get(record._id);
     // Gone between the insert and the read (released, or expired by the TTL monitor): claim it again.
     if (existing === null) return this.claim(record);
     return { kind: "existing", record: existing };
