@@ -95,23 +95,27 @@ export function leftovers(value: unknown, path = "$"): string[] {
   return [];
 }
 
+/** How specifically a template matches path segments (`1` literal, `0` parameter), or undefined when it does not. */
+function templateScore(template: string, segs: readonly string[]): string | undefined {
+  const t = template.split("/");
+  if (t.length !== segs.length) return undefined;
+  let score = "";
+  for (const [i, segment] of t.entries()) {
+    const param = segment.startsWith("{");
+    if (!param && segment !== segs[i]) return undefined;
+    score += param ? "0" : "1";
+  }
+  return score;
+}
+
 /** The operation a request addresses: concrete segments before parameters (OpenAPI path matching). */
 export function operationFor(routes: Record<string, Route>, method: string, path: string): string | undefined {
   const segs = (path.split("?")[0] ?? path).replace(/\/$/, "").split("/");
   let best: { id: string; score: string } | undefined;
   for (const [id, r] of Object.entries(routes)) {
     if (r.method.toUpperCase() !== method.toUpperCase()) continue;
-    const t = r.path.split("/");
-    if (t.length !== segs.length) continue;
-    let score = "";
-    let ok = true;
-    for (const [i, segment] of t.entries()) {
-      if (!ok) break;
-      const param = segment.startsWith("{");
-      ok = param || segment === segs[i];
-      score += param ? "0" : "1";
-    }
-    if (ok && (best === undefined || score > best.score)) best = { id, score };
+    const score = templateScore(r.path, segs);
+    if (score !== undefined && (best === undefined || score > best.score)) best = { id, score };
   }
   return best?.id;
 }
@@ -119,7 +123,23 @@ export function operationFor(routes: Record<string, Route>, method: string, path
 /** Prefers an exchange that shows more: a request body, a non-empty list. */
 function weight(r: Recorded): number {
   const data = (r.response as { data?: unknown } | null)?.data;
-  return (r.request === undefined ? 0 : 2) + (Array.isArray(data) ? (data.length > 0 ? 1 : -1) : 1);
+  const body = r.request === undefined ? 0 : 2;
+  if (!Array.isArray(data)) return body + 1;
+  return body + (data.length > 0 ? 1 : -1);
+}
+
+/** The best recorded exchange per operation. */
+function choose(routes: Record<string, Route>, recording: string): Map<string, Recorded> {
+  const chosen = new Map<string, Recorded>();
+  for (const line of recording.split("\n")) {
+    if (line.trim() === "") continue;
+    const r = JSON.parse(line) as Recorded;
+    const id = operationFor(routes, r.method, r.path);
+    if (id === undefined) continue;
+    const seen = chosen.get(id);
+    if (seen === undefined || weight(r) > weight(seen)) chosen.set(id, r);
+  }
+  return chosen;
 }
 
 function setExample(doc: Document, path: (string | number)[], example: unknown): boolean {
@@ -129,20 +149,12 @@ function setExample(doc: Document, path: (string | number)[], example: unknown):
   return true;
 }
 
-function main(): void {
-  const [input, flag] = process.argv.slice(2);
-  if (input === undefined) throw new Error("usage: openapi-examples.ts <recording.ndjson> [--write]");
-  const routes = JSON.parse(readFileSync(ROUTES, "utf8")) as Record<string, Route>;
-  const chosen = new Map<string, Recorded>();
-  for (const line of readFileSync(input, "utf8").split("\n")) {
-    if (line.trim() === "") continue;
-    const r = JSON.parse(line) as Recorded;
-    const id = operationFor(routes, r.method, r.path);
-    if (id === undefined) continue;
-    const seen = chosen.get(id);
-    if (seen === undefined || weight(r) > weight(seen)) chosen.set(id, r);
-  }
-  const doc = parseDocument(readFileSync(SPEC, "utf8"));
+/** Inserts the sanitized examples; returns how many were added and what still looks like a credential. */
+function insert(
+  doc: Document,
+  routes: Record<string, Route>,
+  chosen: Map<string, Recorded>,
+): { added: number; suspect: string[] } {
   let added = 0;
   const suspect: string[] = [];
   const clean = (id: string, part: string, body: unknown): unknown => {
@@ -154,14 +166,23 @@ function main(): void {
     const route = routes[id];
     if (route === undefined) continue;
     const op = ["paths", route.path, route.method.toLowerCase()];
-    if (
-      r.request !== undefined &&
-      setExample(doc, [...op, "requestBody", "content", "application/json"], clean(id, "request", r.request))
-    )
-      added++;
+    if (r.request !== undefined) {
+      const request = clean(id, "request", r.request);
+      if (setExample(doc, [...op, "requestBody", "content", "application/json"], request)) added++;
+    }
     const response = clean(id, String(r.status), r.response);
     if (setExample(doc, [...op, "responses", String(r.status), "content", "application/json"], response)) added++;
   }
+  return { added, suspect };
+}
+
+function main(): void {
+  const [input, flag] = process.argv.slice(2);
+  if (input === undefined) throw new Error("usage: openapi-examples.ts <recording.ndjson> [--write]");
+  const routes = JSON.parse(readFileSync(ROUTES, "utf8")) as Record<string, Route>;
+  const chosen = choose(routes, readFileSync(input, "utf8"));
+  const doc = parseDocument(readFileSync(SPEC, "utf8"));
+  const { added, suspect } = insert(doc, routes, chosen);
   // Fail closed: a value that still looks like a credential stops the run, and nothing is written.
   if (suspect.length > 0) throw new Error(`credential-shaped values left after sanitizing:\n${suspect.join("\n")}`);
   const missing = Object.keys(routes).filter((id) => !chosen.has(id));

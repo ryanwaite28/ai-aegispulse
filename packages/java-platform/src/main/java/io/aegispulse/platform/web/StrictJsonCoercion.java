@@ -65,7 +65,7 @@ public final class StrictJsonCoercion {
       if (RFC3339.matcher(text).matches()) {
         try {
           return OffsetDateTime.parse(text);
-        } catch (DateTimeParseException e) {
+        } catch (DateTimeParseException _) {
           // an impossible date or offset (2026-02-30, +19:00): reported below
         }
       }
