@@ -177,6 +177,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Pipeline 210 (0e0b387).** The test jobs started at minute 0 (`needs: []`) and took about 45 minutes each, still contended. Node and Java integration passed.
+  - `scan:images: [ingestion]` failed on its `git` checkout (`curl 56 Connection reset by peer`); a retry passed in 76 s and the deploy ran. Netpol and ZAP passed.
+  - Python integration failed two timing tests. The retry chain timed out (second time, after 203), and the requeued delivery arrived flagged `redelivered: false`. Both pass locally and in other pipelines; the cause is not established.
+  - `verify:dev:smoke` passed 484 of 486. `security/webhooks.spec.ts` got an HTML page where JSON was expected (as two file tests did in pipeline 201). That spec parsed replies itself, so the status was lost. It now reports the status, server and page title of a non-JSON answer in the assertion message; the assertion is unchanged.
 - **Pipeline 209 (4c46e0b): success, 103 min.**
   - `test:integration:java` passed for the first time since pipeline 182 (modules one at a time), and python passed.
   - Wall time did not improve. With the lint jobs gone, the test jobs declared no `needs` and waited for the whole lint stage: `lint:manifests` held them back 15 minutes. They now declare `needs: []` and start at once. Each still ran about 39 minutes (lint and test in one pod, on the contended shared runner).

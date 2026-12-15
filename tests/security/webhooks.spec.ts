@@ -24,7 +24,15 @@ async function send(sourceKey: string, raw: Buffer, headers: Record<string, stri
     body: raw,
   });
   const text = await res.text();
-  const body = (text === "" ? {} : JSON.parse(text)) as Record<string, unknown>;
+  let body: Record<string, unknown>;
+  try {
+    body = (text === "" ? {} : JSON.parse(text)) as Record<string, unknown>;
+  } catch {
+    // Not the gateway's JSON (an ingress or Cloudflare page; smoke, pipeline 210): no code, so an assertion on the code
+    // still fails, now naming who answered instead of "Unexpected token '<'".
+    const title = /<title>([^<]{0,120})<\/title>/i.exec(text)?.[1] ?? text.slice(0, 120);
+    body = { nonJson: `HTTP ${String(res.status)} from ${res.headers.get("server") ?? "?"}: ${title}` };
+  }
   return { status: res.status, code: (body["error"] as { code?: string } | undefined)?.code, body };
 }
 
@@ -113,7 +121,7 @@ describe("adversarial webhooks over the gateway (FR-WHK-02/03)", () => {
     ];
     for (const [name, p, status, code] of cases) {
       const r = await p;
-      expect({ name, status: r.status, code: r.code }).toEqual({ name, status, code });
+      expect({ name, status: r.status, code: r.code }, String(r.body["nonJson"] ?? "")).toEqual({ name, status, code });
     }
     for (const skew of [-301, 301]) {
       // Round away from now so the probe is ≥ 301 s off when signed: flooring the future side could eat up to
