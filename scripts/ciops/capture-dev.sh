@@ -2,7 +2,7 @@
 # Record what dev does while one pipeline job runs, so a failure can be explained from measurements instead of from
 # a guess (.claude/skills/ci-triage). Read-only: kubectl get/top/logs and port-forwards to /livez and /healthz.
 #   scripts/ciops/capture-dev.sh <job-name> <out-dir> [max-seconds]      e.g. verify:dev:smoke /tmp/cap 900
-# Waits until <job-name> of HEAD's pipeline is running, then writes into <out-dir> until the job ends:
+# Waits until <job-name> of the pipeline of CAPTURE_REV (default HEAD) is running, then writes into <out-dir> until the job ends:
 #   placement.txt   pod, status, restarts, node (once, at the start)
 #   health.log      every second: /livez status and latency per service in CAPTURE_SERVICES (default below),
 #                   plus the /healthz body of the first one (which dependency check is slow)
@@ -18,7 +18,7 @@ services="${CAPTURE_SERVICES:-gateway:8080 ingestion:8081 files:8082 registry:80
 ingress_grep="${CAPTURE_INGRESS:-\" 5[0-9][0-9] [0-9]+ \"}"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
-state() { python3 "$here/pipeline.py" jobs HEAD 2>/dev/null | awk -v j="$job" '$2 == j { print $3 }' | head -1; }
+state() { python3 "$here/pipeline.py" jobs "${CAPTURE_REV:-HEAD}" 2>/dev/null | awk -v j="$job" '$2 == j { print $3 }' | head -1; }
 
 for _ in $(seq 1 480); do
   s="$(state)"

@@ -22,7 +22,8 @@ checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404",
 
 # Business rules over valid fields (422): replay filter modes (FR-RPL-01: correlationId is a mode of its own), the
 # connector URL's host must be a DNS name (FR-CON-02 SSRF guard), an entity name or alias needs a letter or digit
-# (FR-ENT-01; any Unicode letter, which a portable pattern cannot state).
+# (FR-ENT-01; any Unicode letter, which a portable pattern cannot state), and `parts` belong to multipart uploads only
+# (FR-FILE-13: a single-part upload completes without them; which kind an upload is was decided at init).
 [[operations]]
-include-operation-id-regex = "^(createReplayJob|createConnector|updateConnector|createEntity|updateEntity)$"
+include-operation-id-regex = "^(createReplayJob|createConnector|updateConnector|createEntity|updateEntity|completeUpload)$"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429"]

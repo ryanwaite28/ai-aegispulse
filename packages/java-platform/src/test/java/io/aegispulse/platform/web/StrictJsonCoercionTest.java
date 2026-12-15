@@ -64,4 +64,41 @@ class StrictJsonCoercionTest {
     assertThat(w.limit()).isEqualTo(5);
     assertThat(w.to()).isEqualTo(OffsetDateTime.parse("2026-12-15T00:00:00Z"));
   }
+
+  @Test
+  void aDateTimeIsAnRfc3339StringNeverANumber() {
+    for (String to :
+        new String[] {
+          "\"0.5\"",
+          "\"1734220800\"",
+          "0.5",
+          "1734220800",
+          "\"2026-12-15\"",
+          "\"2026-12-15T10:00Z\"",
+          "\"2026-12-15T10:00:00\"",
+          "\"2026-02-30T10:00:00Z\"",
+          "\"2026-12-15T10:00:00+19:00\"",
+          "true"
+        }) {
+      assertThatThrownBy(() -> json.readValue("{\"to\":" + to + "}", Window.class))
+          .as(to)
+          .isInstanceOf(MismatchedInputException.class);
+    }
+  }
+
+  @Test
+  void rfc3339DateTimesRead() {
+    for (String[] c :
+        new String[][] {
+          {"2026-12-15T10:00:00Z", "2026-12-15T10:00:00Z"},
+          {"2026-12-15t10:00:00z", "2026-12-15T10:00:00Z"},
+          {"2026-12-15T10:00:00.600587Z", "2026-12-15T10:00:00.600587Z"},
+          {"2026-12-15T11:00:00+01:00", "2026-12-15T11:00:00+01:00"},
+          {"2026-12-15T10:00:00-18:00", "2026-12-15T10:00:00-18:00"}
+        }) {
+      Window w = json.readValue("{\"to\":\"" + c[0] + "\"}", Window.class);
+      assertThat(w.to()).as(c[0]).isEqualTo(OffsetDateTime.parse(c[1]));
+    }
+    assertThat(json.readValue("{\"to\":null}", Window.class).to()).isNull();
+  }
 }

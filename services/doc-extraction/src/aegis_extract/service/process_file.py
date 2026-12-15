@@ -188,8 +188,8 @@ class ProcessFileService:
         return await self._parser.parse(kind, downloaded.path)
 
     async def _extract(self, job: FileJob, downloaded: Downloaded, parsed: ParsedDocument) -> None:
-        body, cut = text.limit(text.normalize(parsed.text), MAX_TEXT_BYTES)
-        chunks = text.chunk(job.file_id, body)
+        # CPU work over up to 8 MiB runs off the event loop, so the probes keep answering (pipeline 212).
+        body, cut, chunks = await asyncio.to_thread(_prepare, job.file_id, parsed.text)
         in_memory = parsed.parser in (Parser.TEXT, Parser.JSON)
         facts = FileFacts(
             file_id=job.file_id,
@@ -252,3 +252,9 @@ class ProcessFileService:
         await self._files.record_failure(job.file_id, reason, False)
         log.warning("file failed permanently", fileId=job.file_id, purpose=job.purpose, reason=reason)
         return ProcessOutcome.FAILED
+
+
+def _prepare(file_id: str, raw: str) -> tuple[str, bool, list[artifacts.Chunk]]:
+    """Normalized text within the extraction limit, whether it was cut, and its chunks (FR-DOC-05)."""
+    body, cut = text.limit(text.normalize(raw), MAX_TEXT_BYTES)
+    return body, cut, text.chunk(file_id, body)

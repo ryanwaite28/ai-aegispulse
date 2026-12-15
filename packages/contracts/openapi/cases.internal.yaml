@@ -1553,10 +1553,10 @@ components:
             - type: "null"
         expectedVersion:
           type: integer
-          format: int64
+          format: int32
           minimum: 0
-          maximum: 9007199254740991
-          description: "Mismatch returns 409 CASE_CONFLICT. At most 2^53-1: the gateway carries JSON numbers as JavaScript numbers, exact only up to there (a larger value was rounded past Java's long range and refused with 400; Schemathesis, Phase 17)."
+          maximum: 2147483647
+          description: "Mismatch returns 409 CASE_CONFLICT. An int32, as the case's `version` (§7 `cases.cases.version INT`); a larger value is 422 (Schemathesis, Phase 17)."
       required:
         - caseId
         - assigneeUserId

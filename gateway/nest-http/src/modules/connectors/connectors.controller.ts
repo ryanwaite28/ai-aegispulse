@@ -59,7 +59,7 @@ export class ConnectorsController {
     const r = await this.ingestion.call<"runConnectorNow", Connector>(
       "runConnectorNow",
       { connectorId: uuidParam(id, "id") },
-      forwardFrom(headers),
+      forwardFrom(headers, { idempotency: true }), // the contract's Idempotency-Key: a malformed one is 422
     );
     return success(r.data);
   }

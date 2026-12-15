@@ -115,7 +115,7 @@ export class FilesController {
     const r = await this.files.call<"deleteFile", Record<string, never>>(
       "deleteFile",
       { fileId: uuidParam(fileId, "fileId") },
-      forwardFrom(headers, { tenant: true }),
+      forwardFrom(headers, { tenant: true, idempotency: true }),
     );
     return success(r.data);
   }

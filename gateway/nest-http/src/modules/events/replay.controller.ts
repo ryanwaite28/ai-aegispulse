@@ -21,7 +21,7 @@ export class ReplayController {
     const r = await this.events.call<"createReplayJob", EventsSchemas["ReplayJobAccepted"]>(
       "createReplayJob",
       objectBody(body) as EventsSchemas["CreateReplayJobInput"],
-      forwardFrom(headers, { tenant: true }),
+      forwardFrom(headers, { tenant: true, idempotency: true }),
     );
     return success(r.data);
   }
@@ -44,7 +44,7 @@ export class ReplayController {
     const r = await this.events.call<"cancelReplayJob", Job>(
       "cancelReplayJob",
       { jobId: uuidParam(jobId, "jobId") },
-      forwardFrom(headers, { tenant: true }),
+      forwardFrom(headers, { tenant: true, idempotency: true }),
     );
     return success(r.data);
   }

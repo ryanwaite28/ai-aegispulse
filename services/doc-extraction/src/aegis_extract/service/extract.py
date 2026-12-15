@@ -4,12 +4,14 @@ The NER model and the Registry are ports. Everything else is the domain's rules.
 the pinned model and rule versions and the Registry's answers, so a redelivery extracts the same.
 """
 
+import asyncio
 from collections.abc import Sequence
 from typing import Protocol
 
 from aegis_extract.domain import clauses, entities, event_type
+from aegis_extract.domain.clauses import RedFlag
 from aegis_extract.domain.entities import Mention, Resolution
-from aegis_extract.domain.event_type import LinearModel
+from aegis_extract.domain.event_type import EventGuess, LinearModel
 from aegis_extract.domain.result import Extracted, ResolvedMention, entities_confidence
 
 
@@ -53,14 +55,20 @@ class ExtractionService:
         ]
         named = [ResolvedMention(m, answers.get(m.text) if m.label == entities.ORG else None) for m in kept]
         found = sorted([*named, *tickers], key=lambda r: (r.mention.start, r.mention.end))
+        # The rule scans read the whole text (up to 8 MiB: seconds of CPU); off the event loop, so /livez answers
+        # while they run (dev, pipeline 212: a blocked loop failed the liveness probe and the pod was killed).
+        event, red_flags = await asyncio.to_thread(self._scan, text)
         return Extracted(
             mentions=tuple(found),
             truncated=cut or len(text) > len(analysed) or len(candidates) == entities.MAX_TICKER_CANDIDATES,
-            event=event_type.guess(text, self._model),
+            event=event,
             classifier_version=self.classifier_version,
-            red_flags=tuple(clauses.find_red_flags(text)),
+            red_flags=red_flags,
             entities_confidence=entities_confidence(tuple(found)),
         )
+
+    def _scan(self, text: str) -> tuple[EventGuess, tuple[RedFlag, ...]]:
+        return event_type.guess(text, self._model), tuple(clauses.find_red_flags(text))
 
     async def _resolve(
         self, tenant_id: str, organisations: Sequence[Mention], candidates: Sequence[Mention]

@@ -14,6 +14,8 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.InputCoercionException;
 import tools.jackson.databind.exc.MismatchedInputException;
 
 /**
@@ -46,18 +48,20 @@ public class ErrorEnvelopeAdvice {
 
   /**
    * A well-formed body with a wrong value (a type mismatch, a number for an enum, an unknown
-   * property) is a validation error naming the field, as in the TS and Python runtimes; only
-   * unparsable JSON stays 400 (Schemathesis, Phase 17).
+   * property, a number out of its type's range) is a validation error naming the field, as in the
+   * TS and Python runtimes; only unparsable JSON stays 400 (Schemathesis, Phase 17).
    */
   @ExceptionHandler(HttpMessageNotReadableException.class)
   public ResponseEntity<ErrorEnvelope> unreadable(HttpMessageNotReadableException e) {
-    if (e.getMostSpecificCause() instanceof MismatchedInputException mismatch) {
+    Throwable cause = e.getMostSpecificCause();
+    if (cause instanceof MismatchedInputException || cause instanceof InputCoercionException) {
       String field =
-          mismatch.getPath().stream()
-              .map(
-                  r -> r.getPropertyName() != null ? r.getPropertyName() : "[" + r.getIndex() + "]")
-              .collect(Collectors.joining("."))
-              .replace(".[", "[");
+          ((JacksonException) cause)
+              .getPath().stream()
+                  .map(r ->
+                      r.getPropertyName() != null ? r.getPropertyName() : "[" + r.getIndex() + "]")
+                  .collect(Collectors.joining("."))
+                  .replace(".[", "[");
       return ResponseEntity.status(422)
           .body(
               ErrorEnvelopes.current(

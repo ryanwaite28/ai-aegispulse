@@ -178,6 +178,17 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Doc-extraction was killed by its own liveness probe under a large text file (dev smoke on pipeline 212, retried with `capture-dev.sh`).**
+  - **Measured:** the pod restarted mid-run (restart 3; last state `Completed` after the kubelet's "failed liveness probe, will be restarted"). Its last log line was the FR-FILE-13 200 MiB text file. The scanned PDF in flight was lost, so two FR-DOC tests saw `PROCESSING` / `VALIDATED` at their 90 s limit. The `optiplex` node ran at 80–96% CPU in that window.
+  - **Cause:** text normalization, chunking and the rule scans (`event_type.guess`, `find_red_flags`) ran synchronously on the event loop over up to 8 MiB. Locally that is 6 s (3.8 s + 1.7 s + 0.5 s). On the throttled dev pod it exceeded the probe's 30 s (3 × 10 s, 3 s timeout).
+  - **Fix:** that work runs in `asyncio.to_thread`, as NER already did. A new unit test measures the loop's worst stall while `extract` runs on 8 MiB: under 1 s with the fix, 5.9–7.0 s without it.
+  - The same capture showed the registry near its 1 CPU limit (~900m) for most of the smoke run (password hashing for logins). That matches the `PATCH /v1/tenants` 503 of the first smoke attempt, and it is the known registry sizing item for the owner.
+- **Fuzz run 5 (local, 6,818 cases): four findings, fixed.**
+  - `GET /v1/audit?to=0.5` was accepted, because Jackson's java-time reader takes a numeric string as an epoch time. The kit's `StrictJsonCoercion` now reads `OffsetDateTime` only as RFC 3339 with seconds and an offset (422 otherwise).
+  - Assign with `expectedVersion` 9007199254740990 answered a bare 400. The field is a Java `Integer` (§7 `cases.version INT`). The contract now states int32, and the kit answers an out-of-range number (`InputCoercionException`) with 422 naming the field. This corrects part 2's diagnosis below.
+  - `POST /v1/connectors/{id}/run` accepted a malformed `Idempotency-Key`. The gateway now validates the key on it and on `createReplayJob`, `cancelReplayJob` and `deleteFile`. A gateway test asserts that every operation declaring the header validates it.
+  - `completeUpload` with `parts` on a single-part upload answers 422, a business rule (FR-FILE-13) that is now in the fuzz config's expected answers.
+  - Found on the way: events (Mongo) has no HTTP idempotency store, and files' `deleteFile` ignores the key, although §3 says all mutations accept one. This is recorded as an open item in §11; it needs a §7.6 amendment for events.
 - **Phase 17 slice 17c2c part 3 (gateway hardening).** Each item below was measured on the compose stack with rebuilt registry, cases and gateway images.
   - The Java kit's `StrictJsonCoercion` (a `JsonMapperBuilderCustomizer`) changes what Jackson accepts. An empty string is no longer read as a date, number, UUID, enum or object: `GET /v1/audit?to=` used to mean "no bound" and is now 422 on `to`. A number or boolean is no longer read as text: logout with `"refreshToken": 5` is now 422. The kit unit tests cover both; the Java integration suites pass with the stricter mapper (kit 14, registry 36, cases 21).
   - The gateway's 405 hook follows OpenAPI path matching (concrete before templated). `GET /v1/events/replay` now answers 405 with `Allow: POST`; it used to reach `/v1/events/{eventId}`.
@@ -211,7 +222,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - The confirm wait is now 30 s in `PlatformIntegrationTest` and `CasesIT`; the assertions are unchanged. The suite passes locally (14/14).
   - SonarQube: `nulPath` was too complex (19 against 15). It is now split into a helper per JSON shape.
 - **Schemathesis findings (17c2c, part 2).**
-  - Assigning a case with an `expectedVersion` above 2⁵³−1 answered a bare 400: the gateway's JavaScript numbers rounded the value past Java's `long` range. The contract now caps it at 9007199254740991.
+  - Assigning a case with an `expectedVersion` above 2⁵³−1 answered a bare 400: the gateway's JavaScript numbers rounded the value past Java's `long` range. The contract now caps it at 9007199254740991. **Corrected 2026-12-15 (part 3):** that cause was wrong. The field is a Java `Integer`, as §7 `cases.version INT` is, so any value above 2³¹−1 overflowed. The contract now says int32 (≤ 2147483647), and the kit answers an out-of-range number with 422 naming the field.
   - The Java services read `"0"` as an enum's first value; registry and cases now refuse numbers for enums.
   - The Java kit answers a well-formed body with a wrong value with 422 `VALIDATION_ERROR` and the field, where it used to give 400 `BAD_REQUEST`, matching the other runtimes. Malformed JSON stays 400.
 - **Pipeline 205 (effb2ae): success, no failed job.** Java and Python integration did not run (path rules), but `test:integration:node` passed.

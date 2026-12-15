@@ -438,3 +438,31 @@ async def test_fr_doc_03_golden_extraction_precision(ner: SpacyNer) -> None:
     assert precision >= 0.85
     assert recall >= 0.85
     assert accuracy >= 0.85
+
+
+async def test_fr_doc_05_the_rule_scans_of_a_large_text_never_block_the_event_loop() -> None:
+    # Pipeline 212 (dev): 8 MiB of text scanned on the event loop kept /livez from answering for 30 s, and the kubelet
+    # killed the pod mid-extraction. The scans now run in a thread; the loop keeps turning while they work.
+    import asyncio
+
+    words = ["market", "filing", "acquisition", "the", "company", "shall", "report", "revenue", "notice", "regulator"]
+    big = " ".join(words[(i * 7) % len(words)] for i in range(1_500_000))[: 8 * 1024 * 1024]
+    service = ExtractionService(Ner([]), Registry({}), None)
+    loop = asyncio.get_running_loop()
+    worst = 0.0
+    done = False
+
+    async def heartbeat() -> None:
+        nonlocal worst
+        while not done:
+            before = loop.time()
+            await asyncio.sleep(0.01)
+            worst = max(worst, loop.time() - before - 0.01)
+
+    beat = asyncio.create_task(heartbeat())
+    await asyncio.sleep(0)  # the heartbeat is waiting on the loop before the extraction starts
+    extracted = await service.extract("t1", big)
+    done = True
+    await beat
+    assert extracted.event is not None
+    assert worst < 1.0, f"the event loop stalled for {worst:.2f} s"
