@@ -158,7 +158,39 @@ for (const a of specActions)
 for (const a of specActions) if (!contractActions.has(a)) oErrors.push(`§6.2 action ${a} has no contract operation`);
 for (const a of contractActions)
   if (!specActions.has(a)) oErrors.push(`contract operation ${a} is not in PROJECT.md §6.2`);
-report("openapi", oErrors, `redocly clean; ${specActions.size} §6.2 actions ↔ contract operations match`);
+// Phase 17 (§11 "every route in §8.3 with examples"): each public operation shows a JSON request body example (when it
+// takes one) and an example for every 2xx JSON response. Redocly checks each example against its schema.
+type Media = Record<string, { example?: unknown; examples?: unknown }>;
+interface PublicOp {
+  requestBody?: { content?: Media };
+  responses?: Record<string, { content?: Media }>;
+}
+const publicDoc = parseYaml(readFileSync(join(oaDir, "gateway.public.yaml"), "utf8")) as {
+  paths: Record<string, Record<string, PublicOp>>;
+};
+const hasExample = (m: Media[string] | undefined): boolean => m?.example !== undefined || m?.examples !== undefined;
+let exampleCount = 0;
+for (const [path, ops] of Object.entries(publicDoc.paths))
+  for (const [method, op] of Object.entries(ops)) {
+    if (!["get", "post", "put", "patch", "delete"].includes(method)) continue;
+    const where = `${method.toUpperCase()} ${path}`;
+    const body = op.requestBody?.content?.["application/json"];
+    if (body !== undefined) {
+      if (hasExample(body)) exampleCount++;
+      else oErrors.push(`${where}: request body has no example`);
+    }
+    for (const [status, response] of Object.entries(op.responses ?? {})) {
+      const json = response.content?.["application/json"];
+      if (!status.startsWith("2") || json === undefined) continue;
+      if (hasExample(json)) exampleCount++;
+      else oErrors.push(`${where}: ${status} response has no example`);
+    }
+  }
+report(
+  "openapi",
+  oErrors,
+  `redocly clean; ${specActions.size} §6.2 actions ↔ contract operations match; ${exampleCount} examples`,
+);
 
 if (failures.length > 0) {
   process.stdout.write(`\ncontracts: ${failures.length} check(s) failed: ${failures.join(", ")}\n`);

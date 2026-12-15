@@ -20,6 +20,8 @@ apis:
       no-ambiguous-paths: off
       # /livez and /readyz (PROJECT.md §8.3) are unauthenticated probes with no client-error responses.
       operation-4xx-response: off
+      # Phase 17: every route carries examples (validate.ts checks they exist); each must match its schema.
+      no-invalid-media-type-examples: error
   registry-internal:
     root: registry.internal.yaml
   ingestion-internal:

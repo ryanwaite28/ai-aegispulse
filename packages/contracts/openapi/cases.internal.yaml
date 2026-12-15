@@ -1280,13 +1280,18 @@ components:
         - updatedAt
     PolicyFactor:
       type: object
+      description: One factor of the policy score, as stored in policy_evaluations.factors `[{name, value, contribution}]` (§7).
       properties:
         name:
           type: string
+        value:
+          type: number
+          description: The factor's input value (e.g. 1 when the entity is on a watchlist).
         contribution:
           type: number
       required:
         - name
+        - value
         - contribution
     PolicyEvaluation:
       type: object

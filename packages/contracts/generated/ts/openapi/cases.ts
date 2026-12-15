@@ -600,9 +600,12 @@ export type components = {
             policyVersion: string;
             revision: number;
         };
+        /** @description One factor of the policy score, as stored in policy_evaluations.factors `[{name, value, contribution}]` (§7). */
         PolicyFactor: {
             contribution: number;
             name: string;
+            /** @description The factor's input value (e.g. 1 when the entity is on a watchlist). */
+            value: number;
         };
         /** @description NEEDS_REVIEW keeps the status and requires a different analyst for the final disposition (four-eyes, 409 CASE_FOUR_EYES_REQUIRED). */
         RecordDispositionInput: {

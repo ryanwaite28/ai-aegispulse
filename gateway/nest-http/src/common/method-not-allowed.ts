@@ -11,8 +11,15 @@ interface Route {
   readonly path: string;
 }
 
+export interface RouteMatcher {
+  readonly pattern: RegExp;
+  readonly methods: Set<string>;
+  /** One character per segment, `1` literal, `0` parameter: a larger value is the more specific template. */
+  readonly specificity: string;
+}
+
 /** Path template (`/v1/cases/{caseId}`) → its methods, as matchers over a request path. */
-export function routeMatchers(routes: readonly Route[]): { pattern: RegExp; methods: Set<string> }[] {
+export function routeMatchers(routes: readonly Route[]): RouteMatcher[] {
   const byPath = new Map<string, Set<string>>();
   for (const r of routes) {
     const methods = byPath.get(r.path) ?? new Set<string>();
@@ -21,9 +28,26 @@ export function routeMatchers(routes: readonly Route[]): { pattern: RegExp; meth
   }
   return [...byPath].map(([path, methods]) => {
     if (methods.has("GET")) methods.add("HEAD");
-    return { pattern: templatePattern(path), methods };
+    const specificity = path
+      .split("/")
+      .map((s) => (isParameter(s) ? "0" : "1"))
+      .join("");
+    return { pattern: templatePattern(path), methods, specificity };
   });
 }
+
+/**
+ * The methods of the path a request addresses. OpenAPI matches a concrete path before a templated one, so
+ * `GET /v1/events/replay` addresses `/v1/events/replay` (POST only → 405), not `/v1/events/{eventId}`. Templates
+ * that match one path have the same number of segments; the first literal where they differ decides.
+ */
+export function allowedMethods(matchers: readonly RouteMatcher[], path: string): Set<string> {
+  const matching = matchers.filter((m) => m.pattern.test(path));
+  const best = matching.reduce((top, m) => (m.specificity > top ? m.specificity : top), "");
+  return new Set(matching.filter((m) => m.specificity === best).flatMap((m) => [...m.methods]));
+}
+
+const isParameter = (segment: string): boolean => segment.startsWith("{") && segment.endsWith("}");
 
 /**
  * `/v1/cases/{caseId}` → `^/v1/cases/[^/]+/?$`, segment by segment (no backtracking patterns). A literal character
@@ -37,9 +61,7 @@ function templatePattern(path: string): RegExp {
   };
   const segments = path
     .split("/")
-    .map((segment) =>
-      segment.startsWith("{") && segment.endsWith("}") ? "[^/]+" : [...segment].map(literal).join(""),
-    );
+    .map((segment) => (isParameter(segment) ? "[^/]+" : [...segment].map(literal).join("")));
   return new RegExp(`^${segments.join("/")}/?$`);
 }
 
@@ -55,8 +77,7 @@ export function installMethodNotAllowed(app: HttpServer, routes: readonly Route[
   app.addHook("onRequest", async (request, reply) => {
     if (request.method === "OPTIONS") return; // CORS preflights are answered by the web-security hook
     const path = request.url.split("?")[0] ?? request.url;
-    const allowed = new Set<string>();
-    for (const m of matchers) if (m.pattern.test(path)) for (const method of m.methods) allowed.add(method);
+    const allowed = allowedMethods(matchers, path);
     if (allowed.size === 0 || allowed.has(request.method)) return; // unknown path → 404 as before; known → route
     const { status, body } = toErrorResponse(
       new DomainError("METHOD_NOT_ALLOWED", `${request.method} is not allowed on this path`),

@@ -1,6 +1,6 @@
 // §8.4 METHOD_NOT_ALLOWED: path templates from the contract's route table become exact matchers.
 import { describe, expect, it } from "vitest";
-import { routeMatchers } from "./method-not-allowed.js";
+import { allowedMethods, routeMatchers } from "./method-not-allowed.js";
 
 describe("route matchers (Phase 17)", () => {
   const [cases, jwks] = routeMatchers([
@@ -21,5 +21,26 @@ describe("route matchers (Phase 17)", () => {
   });
   it("refuses characters that are unsafe in a class", () => {
     expect(() => routeMatchers([{ method: "GET", path: "/v1/a^b" }])).toThrow(TypeError);
+  });
+});
+
+describe("the path a request addresses (Phase 17, OpenAPI: concrete before templated)", () => {
+  const matchers = routeMatchers([
+    { method: "GET", path: "/v1/events/{eventId}" },
+    { method: "POST", path: "/v1/events/replay" },
+    { method: "GET", path: "/v1/events/replay/{jobId}" },
+    { method: "PATCH", path: "/v1/events/{eventId}/classification" },
+  ]);
+  const sorted = (s: Set<string>): string[] => [...s].sort((a, b) => a.localeCompare(b));
+  it("GET /v1/events/replay addresses the concrete path (POST only), not /v1/events/{eventId}", () => {
+    expect(sorted(allowedMethods(matchers, "/v1/events/replay"))).toEqual(["POST"]);
+  });
+  it("any other id addresses the template", () => {
+    expect(sorted(allowedMethods(matchers, "/v1/events/0b6c…"))).toEqual(["GET", "HEAD"]);
+    expect(sorted(allowedMethods(matchers, "/v1/events/replay/j1"))).toEqual(["GET", "HEAD"]);
+    expect(sorted(allowedMethods(matchers, "/v1/events/e1/classification"))).toEqual(["PATCH"]);
+  });
+  it("an unknown path allows nothing (404 as before)", () => {
+    expect(allowedMethods(matchers, "/v1/nothing").size).toBe(0);
   });
 });

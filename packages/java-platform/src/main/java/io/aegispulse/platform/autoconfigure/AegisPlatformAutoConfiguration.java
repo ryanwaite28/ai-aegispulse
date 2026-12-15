@@ -15,6 +15,7 @@ import io.aegispulse.platform.security.ServiceActionAuthorizer;
 import io.aegispulse.platform.web.CorrelationIdFilter;
 import io.aegispulse.platform.web.ErrorEnvelopeAdvice;
 import io.aegispulse.platform.web.ErrorEnvelopes;
+import io.aegispulse.platform.web.StrictJsonCoercion;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -27,6 +28,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
@@ -75,6 +77,14 @@ public class AegisPlatformAutoConfiguration {
   @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
   ErrorEnvelopeAdvice aegisErrorEnvelopeAdvice() {
     return new ErrorEnvelopeAdvice();
+  }
+
+  /**
+   * JSON values as the contract types them: no empty-string or number-to-text coercion (Phase 17).
+   */
+  @Bean
+  JsonMapperBuilderCustomizer aegisStrictJsonCoercion() {
+    return StrictJsonCoercion::apply;
   }
 
   @Bean

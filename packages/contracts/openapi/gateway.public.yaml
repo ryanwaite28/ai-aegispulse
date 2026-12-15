@@ -70,6 +70,10 @@ paths:
           application/json:
             schema:
               $ref: ./registry.internal.yaml#/components/schemas/LoginInput
+            example:
+              tenantSlug: platform
+              email: admin@aegispulse.local
+              password: Example-Passw0rd-redacted
       responses:
         "200":
           description: OK
@@ -85,6 +89,16 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/TokenPair
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  accessToken: eyJhbGciOiJSUzI1NiJ9.example-access-token-payload.example-signature
+                  refreshToken: example-redacted-0123456789abcdef0123456789abcdef
+                  tokenType: Bearer
+                  expiresIn: 900
+                  mustChangePassword: true
+                meta:
+                  requestId: req_05fb06d6-4258-4cbc-ae0a-6869ca876d51
+                  correlationId: corr-d96a26cd-7b33-42f6-a74a-62bb36e77072
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -130,6 +144,8 @@ paths:
           application/json:
             schema:
               $ref: ./registry.internal.yaml#/components/schemas/RefreshTokenInput
+            example:
+              refreshToken: example-redacted-0123456789abcdef0123456789abcdef
       responses:
         "200":
           description: OK
@@ -145,6 +161,16 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/TokenPair
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  accessToken: eyJhbGciOiJSUzI1NiJ9.example-access-token-payload.example-signature
+                  refreshToken: example-redacted-0123456789abcdef0123456789abcdef
+                  tokenType: Bearer
+                  expiresIn: 900
+                  mustChangePassword: true
+                meta:
+                  requestId: req_c01a9173-5fcd-445f-95c5-fb7eaf2b8b03
+                  correlationId: corr-7634467d-a4cb-4021-981f-5a147cea93a5
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -190,6 +216,8 @@ paths:
           application/json:
             schema:
               $ref: ./registry.internal.yaml#/components/schemas/LogoutInput
+            example:
+              refreshToken: example-redacted-0123456789abcdef0123456789abcdef
       responses:
         "200":
           description: OK
@@ -205,6 +233,11 @@ paths:
                     $ref: ./components/common.yaml#/components/schemas/Ack
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: {}
+                meta:
+                  requestId: req_0b416615-807e-496a-9c35-397d87133fde
+                  correlationId: corr-a2dd6ccd-6140-45df-90f3-f5ac9a5ab634
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -258,6 +291,10 @@ paths:
           application/json:
             schema:
               $ref: ./registry.internal.yaml#/components/schemas/ChangePasswordInput
+            example:
+              currentPassword: Example-Passw0rd-redacted
+              newPassword: Example-Passw0rd-redacted
+              refreshToken: example-redacted-0123456789abcdef0123456789abcdef
       responses:
         "200":
           description: OK
@@ -273,6 +310,11 @@ paths:
                     $ref: ./components/common.yaml#/components/schemas/Ack
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: {}
+                meta:
+                  requestId: req_4e2e006b-f114-4ebe-85c3-a308e1c36206
+                  correlationId: corr-2bff7f76-376d-4260-81a2-e2b89b9d60b6
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -335,6 +377,23 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/Principal
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  typ: user
+                  id: 783ad521-bf67-4e21-a307-ede7c219b586
+                  email: admin@aegispulse.local
+                  displayName: Platform Admin
+                  roles:
+                    - PLATFORM_ADMIN
+                  mustChangePassword: true
+                  tenant:
+                    id: 00000000-0000-0000-0000-000000000001
+                    slug: platform
+                    displayName: Platform
+                    status: ACTIVE
+                meta:
+                  requestId: req_57df59b7-06e8-4a1b-8385-b50e9d12faad
+                  correlationId: corr-14c6dc31-22ce-4185-b18b-ef1bbf8b0c73
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -379,6 +438,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/IssueClientCredentialsTokenRequest"
+            example:
+              clientId: int_IywhGafVXB_xzmJEB9juNA
+              clientSecret: example-redacted-0123456789abcdef0123456789abcdef
       responses:
         "200":
           description: OK
@@ -394,6 +456,14 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/AccessToken
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  accessToken: eyJhbGciOiJSUzI1NiJ9.example-access-token-payload.example-signature
+                  tokenType: Bearer
+                  expiresIn: 900
+                meta:
+                  requestId: req_56b84e48-9c14-40d3-ad9e-fa6f3eb09009
+                  correlationId: corr-eefa6070-df64-4ff5-b78f-f89e0d9f301d
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -440,6 +510,14 @@ paths:
             application/jwk-set+json:
               schema:
                 $ref: "#/components/schemas/Jwks"
+              example:
+                keys:
+                  - kty: RSA
+                    kid: example-2026-12
+                    use: sig
+                    alg: RS256
+                    n: 0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw
+                    e: AQAB
         "429":
           $ref: ./components/common.yaml#/components/responses/RateLimited
         "500":
@@ -471,6 +549,15 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+              example:
+                openapi: 3.1.0
+                info:
+                  title: AegisPulse Public API
+                  version: 1.0.0
+                paths:
+                  /livez:
+                    get:
+                      operationId: getLiveness
         "429":
           $ref: ./components/common.yaml#/components/responses/RateLimited
         "500":
@@ -500,6 +587,9 @@ paths:
           application/json:
             schema:
               $ref: ./registry.internal.yaml#/components/schemas/CreateTenantInput
+            example:
+              slug: e2e-213a73-a
+              displayName: E2E a
       responses:
         "201":
           description: Created
@@ -515,6 +605,22 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/Tenant
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: b8a1571c-ca1d-4e93-b3af-afa14a955b28
+                  slug: e2e-213a73-a
+                  displayName: E2E a
+                  status: ACTIVE
+                  statusReason: null
+                  highValueThresholdUsd: "50000"
+                  highRiskCountries: []
+                  retentionDays: 400
+                  demoMode: false
+                  createdAt: 2026-12-15T11:38:05.677312Z
+                  updatedAt: 2026-12-15T11:38:05.677312Z
+                meta:
+                  requestId: req_fd040dc1-4351-4551-94b8-f6106b8412d8
+                  correlationId: corr-85b6f538-ee6b-45ef-adcf-b75251b1aa7e
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -581,6 +687,22 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/Tenant
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 1b4c45cd-6f5f-425f-b8ca-0908899e6b29
+                  slug: e2e-add9cc-a
+                  displayName: E2E a
+                  status: ACTIVE
+                  statusReason: null
+                  highValueThresholdUsd: "50000"
+                  highRiskCountries: []
+                  retentionDays: 400
+                  demoMode: false
+                  createdAt: 2026-12-15T12:03:15.237124Z
+                  updatedAt: 2026-12-15T12:03:15.237124Z
+                meta:
+                  requestId: req_dc8ff1bd-bfd7-41cc-971a-84ef6155453c
+                  correlationId: corr-03a4a958-630e-4105-95fa-a3154fd1fc68
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -633,6 +755,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateTenantRequest"
+            example:
+              highRiskCountries:
+                - BR
       responses:
         "200":
           description: OK
@@ -648,6 +773,23 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/Tenant
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 5cf13e1a-3c21-43be-a352-80d77340b2e9
+                  slug: e2e-060fc4-b
+                  displayName: E2E b
+                  status: ACTIVE
+                  statusReason: null
+                  highValueThresholdUsd: "50000"
+                  highRiskCountries:
+                    - BR
+                  retentionDays: 400
+                  demoMode: false
+                  createdAt: 2026-12-15T11:39:05.118283Z
+                  updatedAt: 2026-12-15T11:39:29.440019Z
+                meta:
+                  requestId: req_2b4eba9d-4d9f-49a6-8414-3151fb1a1b3c
+                  correlationId: corr-631d2eb2-8b6f-4dec-87b9-dd57746e20b7
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -728,6 +870,33 @@ paths:
                       $ref: ./registry.internal.yaml#/components/schemas/User
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - id: e893d3bd-d7ef-427d-b435-36a4c09705a7
+                    tenantId: 1b4c45cd-6f5f-425f-b8ca-0908899e6b29
+                    email: tenant-admin@e2e-add9cc-a.example
+                    displayName: TENANT_ADMIN
+                    roles:
+                      - TENANT_ADMIN
+                    status: ACTIVE
+                    mustChangePassword: true
+                    lastLoginAt: 2026-12-15T12:03:23.98856Z
+                    createdAt: 2026-12-15T12:03:15.333861Z
+                    updatedAt: 2026-12-15T12:03:23.013188Z
+                  - id: 55474ae0-515a-4e49-91be-1f0e6a378a75
+                    tenantId: 1b4c45cd-6f5f-425f-b8ca-0908899e6b29
+                    email: analyst@e2e-add9cc-a.example
+                    displayName: ANALYST
+                    roles:
+                      - ANALYST
+                    status: ACTIVE
+                    mustChangePassword: true
+                    lastLoginAt: 2026-12-15T12:03:27.376775Z
+                    createdAt: 2026-12-15T12:03:24.074797Z
+                    updatedAt: 2026-12-15T12:03:25.96403Z
+                meta:
+                  requestId: req_d2d1cc4c-1527-4b9c-a63f-5eb0620f52a9
+                  correlationId: corr-47b3ae77-f1b5-4f8a-9921-d0738d82e68e
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -773,6 +942,12 @@ paths:
           application/json:
             schema:
               $ref: ./registry.internal.yaml#/components/schemas/CreateUserInput
+            example:
+              email: tenant-admin@e2e-213a73-a.example
+              displayName: TENANT_ADMIN
+              roles:
+                - TENANT_ADMIN
+              initialPassword: Example-Passw0rd-redacted
       responses:
         "201":
           description: Created
@@ -788,6 +963,22 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/User
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: bd312310-331a-4706-8d69-14dcc9539fe6
+                  tenantId: b8a1571c-ca1d-4e93-b3af-afa14a955b28
+                  email: tenant-admin@e2e-213a73-a.example
+                  displayName: TENANT_ADMIN
+                  roles:
+                    - TENANT_ADMIN
+                  status: ACTIVE
+                  mustChangePassword: true
+                  lastLoginAt: null
+                  createdAt: 2026-12-15T11:38:05.829883Z
+                  updatedAt: 2026-12-15T11:38:05.829883Z
+                meta:
+                  requestId: req_4292f00f-0dd1-45a5-a38b-8b376a77477a
+                  correlationId: corr-d6caf7b5-3b15-4b79-8f47-1c4642f39acd
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -848,6 +1039,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateUserRequest"
+            example:
+              displayName: Senior Risk Reviewer
       responses:
         "200":
           description: OK
@@ -863,6 +1056,22 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/User
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: ff2abd59-65b6-4fe2-9e9c-63a240581013
+                  tenantId: 4efa7f2f-822d-47e7-8de2-c545d11b64c0
+                  email: reviewer-97abcc@e2e.example
+                  displayName: Senior Risk Reviewer
+                  roles:
+                    - VIEWER
+                  status: ACTIVE
+                  mustChangePassword: true
+                  lastLoginAt: null
+                  createdAt: 2026-12-15T12:09:43.059532Z
+                  updatedAt: 2026-12-15T12:09:44.931434Z
+                meta:
+                  requestId: req_5598502a-a23b-4d23-9081-6d4902c1d2c2
+                  correlationId: corr-28056848-2f7d-4428-a665-f08781357987
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -934,6 +1143,19 @@ paths:
                       $ref: ./registry.internal.yaml#/components/schemas/ServiceAccount
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - id: 95241ace-74dc-4aa0-9f64-abd34397acf8
+                    tenantId: 1b4c45cd-6f5f-425f-b8ca-0908899e6b29
+                    clientId: int_mUc54Anim7jK3VNTPtDLFQ
+                    name: e2e feed
+                    kind: INTEGRATION
+                    status: ACTIVE
+                    createdAt: 2026-12-15T12:03:34.660306Z
+                    updatedAt: 2026-12-15T12:03:34.660306Z
+                meta:
+                  requestId: req_51062118-cbd6-4573-a605-9e3b95a5ceb5
+                  correlationId: corr-f36850ef-a05d-4f5c-847d-d04254b8055e
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -978,6 +1200,8 @@ paths:
           application/json:
             schema:
               $ref: ./registry.internal.yaml#/components/schemas/CreateServiceAccountInput
+            example:
+              name: e2e feed
       responses:
         "201":
           description: Created
@@ -993,6 +1217,21 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/ServiceAccountWithSecret
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: a659b9ec-7743-4e5b-9bca-48d94dee123c
+                  tenantId: b8a1571c-ca1d-4e93-b3af-afa14a955b28
+                  clientId: int_IywhGafVXB_xzmJEB9juNA
+                  name: e2e feed
+                  kind: INTEGRATION
+                  status: ACTIVE
+                  createdAt: 2026-12-15T11:38:19.043283Z
+                  updatedAt: 2026-12-15T11:38:19.043283Z
+                  clientSecret: example-redacted-0123456789abcdef0123456789abcdef
+                  previousSecretValidUntil: null
+                meta:
+                  requestId: req_0a52794d-24c3-496f-9f22-d29ff2c07189
+                  correlationId: corr-b02d4d65-ae23-4130-a2bc-3a49401ebeff
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -1059,6 +1298,21 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/ServiceAccountWithSecret
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 17104312-f609-40bc-b75f-7ca5550c222d
+                  tenantId: 6e89bea6-836b-4643-a1cf-3a82fa587f00
+                  clientId: int_TEZhhRQgnQo2RjsmSJrNJQ
+                  name: nightly feed
+                  kind: INTEGRATION
+                  status: ACTIVE
+                  createdAt: 2026-12-15T12:10:16.422244Z
+                  updatedAt: 2026-12-15T12:10:16.422244Z
+                  clientSecret: example-redacted-0123456789abcdef0123456789abcdef
+                  previousSecretValidUntil: 2026-12-16T12:10:17.1154005Z
+                meta:
+                  requestId: req_95e0dcec-42de-40b9-aac2-91914093156f
+                  correlationId: corr-70b1f68a-f39e-4917-8e9b-37503029a182
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -1121,6 +1375,19 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/ServiceAccount
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 17104312-f609-40bc-b75f-7ca5550c222d
+                  tenantId: 6e89bea6-836b-4643-a1cf-3a82fa587f00
+                  clientId: int_TEZhhRQgnQo2RjsmSJrNJQ
+                  name: nightly feed
+                  kind: INTEGRATION
+                  status: REVOKED
+                  createdAt: 2026-12-15T12:10:16.422244Z
+                  updatedAt: 2026-12-15T12:10:17.512801Z
+                meta:
+                  requestId: req_ceadd414-1e41-4bc4-aa55-ef1c29efb9e0
+                  correlationId: corr-64e28cc8-446f-4ee2-99d8-3d7e5e781a50
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -1196,6 +1463,11 @@ paths:
                       $ref: ./registry.internal.yaml#/components/schemas/Entity
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: []
+                meta:
+                  requestId: req_da15e0c7-1e05-40fb-b7fb-8f515c581aaf
+                  correlationId: corr-33121944-5a19-4e28-ab75-0e9807247729
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -1243,6 +1515,10 @@ paths:
           application/json:
             schema:
               $ref: ./registry.internal.yaml#/components/schemas/CreateEntityInput
+            example:
+              name: Zephyrion ZEDBA Holdings Inc.
+              entityType: ORGANIZATION
+              ticker: ZEDBA
       responses:
         "201":
           description: Created
@@ -1258,6 +1534,23 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/Entity
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: d744c582-f82c-4d96-b2f6-e12141b4bad7
+                  tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                  name: Zephyrion ZEDBA Holdings Inc.
+                  normalizedName: zephyrion zedba
+                  entityType: ORGANIZATION
+                  ticker: ZEDBA
+                  lei: null
+                  country: null
+                  aliases: []
+                  archivedAt: null
+                  createdAt: 2026-12-15T11:46:10.88882Z
+                  updatedAt: 2026-12-15T11:46:10.88882Z
+                meta:
+                  requestId: req_e5a1b6f0-73f1-4308-8ecb-7bc7bcbbaff7
+                  correlationId: corr-b6e11098-388a-4d06-8697-1d83fbc1a594
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -1326,6 +1619,25 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/EntityDetail
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 829c4764-6997-42a1-a0b7-5b3fb81e2f4b
+                  tenantId: 4efa7f2f-822d-47e7-8de2-c545d11b64c0
+                  name: Northwind Analytics Ltd
+                  normalizedName: northwind analytics
+                  entityType: ORGANIZATION
+                  ticker: null
+                  lei: null
+                  country: null
+                  aliases:
+                    - Northwind
+                  archivedAt: null
+                  createdAt: 2026-12-15T12:09:42.229707Z
+                  updatedAt: 2026-12-15T12:09:42.229707Z
+                  watchlists: []
+                meta:
+                  requestId: req_a61d8852-d17e-4007-b2df-a2598e19a147
+                  correlationId: corr-c604bd19-d295-4acc-85c4-833a18a9746b
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -1379,6 +1691,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateEntityRequest"
+            example:
+              addAliases:
+                - NW Analytics
       responses:
         "200":
           description: OK
@@ -1394,6 +1709,25 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/Entity
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 829c4764-6997-42a1-a0b7-5b3fb81e2f4b
+                  tenantId: 4efa7f2f-822d-47e7-8de2-c545d11b64c0
+                  name: Northwind Analytics Ltd
+                  normalizedName: northwind analytics
+                  entityType: ORGANIZATION
+                  ticker: null
+                  lei: null
+                  country: null
+                  aliases:
+                    - NW Analytics
+                    - Northwind
+                  archivedAt: null
+                  createdAt: 2026-12-15T12:09:42.229707Z
+                  updatedAt: 2026-12-15T12:09:42.229707Z
+                meta:
+                  requestId: req_980dc711-63df-4f2d-92e3-e6570285dc6f
+                  correlationId: corr-372c19e5-eac6-4239-9ea3-b2e66cd5b1ef
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -1464,6 +1798,25 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/Entity
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 829c4764-6997-42a1-a0b7-5b3fb81e2f4b
+                  tenantId: 4efa7f2f-822d-47e7-8de2-c545d11b64c0
+                  name: Northwind Analytics Ltd
+                  normalizedName: northwind analytics
+                  entityType: ORGANIZATION
+                  ticker: null
+                  lei: null
+                  country: null
+                  aliases:
+                    - NW Analytics
+                    - Northwind
+                  archivedAt: 2026-12-15T12:09:43.040359Z
+                  createdAt: 2026-12-15T12:09:42.229707Z
+                  updatedAt: 2026-12-15T12:09:43.040359Z
+                meta:
+                  requestId: req_457c1367-c3cf-4374-bdd5-9292069d8634
+                  correlationId: corr-3e1e5cae-af12-4a48-b12f-36100280fcd1
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -1524,6 +1877,11 @@ paths:
                       $ref: ./registry.internal.yaml#/components/schemas/Watchlist
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: []
+                meta:
+                  requestId: req_5a919eef-52b6-4848-b85b-6c03450bf23d
+                  correlationId: corr-d50cfec1-4025-4d41-8fd1-6ab646001b60
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -1571,6 +1929,9 @@ paths:
           application/json:
             schema:
               $ref: ./registry.internal.yaml#/components/schemas/CreateWatchlistInput
+            example:
+              name: Watch Corvane 1de078 Holdings
+              reason: e2e
       responses:
         "201":
           description: Created
@@ -1586,6 +1947,21 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/Watchlist
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: da3f21e4-0685-49f7-91f8-c159e873f151
+                  tenantId: a33519bb-2b82-4d3e-8020-5484ea40f8bf
+                  name: Watch Corvane 1de078 Holdings
+                  reason: e2e
+                  severityFloor: HIGH
+                  status: ACTIVE
+                  entryCount: 0
+                  createdBy: 7c77d531-3b35-4e0c-a6c3-8d6ac56016d6
+                  createdAt: 2026-12-15T12:05:31.602348Z
+                  updatedAt: 2026-12-15T12:05:31.602348Z
+                meta:
+                  requestId: req_c3ac49b7-8ce9-44a8-b20d-ee5ca6343807
+                  correlationId: corr-86b6e65b-5f24-4227-b45c-6fe866b6669e
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -1646,6 +2022,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateWatchlistRequest"
+            example:
+              severityFloor: HIGH
       responses:
         "200":
           description: OK
@@ -1661,6 +2039,21 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/Watchlist
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: a86e8d10-ca61-4c3b-86fb-052272bec18b
+                  tenantId: 4efa7f2f-822d-47e7-8de2-c545d11b64c0
+                  name: Counterparties 8c8f4d
+                  reason: Quarterly counterparty review
+                  severityFloor: HIGH
+                  status: ACTIVE
+                  entryCount: 0
+                  createdBy: b9cc18e8-15e8-4f9f-969e-32fbda56af4b
+                  createdAt: 2026-12-15T12:09:42.813665Z
+                  updatedAt: 2026-12-15T12:09:42.895943Z
+                meta:
+                  requestId: req_9b9cfe34-2e1f-49e1-867c-9db0b52d55de
+                  correlationId: corr-8e2db348-dd56-4d56-9230-b7892f3f59b2
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -1730,6 +2123,11 @@ paths:
                     $ref: ./components/common.yaml#/components/schemas/Ack
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: {}
+                meta:
+                  requestId: req_80d800cb-7673-432a-ae5f-a845506a7d7e
+                  correlationId: corr-1cdd4361-0452-49f6-8511-90e1da56daa2
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -1784,6 +2182,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/AddWatchlistEntryRequest"
+            example:
+              entityId: a6aa6b1d-0525-45f0-b636-adb9db08d4f3
       responses:
         "201":
           description: Created
@@ -1799,6 +2199,16 @@ paths:
                     $ref: ./registry.internal.yaml#/components/schemas/WatchlistEntry
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  watchlistId: da3f21e4-0685-49f7-91f8-c159e873f151
+                  entityId: a6aa6b1d-0525-45f0-b636-adb9db08d4f3
+                  note: null
+                  addedBy: 7c77d531-3b35-4e0c-a6c3-8d6ac56016d6
+                  createdAt: 2026-12-15T12:05:31.6152Z
+                meta:
+                  requestId: req_3a8deb0e-edb7-4661-891f-4f8ec52ef663
+                  correlationId: corr-f4c78a8a-5fa9-4e32-a5aa-25f44fea8276
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -1876,6 +2286,11 @@ paths:
                     $ref: ./components/common.yaml#/components/schemas/Ack
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: {}
+                meta:
+                  requestId: req_9aba99bc-80bd-4c9a-828c-c36e76657240
+                  correlationId: corr-fae934f0-e19e-4b45-b9c8-df4a3518eb7a
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -1953,6 +2368,19 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/MarketEventV1"
+            example:
+              externalId: NOTICE-2026-1215-0042
+              category: REGULATION_PUBLISHED
+              title: Updated capital requirements for market makers
+              summary: The regulator publishes revised capital buffers effective 2027-03-01.
+              publishedAt: 2026-12-15T09:30:00Z
+              severity: MEDIUM
+              url: https://feeds.example.com/notices/2026-1215-0042
+              mentionedEntities:
+                - Northwind Analytics Ltd
+              tickers:
+                - NWA
+              version: 1
       responses:
         "202":
           description: Accepted
@@ -1968,6 +2396,14 @@ paths:
                     $ref: ./ingestion.internal.yaml#/components/schemas/WebhookAccepted
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  deliveryId: 5b0f7c3e-2d1a-4e8b-9c6f-1a2b3c4d5e6f
+                  eventId: 8c2d4e6f-1a3b-4c5d-8e7f-9a0b1c2d3e4f
+                  duplicate: false
+                meta:
+                  requestId: req_6f1c2a7e-3b9d-4c51-8e2a-000000000001
+                  correlationId: corr-0d4e8b21-7a6c-4f93-b1d5-000000000001
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -2036,6 +2472,21 @@ paths:
                       $ref: ./ingestion.internal.yaml#/components/schemas/WebhookSource
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - id: 08562dbd-c5ca-4dce-bb55-3029d0fa6d0a
+                    tenantId: 46204a5a-86f5-4b92-b860-baf8c3358392
+                    sourceKey: e2e-uyq0jd-b
+                    displayName: B feed
+                    trustLevel: UNTRUSTED
+                    payloadProfile: AEGIS_MARKET_EVENT_V1
+                    allowedAttachmentHosts: []
+                    status: ACTIVE
+                    createdAt: 2026-12-15T12:06:04.617Z
+                    updatedAt: 2026-12-15T12:06:04.617Z
+                meta:
+                  requestId: req_6021e8fd-ed47-4c28-a98e-456e2f3ae3df
+                  correlationId: corr-dccd9a77-0392-42eb-9c55-d26e2e24583f
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -2080,6 +2531,9 @@ paths:
           application/json:
             schema:
               $ref: ./ingestion.internal.yaml#/components/schemas/CreateWebhookSourceInput
+            example:
+              sourceKey: e2e-idem-d68cc51b
+              displayName: E2E idempotency
       responses:
         "201":
           description: Created
@@ -2095,6 +2549,22 @@ paths:
                     $ref: ./ingestion.internal.yaml#/components/schemas/WebhookSourceWithSecret
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: ce4ef0c5-5482-4989-b479-6d988c9a2758
+                  tenantId: 073cb77c-6186-4f5f-b9eb-10fe26a783f0
+                  sourceKey: e2e-idem-d68cc51b
+                  displayName: E2E idempotency
+                  trustLevel: UNTRUSTED
+                  payloadProfile: AEGIS_MARKET_EVENT_V1
+                  allowedAttachmentHosts: []
+                  status: ACTIVE
+                  createdAt: 2026-12-15T12:04:38.145Z
+                  updatedAt: 2026-12-15T12:04:38.145Z
+                  signingSecret: example-redacted-0123456789abcdef0123456789abcdef
+                meta:
+                  requestId: req_d738e55e-cf45-4451-a6cf-8ccea946c0db
+                  correlationId: corr-addc359e-8950-4647-8c41-e976cb7b4d75
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -2152,6 +2622,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateWebhookSourceRequest"
+            example:
+              status: DISABLED
       responses:
         "200":
           description: OK
@@ -2167,6 +2639,21 @@ paths:
                     $ref: ./ingestion.internal.yaml#/components/schemas/WebhookSource
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: dea89a78-b117-4cbe-84e2-52ba1bb45dfe
+                  tenantId: 9fca7035-63a7-43a4-96e0-8ffb9181c347
+                  sourceKey: e2e-whk-0e53882d
+                  displayName: E2E
+                  trustLevel: UNTRUSTED
+                  payloadProfile: AEGIS_MARKET_EVENT_V1
+                  allowedAttachmentHosts: []
+                  status: DISABLED
+                  createdAt: 2026-12-15T12:06:57.437Z
+                  updatedAt: 2026-12-15T12:06:57.444Z
+                meta:
+                  requestId: req_5bb114d0-123d-4586-a1b4-85856180cc5f
+                  correlationId: corr-169344d1-1a8d-4bf3-a721-895bb87832e0
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -2234,6 +2721,11 @@ paths:
                     $ref: ./components/common.yaml#/components/schemas/Ack
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: {}
+                meta:
+                  requestId: req_b91b992e-1a37-41ff-9322-d73d31a590fc
+                  correlationId: corr-6055e479-cfbb-406d-94e6-317106121d37
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -2297,6 +2789,14 @@ paths:
                     $ref: ./ingestion.internal.yaml#/components/schemas/WebhookSecretRotation
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  sourceId: d4b522d8-645b-4039-9be0-391047a84ff7
+                  signingSecret: example-redacted-0123456789abcdef0123456789abcdef
+                  previousSecretExpiresAt: 2026-12-18T12:10:17.724Z
+                meta:
+                  requestId: req_ca9d0bec-6982-4b9a-aa35-64b5d2275203
+                  correlationId: corr-ee981516-fa5c-4aa5-a83b-b2f4890be566
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -2378,6 +2878,34 @@ paths:
                       $ref: ./ingestion.internal.yaml#/components/schemas/WebhookDelivery
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - id: 639e173c-603b-4c1f-842f-0cb18d5ae6d0
+                    sourceId: 5bdebd88-115f-4e4d-9d4a-b852bdc49aea
+                    deliveryId: d-36dc6b47-1fe4-4d32-8e01-32c03d2015eb
+                    idempotencyKey: e2e-ssrf-174887cc:e2e-5485be4d-afb9-4bc6-84b5-e1d928e71a84:v1
+                    eventId: 01a27997-87d5-7999-99b4-176c75713be6
+                    outcome: ACCEPTED
+                    externalId: e2e-5485be4d-afb9-4bc6-84b5-e1d928e71a84
+                    category: COMPLIANCE_DISCLOSURE
+                    rawSha256: 8c1a7a96664362161f31395411a323a2570429263408cd471c3d0fa87b23a59e
+                    signatureSlot: CURRENT
+                    attachmentNotes:
+                      - host: localhost
+                        index: 0
+                        reason: ADDRESS_NOT_PUBLIC
+                        status: failed
+                        filename: a.pdf
+                      - host: 127.0.0.1
+                        index: 1
+                        reason: HOST_IS_AN_ADDRESS
+                        status: failed
+                        filename: b.pdf
+                    receivedAt: 2026-12-15T12:05:03.565Z
+                    correlationId: corr-457671da-4e6a-42c5-a53d-17bbcec4241b
+                meta:
+                  requestId: req_b61568b5-6e9d-4084-95ba-0f59c4a26721
+                  correlationId: corr-35f158a3-d5fc-410a-b016-ed666f5c3642
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -2437,6 +2965,30 @@ paths:
                       $ref: ./ingestion.internal.yaml#/components/schemas/Connector
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - id: 6ea6ce06-3ff0-4bbd-9796-70c857ff2eda
+                    tenantId: d5dd0ae2-7a5e-4915-a08b-aee73b25b594
+                    connectorKey: e2e-con-b95b95c9
+                    kind: RSS
+                    url: https://feeds.example.com/press.xml
+                    allowedHosts:
+                      - feeds.example.com
+                    schedule:
+                      intervalMinutes: 30
+                    category: REGULATION_PUBLISHED
+                    trustLevel: UNTRUSTED
+                    mapping: null
+                    status: ACTIVE
+                    lastRunAt: null
+                    nextRunAt: 2026-12-15T12:05:12.437Z
+                    consecutiveFailures: 0
+                    lastError: null
+                    createdAt: 2026-12-15T12:05:12.437Z
+                    updatedAt: 2026-12-15T12:05:12.437Z
+                meta:
+                  requestId: req_207ce97f-3c1f-4d11-8591-7c835f626845
+                  correlationId: corr-471638c7-b955-489b-be53-a8288356c578
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -2480,6 +3032,13 @@ paths:
           application/json:
             schema:
               $ref: ./ingestion.internal.yaml#/components/schemas/CreateConnectorInput
+            example:
+              connectorKey: e2e-con-b95b95c9
+              kind: RSS
+              url: https://feeds.example.com/press.xml
+              schedule:
+                intervalMinutes: 30
+              category: REGULATION_PUBLISHED
       responses:
         "201":
           description: Created
@@ -2495,6 +3054,30 @@ paths:
                     $ref: ./ingestion.internal.yaml#/components/schemas/Connector
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 6ea6ce06-3ff0-4bbd-9796-70c857ff2eda
+                  tenantId: d5dd0ae2-7a5e-4915-a08b-aee73b25b594
+                  connectorKey: e2e-con-b95b95c9
+                  kind: RSS
+                  url: https://feeds.example.com/press.xml
+                  allowedHosts:
+                    - feeds.example.com
+                  schedule:
+                    intervalMinutes: 30
+                  category: REGULATION_PUBLISHED
+                  trustLevel: UNTRUSTED
+                  mapping: null
+                  status: ACTIVE
+                  lastRunAt: null
+                  nextRunAt: 2026-12-15T12:05:12.437Z
+                  consecutiveFailures: 0
+                  lastError: null
+                  createdAt: 2026-12-15T12:05:12.437Z
+                  updatedAt: 2026-12-15T12:05:12.437Z
+                meta:
+                  requestId: req_96a1ee47-df87-474e-9787-065c6a05fe0a
+                  correlationId: corr-390313ca-6e89-4419-8b99-5ece04f2b374
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -2552,6 +3135,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateConnectorRequest"
+            example:
+              status: DISABLED
       responses:
         "200":
           description: OK
@@ -2567,6 +3152,30 @@ paths:
                     $ref: ./ingestion.internal.yaml#/components/schemas/Connector
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 6ea6ce06-3ff0-4bbd-9796-70c857ff2eda
+                  tenantId: d5dd0ae2-7a5e-4915-a08b-aee73b25b594
+                  connectorKey: e2e-con-b95b95c9
+                  kind: RSS
+                  url: https://feeds.example.com/press.xml
+                  allowedHosts:
+                    - feeds.example.com
+                  schedule:
+                    intervalMinutes: 30
+                  category: REGULATION_PUBLISHED
+                  trustLevel: UNTRUSTED
+                  mapping: null
+                  status: DISABLED
+                  lastRunAt: null
+                  nextRunAt: 2026-12-15T12:05:12.437Z
+                  consecutiveFailures: 0
+                  lastError: null
+                  createdAt: 2026-12-15T12:05:12.437Z
+                  updatedAt: 2026-12-15T12:05:12.448Z
+                meta:
+                  requestId: req_3676defb-7a34-4171-8e5a-ec29ef238eec
+                  correlationId: corr-a10b2df5-1084-4e22-b8db-c9e2b015381b
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -2634,6 +3243,11 @@ paths:
                     $ref: ./components/common.yaml#/components/schemas/Ack
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: {}
+                meta:
+                  requestId: req_85a400b0-30b7-4446-a844-959c7f0e441c
+                  correlationId: corr-739aadcb-333c-4fc7-8b8d-0d9d6abdb427
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -2697,6 +3311,30 @@ paths:
                     $ref: ./ingestion.internal.yaml#/components/schemas/Connector
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: c82f190d-c9c1-47ca-818e-d98aca0daf33
+                  tenantId: d5dd0ae2-7a5e-4915-a08b-aee73b25b594
+                  connectorKey: e2e-con-2c839116
+                  kind: RSS
+                  url: https://feeds.example.invalid/press.xml
+                  allowedHosts:
+                    - feeds.example.invalid
+                  schedule:
+                    intervalMinutes: 30
+                  category: REGULATION_PUBLISHED
+                  trustLevel: UNTRUSTED
+                  mapping: null
+                  status: ACTIVE
+                  lastRunAt: 2026-12-15T12:05:12.498Z
+                  nextRunAt: 2026-12-15T12:35:12.498Z
+                  consecutiveFailures: 1
+                  lastError: FETCH_FAILED
+                  createdAt: 2026-12-15T12:05:12.490Z
+                  updatedAt: 2026-12-15T12:05:12.498Z
+                meta:
+                  requestId: req_bc363a65-ad68-4289-a235-2edde4ecab1a
+                  correlationId: corr-b4158550-00df-455c-8acc-bf89dcd11b13
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -2747,6 +3385,16 @@ paths:
           application/json:
             schema:
               $ref: ./ingestion.internal.yaml#/components/schemas/SubmitTransactionInput
+            example:
+              idempotencyKey: invoice-2026-12-15-0001
+              accountId: acc-95e2006b
+              counterpartyId: cp-28348c26
+              counterpartyName: E2E Counterparty
+              amount: "60000.00"
+              currency: EUR
+              country: IR
+              channel: WIRE
+              occurredAt: 2026-12-15T11:39:19.355Z
       responses:
         "202":
           description: Accepted
@@ -2762,6 +3410,13 @@ paths:
                     $ref: ./ingestion.internal.yaml#/components/schemas/TransactionAccepted
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  transactionId: 01a27980-0069-7586-a68a-d05f57f2b9b4
+                  eventId: 01a27980-006b-7cf8-8c78-7180d7a8f7c6
+                meta:
+                  requestId: req_ccab221e-eb0e-4927-9734-18926bd1aa51
+                  correlationId: corr-2d88524a-a433-4ca3-bd43-cffdbf0a08b6
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -2832,6 +3487,31 @@ paths:
                     $ref: "#/components/schemas/TransactionDetail"
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  submission:
+                    id: 01a27980-0069-7586-a68a-d05f57f2b9b4
+                    eventId: 01a27980-006b-7cf8-8c78-7180d7a8f7c6
+                    correlationId: corr-2d88524a-a433-4ca3-bd43-cffdbf0a08b6
+                    accountId: acc-95e2006b
+                    counterpartyId: cp-28348c26
+                    counterpartyName: E2E Counterparty
+                    amount: "60000.0000"
+                    currency: EUR
+                    country: IR
+                    channel: WIRE
+                    occurredAt: 2026-12-15T11:39:19.355Z
+                    metadata: {}
+                    sourceFileId: null
+                    sourceRow: null
+                    submittedBy: user:06770b8f-4914-4b6f-830f-c762bd9d440e
+                    createdAt: 2026-12-15T11:39:21.536Z
+                  processingStatus: ACCEPTED
+                  latestEvaluation: null
+                  caseId: null
+                meta:
+                  requestId: req_98719150-0672-4255-a3a6-445491019554
+                  correlationId: corr-eea03da4-27da-41f4-9fcc-737b155d38d4
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -2883,6 +3563,12 @@ paths:
           application/json:
             schema:
               $ref: ./files.internal.yaml#/components/schemas/InitUploadInput
+            example:
+              filename: e2e-report.pdf
+              contentType: application/pdf
+              sizeBytes: 49
+              sha256: 13f1815e3f60b96c06ca50f12a59d04cc23a409d1d262f3e312f6259113b79dd
+              purpose: FILING
       responses:
         "200":
           description: OK
@@ -2898,6 +3584,21 @@ paths:
                     $ref: ./files.internal.yaml#/components/schemas/InitUploadResult
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  fileId: 7c64aa5e-0b0d-485e-a28b-4c14672fe178
+                  status: INITIATED
+                  deduplicated: false
+                  upload:
+                    method: PUT
+                    url: https://objects.example.test/example-bucket/raw/61935142-48ca-4e81-b2fe-d1753b3d7dd9/2026/12/15/7c64aa5e-0b0d-485e-a28b-4c14672fe178?X-Amz-Expires=300&X-Amz-Signature=redacted
+                    headers:
+                      Content-Type: application/pdf
+                      Content-Length: "49"
+                    expiresAt: 2026-12-15T11:50:54.518Z
+                meta:
+                  requestId: req_4abdb1ab-5615-4d85-af54-5ba9ab9b51b5
+                  correlationId: corr-3ecbc55f-3ca9-4e45-8320-81b6bd803d32
         "201":
           description: Created
           content:
@@ -2912,6 +3613,21 @@ paths:
                     $ref: ./files.internal.yaml#/components/schemas/InitUploadResult
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  fileId: 7c64aa5e-0b0d-485e-a28b-4c14672fe178
+                  status: INITIATED
+                  deduplicated: false
+                  upload:
+                    method: PUT
+                    url: https://objects.example.test/example-bucket/raw/61935142-48ca-4e81-b2fe-d1753b3d7dd9/2026/12/15/7c64aa5e-0b0d-485e-a28b-4c14672fe178?X-Amz-Expires=300&X-Amz-Signature=redacted
+                    headers:
+                      Content-Type: application/pdf
+                      Content-Length: "49"
+                    expiresAt: 2026-12-15T11:50:54.518Z
+                meta:
+                  requestId: req_4abdb1ab-5615-4d85-af54-5ba9ab9b51b5
+                  correlationId: corr-3ecbc55f-3ca9-4e45-8320-81b6bd803d32
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -2981,6 +3697,12 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CompleteUploadRequest"
+            example:
+              parts:
+                - partNumber: 1
+                  etag: '"cfa65f18eab2b0c9b0a7b09cf4521259"'
+                - partNumber: 2
+                  etag: '"6ca8f1d384bad3fbf7be04f6e1d996fc"'
       responses:
         "200":
           description: OK
@@ -2996,6 +3718,31 @@ paths:
                     $ref: ./files.internal.yaml#/components/schemas/File
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: af82f444-602d-4d15-bc92-4abf8ac01c6f
+                  tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                  filename: ledger-200mib.txt
+                  contentType: text/plain
+                  detectedType: null
+                  sizeBytes: 209715200
+                  sha256: 3e67f5390fcfa11049ab4c0d3c235eeba6dd20db7acdfcaa53ed37c64ae59cc6
+                  verifiedSha256: null
+                  sourceType: AD_HOC_UPLOAD
+                  sourceUrl: null
+                  purpose: OTHER
+                  relatedEntityIds: []
+                  status: UPLOADED
+                  failureReason: null
+                  extractorVersion: null
+                  uploadedBy: 5845624e-7aa3-4135-8c84-5b75ba28823b
+                  correlationId: corr-2389399c-0a5f-4caa-985d-891cd254e05b
+                  deletedAt: null
+                  createdAt: 2026-12-15T11:41:27.348Z
+                  updatedAt: 2026-12-15T11:41:32.596Z
+                meta:
+                  requestId: req_8cd9146d-bf27-4ceb-a0ba-5e0de0943d1f
+                  correlationId: corr-eb112352-2e14-4c46-9e17-4ce1f5e635d6
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -3072,6 +3819,31 @@ paths:
                     $ref: ./files.internal.yaml#/components/schemas/File
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: d43e8589-ead5-48db-9b24-8bc23a5e9de5
+                  tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                  filename: e2e-report.pdf
+                  contentType: application/pdf
+                  detectedType: null
+                  sizeBytes: 49
+                  sha256: 52b10f0659d20f79c6a65bc1e14e36c95a6a055972b98b742b867271a01f952f
+                  verifiedSha256: null
+                  sourceType: AD_HOC_UPLOAD
+                  sourceUrl: null
+                  purpose: FILING
+                  relatedEntityIds: []
+                  status: EXPIRED
+                  failureReason: null
+                  extractorVersion: null
+                  uploadedBy: null
+                  correlationId: corr-2d25e04c-f454-4be1-b917-adcdd7b5d1e0
+                  deletedAt: null
+                  createdAt: 2026-12-15T11:40:55.169Z
+                  updatedAt: 2026-12-15T11:40:55.764Z
+                meta:
+                  requestId: req_e187a563-c266-40fd-a863-a65b05f1c88f
+                  correlationId: corr-da3ca676-5ae1-413b-8939-f6ce8962c3cc
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -3160,6 +3932,51 @@ paths:
                       $ref: ./files.internal.yaml#/components/schemas/File
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - id: d22c8a6f-5b31-4f5a-8ea8-0d4872843881
+                    tenantId: 5838a194-de9b-4e7a-9265-b69fced66f44
+                    filename: probe.txt
+                    contentType: text/csv
+                    detectedType: application/pdf
+                    sizeBytes: 61
+                    sha256: cc088775a7252334486521dce4a4829a35db2f0317aa732c3841cadf6e2c7ac1
+                    verifiedSha256: cc088775a7252334486521dce4a4829a35db2f0317aa732c3841cadf6e2c7ac1
+                    sourceType: AD_HOC_UPLOAD
+                    sourceUrl: null
+                    purpose: OTHER
+                    relatedEntityIds: []
+                    status: QUARANTINED
+                    failureReason: TYPE_MISMATCH:application/pdf
+                    extractorVersion: null
+                    uploadedBy: ddc78cf8-03ed-480e-a26c-b618ffa64592
+                    correlationId: corr-09752832-4305-46c8-bf8a-6ee9ac34dd96
+                    deletedAt: null
+                    createdAt: 2026-12-15T12:09:33.893Z
+                    updatedAt: 2026-12-15T12:09:34.425Z
+                  - id: 01d6feb4-a656-49b5-9c86-212213a5dcd8
+                    tenantId: 5838a194-de9b-4e7a-9265-b69fced66f44
+                    filename: probe.txt
+                    contentType: text/plain
+                    detectedType: text/plain
+                    sizeBytes: 68
+                    sha256: 275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f
+                    verifiedSha256: 275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f
+                    sourceType: AD_HOC_UPLOAD
+                    sourceUrl: null
+                    purpose: OTHER
+                    relatedEntityIds: []
+                    status: QUARANTINED
+                    failureReason: MALWARE:Eicar-Test-Signature
+                    extractorVersion: null
+                    uploadedBy: ddc78cf8-03ed-480e-a26c-b618ffa64592
+                    correlationId: corr-43f7773c-99d4-4b65-a87e-869a1fc0e1dd
+                    deletedAt: null
+                    createdAt: 2026-12-15T12:09:33.852Z
+                    updatedAt: 2026-12-15T12:09:34.143Z
+                meta:
+                  requestId: req_9e2423ff-07da-4ae8-8d73-bad3f2789956
+                  correlationId: corr-7fc7a567-cabd-4d29-8a71-7b35f2cd154e
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -3222,6 +4039,32 @@ paths:
                     $ref: ./files.internal.yaml#/components/schemas/FileDetail
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 03fd0924-277c-4a45-a560-115f1d0a0e54
+                  tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                  filename: probe.txt
+                  contentType: application/pdf
+                  detectedType: null
+                  sizeBytes: 51
+                  sha256: 60fd63afdaf33e04daedc1aeda0e13e2be8605871c08537ff76b927f774488c5
+                  verifiedSha256: null
+                  sourceType: AD_HOC_UPLOAD
+                  sourceUrl: null
+                  purpose: OTHER
+                  relatedEntityIds: []
+                  status: UPLOADED
+                  failureReason: null
+                  extractorVersion: null
+                  uploadedBy: 5845624e-7aa3-4135-8c84-5b75ba28823b
+                  correlationId: corr-1fe5a9d3-57fe-4371-8126-c9d1836882ef
+                  deletedAt: null
+                  createdAt: 2026-12-15T11:40:55.878Z
+                  updatedAt: 2026-12-15T11:40:55.934Z
+                  artifacts: []
+                meta:
+                  requestId: req_5b8f7fd1-6e00-4974-b781-10875111f446
+                  correlationId: corr-68a2a522-8e97-421a-a229-03382c21e955
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -3283,6 +4126,11 @@ paths:
                     $ref: ./components/common.yaml#/components/schemas/Ack
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: {}
+                meta:
+                  requestId: req_97c23b41-d764-4d4e-812d-af79b7b03f31
+                  correlationId: corr-c3cfcded-5abb-48ed-ad4b-ddca85ef61ca
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -3351,6 +4199,14 @@ paths:
                     $ref: ./files.internal.yaml#/components/schemas/DownloadUrl
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  url: https://objects.example.test/example-bucket/raw/5838a194-de9b-4e7a-9265-b69fced66f44/2026/12/15/8edf6327-f65b-41c3-bb04-55cf21932f82?X-Amz-Expires=300&X-Amz-Signature=redacted
+                  expiresAt: 2026-12-15T12:14:34.463Z
+                  filename: probe.txt
+                meta:
+                  requestId: req_9705111e-3657-40bb-b02e-e906d9dea8aa
+                  correlationId: corr-1790fb0c-0d86-421d-84e8-9d9ae4e80b22
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -3463,6 +4319,55 @@ paths:
                       $ref: ./events.internal.yaml#/components/schemas/EventSummary
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - eventId: 01a27996-342b-77dd-b5d6-27c6e5012787
+                    correlationId: corr-e9c1d6cf-cda6-4400-af3e-a4a45c601006
+                    causationId: null
+                    eventType: registry.service_account.changed
+                    source: service:registry
+                    occurredAt: 2026-12-15T12:03:36.619Z
+                    ingestedAt: 2026-12-15T12:03:36.619Z
+                    archivedAt: 2026-12-15T12:03:37.134Z
+                    classification:
+                      sensitivity: INTERNAL
+                      categories: []
+                      publisher_stated_severity: null
+                      source_trust_level: UNTRUSTED
+                      algorithm_severity: INFO
+                      final_severity: INFO
+                      classification_source: RULES
+                      rule_version: rules-v1.0.0
+                      status: CLASSIFIED
+                      revision: 1
+                    status: CLASSIFIED
+                    mentionedEntityIds: []
+                    tier: standard
+                  - eventId: 01a27996-280f-7788-ae06-53fcfc9fd539
+                    correlationId: corr-3c1e201f-5079-4d6c-8d24-57cccfecf395
+                    causationId: null
+                    eventType: registry.user.changed
+                    source: service:registry
+                    occurredAt: 2026-12-15T12:03:33.519Z
+                    ingestedAt: 2026-12-15T12:03:33.519Z
+                    archivedAt: 2026-12-15T12:03:33.976Z
+                    classification:
+                      sensitivity: INTERNAL
+                      categories: []
+                      publisher_stated_severity: null
+                      source_trust_level: UNTRUSTED
+                      algorithm_severity: INFO
+                      final_severity: INFO
+                      classification_source: RULES
+                      rule_version: rules-v1.0.0
+                      status: CLASSIFIED
+                      revision: 1
+                    status: CLASSIFIED
+                    mentionedEntityIds: []
+                    tier: standard
+                meta:
+                  requestId: req_4156dbff-bb8b-4297-9dc5-77dd13f49a8f
+                  correlationId: corr-1df05ef3-ae06-4579-a72d-5cde211e1203
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -3529,6 +4434,55 @@ paths:
                       $ref: ./events.internal.yaml#/components/schemas/EventSummary
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - eventId: 01a27996-b1e3-7c4c-9f64-042d7e8febbd
+                    correlationId: corr-dd66433e-1238-450a-88ac-512422427aab
+                    causationId: null
+                    eventType: txn.submitted
+                    source: api:/v1/transactions
+                    occurredAt: 2026-12-15T12:04:08.801Z
+                    ingestedAt: 2026-12-15T12:04:08.804Z
+                    archivedAt: 2026-12-15T12:04:08.869Z
+                    classification:
+                      sensitivity: CONFIDENTIAL
+                      categories: []
+                      publisher_stated_severity: null
+                      source_trust_level: UNTRUSTED
+                      algorithm_severity: LOW
+                      final_severity: LOW
+                      classification_source: RULES
+                      rule_version: rules-v1.0.0
+                      status: REPLAYED
+                      revision: 1
+                    status: REPLAYED
+                    mentionedEntityIds: []
+                    tier: standard
+                  - eventId: 01a27996-b227-7f98-925c-23e0722e575c
+                    correlationId: corr-dd66433e-1238-450a-88ac-512422427aab
+                    causationId: 01a27996-b1e3-7c4c-9f64-042d7e8febbd
+                    eventType: classification.finalized
+                    source: service:events
+                    occurredAt: 2026-12-15T12:04:08.871Z
+                    ingestedAt: 2026-12-15T12:04:08.871Z
+                    archivedAt: 2026-12-15T12:04:09.054Z
+                    classification:
+                      sensitivity: INTERNAL
+                      categories: []
+                      publisher_stated_severity: null
+                      source_trust_level: UNTRUSTED
+                      algorithm_severity: INFO
+                      final_severity: INFO
+                      classification_source: RULES
+                      rule_version: rules-v1.0.0
+                      status: REPLAYED
+                      revision: 1
+                    status: REPLAYED
+                    mentionedEntityIds: []
+                    tier: standard
+                meta:
+                  requestId: req_f49cfacc-13d7-4f00-ae2e-28607349a948
+                  correlationId: corr-c43bca1a-0df4-46e2-a799-52e4d421d10e
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -3594,6 +4548,70 @@ paths:
                     $ref: ./events.internal.yaml#/components/schemas/ArchivedEvent
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  eventId: 01a27996-b1e3-7c4c-9f64-042d7e8febbd
+                  correlationId: corr-dd66433e-1238-450a-88ac-512422427aab
+                  causationId: null
+                  eventType: txn.submitted
+                  source: api:/v1/transactions
+                  occurredAt: 2026-12-15T12:04:08.801Z
+                  ingestedAt: 2026-12-15T12:04:08.804Z
+                  archivedAt: 2026-12-15T12:04:08.869Z
+                  classification:
+                    sensitivity: CONFIDENTIAL
+                    categories: []
+                    publisher_stated_severity: null
+                    source_trust_level: UNTRUSTED
+                    algorithm_severity: LOW
+                    final_severity: LOW
+                    classification_source: RULES
+                    rule_version: rules-v1.0.0
+                    status: CLASSIFIED
+                    revision: 1
+                  status: CLASSIFIED
+                  mentionedEntityIds: []
+                  tier: standard
+                  tenantId: 1c53bfbf-5479-4d63-bb39-09f66b9ad3df
+                  schemaVersion: 1.0.0
+                  exchange: aegispulse.ingress
+                  routingKey: txn.submitted
+                  idempotencyKey: txn.submitted:01a27996-b1e3-73b2-8b81-5d6e09717391
+                  payload:
+                    amount: "60000.0000"
+                    channel: WIRE
+                    country: IR
+                    currency: EUR
+                    metadata: {}
+                    accountId: acc-rpl-6e7f6cef
+                    occurredAt: 2026-12-15T12:04:08.801Z
+                    transactionId: 01a27996-b1e3-73b2-8b81-5d6e09717391
+                    counterpartyId: cp-339fb255
+                    counterpartyName: E2E Replay Counterparty
+                  redactions: []
+                  payloadSha256: dd569adf34c130e4e2912d49f3e7d93602202141aeddef2057cbd61a50393939
+                  statusHistory:
+                    - status: INGESTED
+                      at: 2026-12-15T12:04:08.804Z
+                      by: aegispulse-ingestion@0000000
+                    - status: RULE_SCANNED
+                      at: 2026-12-15T12:04:08.869Z
+                      by: rules-v1.0.0
+                  classificationHistory:
+                    - stage: RULES
+                      source: RULES
+                      sensitivity: CONFIDENTIAL
+                      severity: LOW
+                      version: rules-v1.0.0
+                      at: 2026-12-15T12:04:08.869Z
+                  replay:
+                    count: 0
+                    lastReplayedAt: null
+                    lastJobId: null
+                  pendingAiScan: false
+                meta:
+                  requestId: req_270d929a-664e-413d-bef3-3a57a7afb93b
+                  correlationId: corr-fad79217-18c0-43fe-ad9c-87b16ffdcfe9
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -3653,6 +4671,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/OverrideClassificationRequest"
+            example:
+              finalSeverity: LOW
+              justification: Rumour already priced in; desk reviewed the filing.
       responses:
         "200":
           description: OK
@@ -3668,6 +4689,79 @@ paths:
                     $ref: ./events.internal.yaml#/components/schemas/ArchivedEvent
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  eventId: 01a27998-5295-7b0e-995e-45fa86216200
+                  correlationId: corr-80632f00-dffb-4cf7-b0e9-a43899468978
+                  causationId: null
+                  eventType: external.acquisition.announced
+                  source: webhook:e2e-evt-545536a4
+                  occurredAt: 2026-12-15T12:05:55.474Z
+                  ingestedAt: 2026-12-15T12:05:55.475Z
+                  archivedAt: 2026-12-15T12:05:55.700Z
+                  classification:
+                    sensitivity: CONFIDENTIAL
+                    categories: []
+                    publisher_stated_severity: HIGH
+                    source_trust_level: UNTRUSTED
+                    algorithm_severity: HIGH
+                    algorithm_confidence: 0.3
+                    final_severity: LOW
+                    classification_source: ANALYST
+                    rule_version: rules-v1.0.0
+                    classifier_version: sensitivity-clf-v1.0.0
+                    status: OVERRIDDEN
+                    revision: 3
+                  status: OVERRIDDEN
+                  mentionedEntityIds: []
+                  tier: standard
+                  tenantId: eac6596c-b9df-44c4-898e-262f4e2ed205
+                  schemaVersion: 1.0.0
+                  exchange: aegispulse.ingress
+                  routingKey: external.acquisition.announced
+                  idempotencyKey: e2e-evt-545536a4:e2e-644336dd-89cf-4581-b692-cd8923951e9d:v1
+                  payload:
+                    title: "E2E: unusual volume in ACMH"
+                    sha256: e42a5fc91b4344b3e0d831b8e0ba20f9147ee33ab8aa9c11bb5790217927e31f
+                    version: 1
+                    category: ACQUISITION_ANNOUNCED
+                    deliveryId: 058c6ff5-7b03-4be8-bb8c-d727262b3ed8
+                    externalId: e2e-644336dd-89cf-4581-b692-cd8923951e9d
+                    publishedAt: 2026-12-15T12:05:55.474Z
+                    rawStorageKey: raw/webhooks/eac6596c-b9df-44c4-898e-262f4e2ed205/2026/12/15/058c6ff5-7b03-4be8-bb8c-d727262b3ed8.json
+                    mentionedEntities:
+                      - ACME Holdings
+                  redactions: []
+                  payloadSha256: dfe25ca16f40b71f32e24833a21a69872538fc15cbf2f2375ddfee5a114eb46b
+                  statusHistory:
+                    - status: INGESTED
+                      at: 2026-12-15T12:05:55.475Z
+                      by: aegispulse-ingestion@0000000
+                    - status: RULE_SCANNED
+                      at: 2026-12-15T12:05:55.700Z
+                      by: rules-v1.0.0
+                  classificationHistory:
+                    - stage: RULES
+                      source: RULES
+                      sensitivity: CONFIDENTIAL
+                      severity: HIGH
+                      version: rules-v1.0.0
+                      at: 2026-12-15T12:05:55.700Z
+                    - stage: AI_SCANNER
+                      source: AI_SCANNER
+                      sensitivity: INTERNAL
+                      severity: LOW
+                      confidence: 0.3
+                      version: sensitivity-clf-v1.0.0
+                      at: 2026-12-15T12:05:55.742Z
+                  replay:
+                    count: 0
+                    lastReplayedAt: null
+                    lastJobId: null
+                  pendingAiScan: false
+                meta:
+                  requestId: req_c9aef75b-03bc-4c64-a648-b0f2c9bab7c3
+                  correlationId: corr-5acb840e-65f7-4791-99c9-b8d4292f98f4
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -3726,6 +4820,14 @@ paths:
           application/json:
             schema:
               $ref: ./events.internal.yaml#/components/schemas/CreateReplayJobInput
+            example:
+              filter:
+                from: 2026-12-14T12:04:06.158Z
+                to: 2026-12-15T12:05:06.162Z
+              target: ORIGINAL_ROUTE
+              reason: E2E dry run of a day
+              dryRun: true
+              maxEvents: 100
       responses:
         "202":
           description: Accepted
@@ -3741,6 +4843,13 @@ paths:
                     $ref: ./events.internal.yaml#/components/schemas/ReplayJobAccepted
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  jobId: b935633f-f8b3-422f-84ef-7888352da4ae
+                  matchedCount: 6
+                meta:
+                  requestId: req_dba2dec1-d062-42f5-be83-ab4c8c57de71
+                  correlationId: corr-829dc518-cf42-4c2a-80e8-65a2ae0ce416
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -3809,6 +4918,29 @@ paths:
                     $ref: ./events.internal.yaml#/components/schemas/ReplayJob
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  jobId: 699975fa-8f1a-42c4-97c5-a21076690411
+                  tenantId: 1c53bfbf-5479-4d63-bb39-09f66b9ad3df
+                  requestedBy: user:003da39e-3110-443a-af48-a790b76cab2b
+                  filter:
+                    correlationId: corr-cffae056-9a82-4161-848d-268788723c2e
+                  target: QUEUE:orchestrator.correlation.q
+                  reason: E2E replay of one chain
+                  dryRun: false
+                  maxEvents: 10
+                  status: PENDING
+                  matchedCount: 0
+                  publishedCount: 0
+                  lastCheckpoint: null
+                  generation: 1797336246
+                  createdAt: 2026-12-15T12:04:06.190Z
+                  startedAt: null
+                  finishedAt: null
+                  error: null
+                meta:
+                  requestId: req_c6c1c93f-b1d5-48e5-800f-23d5281d6835
+                  correlationId: corr-78c762ab-ab6a-4805-a084-d04ddbfec132
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -3870,6 +5002,29 @@ paths:
                     $ref: ./events.internal.yaml#/components/schemas/ReplayJob
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  jobId: 699975fa-8f1a-42c4-97c5-a21076690411
+                  tenantId: 1c53bfbf-5479-4d63-bb39-09f66b9ad3df
+                  requestedBy: user:003da39e-3110-443a-af48-a790b76cab2b
+                  filter:
+                    correlationId: corr-cffae056-9a82-4161-848d-268788723c2e
+                  target: QUEUE:orchestrator.correlation.q
+                  reason: E2E replay of one chain
+                  dryRun: false
+                  maxEvents: 10
+                  status: CANCELLED
+                  matchedCount: 0
+                  publishedCount: 0
+                  lastCheckpoint: null
+                  generation: 1797336246
+                  createdAt: 2026-12-15T12:04:06.190Z
+                  startedAt: null
+                  finishedAt: 2026-12-15T12:04:06.201Z
+                  error: null
+                meta:
+                  requestId: req_fd0dbfb7-5135-4115-85e1-43714ed13a36
+                  correlationId: corr-83add9ac-de54-4250-bf10-827b0aa7a652
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -3956,6 +5111,29 @@ paths:
                       $ref: ./cases.internal.yaml#/components/schemas/Case
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - id: 01a27997-d281-7cce-8269-c9608c28021f
+                    tenantId: 870ccdf5-a173-42a5-b20d-3475edf81a3c
+                    caseNumber: AP-2026-000002
+                    caseType: TRANSACTION_RISK
+                    status: ESCALATED
+                    severity: HIGH
+                    policyScore: 75
+                    policyVersion: policy-v1.0.0
+                    primaryEntityIds: []
+                    triggerEventId: 01a27997-d1b9-7f80-975c-dfc8250ae66f
+                    triggerFileId: null
+                    previousCaseId: null
+                    assigneeUserId: null
+                    pendingDisposition: null
+                    version: 3
+                    resolvedAt: null
+                    createdAt: 2026-12-15T12:05:22.688342Z
+                    updatedAt: 2026-12-15T12:05:22.688342Z
+                meta:
+                  requestId: req_465eea4a-9345-4831-8536-00a203bd40d9
+                  correlationId: corr-1ce2fedc-d98c-48a6-86fb-da6823172c6f
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4018,6 +5196,43 @@ paths:
                     $ref: ./cases.internal.yaml#/components/schemas/CaseDetail
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 01a27997-39d2-7b0e-9c83-e2dfe7730cea
+                  tenantId: 073cb77c-6186-4f5f-b9eb-10fe26a783f0
+                  caseNumber: AP-2026-000001
+                  caseType: TRANSACTION_RISK
+                  status: CLEARED
+                  severity: HIGH
+                  policyScore: 70
+                  policyVersion: policy-v1.0.0
+                  primaryEntityIds: []
+                  triggerEventId: 01a27997-3944-779a-b9ef-ebabcead8cb6
+                  triggerFileId: null
+                  previousCaseId: null
+                  assigneeUserId: null
+                  pendingDisposition: null
+                  version: 3
+                  resolvedAt: null
+                  createdAt: 2026-12-15T12:04:43.600587Z
+                  updatedAt: 2026-12-15T12:04:43.600587Z
+                  latestPolicyEvaluation:
+                    id: 37850b9b-ba14-4d65-b916-6766c2c32ec5
+                    revision: 1
+                    policyVersion: policy-v1.0.0
+                    policyScore: 70
+                    outcome: CLEARED
+                    factors:
+                      - name: watchlist
+                        contribution: 0
+                        value: 0
+                      - name: base_score
+                        contribution: 70
+                        value: 70
+                    createdAt: 2026-12-15T12:04:43.600587Z
+                meta:
+                  requestId: req_8bfb088f-715a-403a-868b-55827686ca00
+                  correlationId: corr-c0674b71-1c85-42e9-bba1-add44a38a846
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -4081,6 +5296,40 @@ paths:
                     $ref: ./cases.internal.yaml#/components/schemas/CaseTimeline
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  caseId: 01a27996-b237-75d8-ac35-fbaed64df21f
+                  transitions:
+                    - id: b5ce4f78-ce19-491d-8ea6-4d3330e27fb0
+                      fromStatus: null
+                      toStatus: OPEN
+                      triggerType: EVENT
+                      triggerRef: svc-orchestrator
+                      caseVersion: 0
+                      createdAt: 2026-12-15T12:04:08.885597Z
+                    - id: 6defd5cc-088a-4633-ab05-799ca8e5fe2d
+                      fromStatus: OPEN
+                      toStatus: ENRICHING
+                      triggerType: SYSTEM
+                      triggerRef: cases
+                      caseVersion: 1
+                      createdAt: 2026-12-15T12:04:08.885597Z
+                  evidence:
+                    - id: 098536d7-0411-49ec-9766-e836ef7b1be3
+                      evidenceType: RISK_EVALUATION
+                      evidenceRef: 01a27996-b236-7869-b0ac-d980c9dc2218
+                      finalSeverity: HIGH
+                      summary:
+                        band: HIGH
+                        score: 70
+                        modelVersion: risk-heuristic-v1.0.0
+                      attachedBy: ScoreTransactionSaga
+                      createdAt: 2026-12-15T12:04:08.885597Z
+                  notes: []
+                  dispositions: []
+                meta:
+                  requestId: req_9dc00fd8-8cb6-4557-b8d6-0d9db2cd08f8
+                  correlationId: corr-342a6c18-2909-4627-9f9b-404fd40bd4d6
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -4136,6 +5385,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/AssignCaseRequest"
+            example:
+              assigneeUserId: null
+              expectedVersion: 3
       responses:
         "200":
           description: OK
@@ -4151,6 +5403,29 @@ paths:
                     $ref: ./cases.internal.yaml#/components/schemas/Case
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 01a27997-d281-7cce-8269-c9608c28021f
+                  tenantId: 870ccdf5-a173-42a5-b20d-3475edf81a3c
+                  caseNumber: AP-2026-000002
+                  caseType: TRANSACTION_RISK
+                  status: ESCALATED
+                  severity: HIGH
+                  policyScore: 75
+                  policyVersion: policy-v1.0.0
+                  primaryEntityIds: []
+                  triggerEventId: 01a27997-d1b9-7f80-975c-dfc8250ae66f
+                  triggerFileId: null
+                  previousCaseId: null
+                  assigneeUserId: null
+                  pendingDisposition: null
+                  version: 4
+                  resolvedAt: null
+                  createdAt: 2026-12-15T12:05:22.688342Z
+                  updatedAt: 2026-12-15T12:05:23.045538Z
+                meta:
+                  requestId: req_581991cc-c8cb-46eb-b52b-ee6434f794fa
+                  correlationId: corr-850f558c-c7bd-43d4-af58-7f8a52e416d1
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4214,6 +5489,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/AddCaseNoteRequest"
+            example:
+              body: Velocity burst on one account.
       responses:
         "201":
           description: Created
@@ -4229,6 +5506,17 @@ paths:
                     $ref: ./cases.internal.yaml#/components/schemas/CaseNote
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: f2e244b7-ac41-4fdc-bc7c-503998c29b1f
+                  caseId: 01a27997-d281-7cce-8269-c9608c28021f
+                  authorId: 55397680-53a3-4c2c-ab2d-fb0a4049ae84
+                  body: Velocity burst on one account.
+                  lockedAt: 2026-12-15T12:20:23.060210Z
+                  createdAt: 2026-12-15T12:05:23.060210Z
+                meta:
+                  requestId: req_e0d3b84a-297c-48e3-9785-50e4b7243771
+                  correlationId: corr-d3cc4708-6c7c-43a6-8d2a-b600d19156d6
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4292,6 +5580,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/RecordDispositionRequest"
+            example:
+              disposition: NEEDS_REVIEW
+              rationale: Burst of high-value wires to a high-risk jurisdiction.
       responses:
         "201":
           description: Created
@@ -4307,6 +5598,42 @@ paths:
                     $ref: ./cases.internal.yaml#/components/schemas/DispositionResult
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  disposition:
+                    id: 7e12721e-0734-439f-ac2c-f61829591628
+                    caseId: 01a27997-d281-7cce-8269-c9608c28021f
+                    disposition: NEEDS_REVIEW
+                    rationale: Burst of high-value wires to a high-risk jurisdiction.
+                    analystId: 55397680-53a3-4c2c-ab2d-fb0a4049ae84
+                    modelVersions:
+                      - risk-heuristic-v1.0.0
+                    ruleVersions:
+                      - policy-v1.0.0
+                    policyVersion: policy-v1.0.0
+                    createdAt: 2026-12-15T12:05:23.075197Z
+                  case:
+                    id: 01a27997-d281-7cce-8269-c9608c28021f
+                    tenantId: 870ccdf5-a173-42a5-b20d-3475edf81a3c
+                    caseNumber: AP-2026-000002
+                    caseType: TRANSACTION_RISK
+                    status: ESCALATED
+                    severity: HIGH
+                    policyScore: 75
+                    policyVersion: policy-v1.0.0
+                    primaryEntityIds: []
+                    triggerEventId: 01a27997-d1b9-7f80-975c-dfc8250ae66f
+                    triggerFileId: null
+                    previousCaseId: null
+                    assigneeUserId: null
+                    pendingDisposition: NEEDS_REVIEW
+                    version: 5
+                    resolvedAt: null
+                    createdAt: 2026-12-15T12:05:22.688342Z
+                    updatedAt: 2026-12-15T12:05:23.075197Z
+                meta:
+                  requestId: req_1f211bde-ccbb-43f5-8bae-b978624828a8
+                  correlationId: corr-a11ae5b1-37a6-4c1a-8bbf-79fb287f65cd
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4371,6 +5698,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/RequestCaseReevaluationRequest"
+            example:
+              reason: Counterparty added to the sanctions watchlist after the first evaluation.
       responses:
         "200":
           description: OK
@@ -4386,6 +5715,29 @@ paths:
                     $ref: ./cases.internal.yaml#/components/schemas/Case
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 01a27997-d281-7cce-8269-c9608c28021f
+                  tenantId: 870ccdf5-a173-42a5-b20d-3475edf81a3c
+                  caseNumber: AP-2026-000002
+                  caseType: TRANSACTION_RISK
+                  status: OPEN
+                  severity: HIGH
+                  policyScore: 75
+                  policyVersion: policy-v1.0.0
+                  primaryEntityIds: []
+                  triggerEventId: 01a27997-d1b9-7f80-975c-dfc8250ae66f
+                  triggerFileId: null
+                  previousCaseId: null
+                  assigneeUserId: null
+                  pendingDisposition: null
+                  version: 5
+                  resolvedAt: null
+                  createdAt: 2026-12-15T12:05:22.688342Z
+                  updatedAt: 2026-12-15T12:05:23.045538Z
+                meta:
+                  requestId: req_6f1c2a7e-3b9d-4c51-8e2a-000000000002
+                  correlationId: corr-0d4e8b21-7a6c-4f93-b1d5-000000000002
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4485,6 +5837,55 @@ paths:
                       $ref: ./cases.internal.yaml#/components/schemas/AuditEntry
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - id: 78d0897a-1296-42af-9721-911a8cf5b33c
+                    seq: 6
+                    occurredAt: 2026-12-15T12:03:36.619721Z
+                    actorType: USER
+                    actorId: e893d3bd-d7ef-427d-b435-36a4c09705a7
+                    actingAs: null
+                    action: REGISTRY_SERVICE_ACCOUNT_CHANGED
+                    subjectType: SERVICE_ACCOUNT
+                    subjectId: 95241ace-74dc-4aa0-9f64-abd34397acf8
+                    triggerEventId: null
+                    triggerFileId: null
+                    modelVersion: null
+                    ruleVersion: null
+                    before: null
+                    after:
+                      actorId: e893d3bd-d7ef-427d-b435-36a4c09705a7
+                      clientId: int_mUc54Anim7jK3VNTPtDLFQ
+                      changedFields:
+                        - created
+                      serviceAccountId: 95241ace-74dc-4aa0-9f64-abd34397acf8
+                    prevHash: 7826bcf389d3523b9d5e402ca4d4e032db68ddaefa245f750a455f2b0e82a160
+                    hash: 0e69ca72bb7a3d96e34f9938830bba98d6f9d9b3212e820aa7463ffb2b9293fe
+                  - id: 09d8ec04-1dac-4c94-aa8e-f25e5a60d4e7
+                    seq: 5
+                    occurredAt: 2026-12-15T12:03:33.519252Z
+                    actorType: USER
+                    actorId: e893d3bd-d7ef-427d-b435-36a4c09705a7
+                    actingAs: null
+                    action: REGISTRY_USER_CHANGED
+                    subjectType: USER
+                    subjectId: 44fc1c6e-dc34-47aa-a0aa-4f0b5e7226ab
+                    triggerEventId: null
+                    triggerFileId: null
+                    modelVersion: null
+                    ruleVersion: null
+                    before: null
+                    after:
+                      userId: 44fc1c6e-dc34-47aa-a0aa-4f0b5e7226ab
+                      actorId: e893d3bd-d7ef-427d-b435-36a4c09705a7
+                      changedFields:
+                        - email
+                        - displayName
+                    prevHash: f6264290f89a0b36017beb5e5b9d9facbdaf383d2fd7b1a8a7040bd728b9b80b
+                    hash: 7826bcf389d3523b9d5e402ca4d4e032db68ddaefa245f750a455f2b0e82a160
+                meta:
+                  requestId: req_3c59d796-f82d-432a-bcb8-5f71131ca9c1
+                  correlationId: corr-fea2c118-e24c-43dc-8c56-1ec2efa48e4e
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4549,6 +5950,13 @@ paths:
                     $ref: ./cases.internal.yaml#/components/schemas/AuditChainVerification
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  valid: true
+                  checked: 6
+                meta:
+                  requestId: req_1ef8e739-9102-4468-ac51-5ad0731825fc
+                  correlationId: corr-0c9ad9e0-6415-495a-b4b7-49ba1187f66a
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4617,6 +6025,19 @@ paths:
                     $ref: ./data-intel.internal.yaml#/components/schemas/IntelSummary
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  from: 2026-12-08T11:38:35.666984Z
+                  to: 2026-12-15T11:38:35.666984Z
+                  eventCount: 0
+                  highPlusCount: 0
+                  criticalCount: 0
+                  txnCount: 0
+                  meanRiskScore: null
+                  caseCount: 0
+                meta:
+                  requestId: req_0f739d8c-db57-4d48-8dc8-8a596e91413e
+                  correlationId: corr-261cdc88-2278-4923-96d8-02758da80ad7
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4691,6 +6112,11 @@ paths:
                       $ref: ./data-intel.internal.yaml#/components/schemas/DriftMetric
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: []
+                meta:
+                  requestId: req_15eb8804-14f5-4cb6-a6dc-ba611762f913
+                  correlationId: corr-2f9ee7fc-31b9-472c-b446-d9a57656e441
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4766,6 +6192,11 @@ paths:
                       $ref: ./data-intel.internal.yaml#/components/schemas/SourceDisagreement
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: []
+                meta:
+                  requestId: req_9aba5a44-c7a5-4fdb-ad3b-2172d06a72ec
+                  correlationId: corr-ed9209d2-af48-4189-a6b0-a0c76e22b3ad
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4840,6 +6271,11 @@ paths:
                       $ref: ./data-intel.internal.yaml#/components/schemas/PipelineLatency
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: []
+                meta:
+                  requestId: req_54f5ae70-fe4f-41f7-8779-753236c8bb77
+                  correlationId: corr-8c800b7f-e845-4e0e-b861-e45dd1201b06
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4914,6 +6350,11 @@ paths:
                       $ref: ./data-intel.internal.yaml#/components/schemas/PrecisionRow
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data: []
+                meta:
+                  requestId: req_e010f41f-8935-43a7-82bc-4488096327ba
+                  correlationId: corr-dea0dfe5-4526-4a9c-b8db-07578b8f4d4b
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -4974,6 +6415,35 @@ paths:
                       $ref: ./data-intel.internal.yaml#/components/schemas/EvalRun
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - id: 31ce8e70-8cf6-4fcc-a96e-9a47f6ae7bca
+                    runKey: 8d411599c785:e2e-probe+5838b62e1aed
+                    gitSha: 8d411599c785
+                    datasetVersion: e2e-probe+5838b62e1aed
+                    component: IDEMPOTENCY
+                    componentVersion: system-tests
+                    metrics:
+                      checks: 2
+                      pass_rate: 1
+                    passed: true
+                    reportKey: null
+                    createdAt: 2026-12-15T12:06:48.689388Z
+                  - id: b8cd536c-d46a-4970-bc6e-52603208f81b
+                    runKey: a17635baa963:e2e-probe+77846e2d442d
+                    gitSha: a17635baa963
+                    datasetVersion: e2e-probe+77846e2d442d
+                    component: IDEMPOTENCY
+                    componentVersion: system-tests
+                    metrics:
+                      checks: 2
+                      pass_rate: 1
+                    passed: true
+                    reportKey: null
+                    createdAt: 2026-12-14T13:48:31.549656Z
+                meta:
+                  requestId: req_df6a4057-8a42-4be4-abb0-bfc1b13201e7
+                  correlationId: corr-f30e5355-2486-4c4e-bd81-647281cab224
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -5018,6 +6488,16 @@ paths:
           application/json:
             schema:
               $ref: ./data-intel.internal.yaml#/components/schemas/EvalRunInput
+            example:
+              runKey: 8d411599c785:e2e-probe+5838b62e1aed
+              gitSha: 8d411599c785
+              datasetVersion: e2e-probe+5838b62e1aed
+              component: IDEMPOTENCY
+              componentVersion: system-tests
+              metrics:
+                pass_rate: 1
+                checks: 2
+              passed: true
       responses:
         "200":
           description: OK
@@ -5033,6 +6513,23 @@ paths:
                     $ref: ./data-intel.internal.yaml#/components/schemas/EvalRun
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 31ce8e70-8cf6-4fcc-a96e-9a47f6ae7bca
+                  runKey: 8d411599c785:e2e-probe+5838b62e1aed
+                  gitSha: 8d411599c785
+                  datasetVersion: e2e-probe+5838b62e1aed
+                  component: IDEMPOTENCY
+                  componentVersion: system-tests
+                  metrics:
+                    checks: 2
+                    pass_rate: 1
+                  passed: true
+                  reportKey: null
+                  createdAt: 2026-12-15T12:06:48.689388Z
+                meta:
+                  requestId: req_69422434-87da-4054-92b9-c760daf27b53
+                  correlationId: corr-45b79e5d-1f32-4ef2-9100-74d3ee3f41f3
         "201":
           description: Created
           content:
@@ -5047,6 +6544,23 @@ paths:
                     $ref: ./data-intel.internal.yaml#/components/schemas/EvalRun
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 31ce8e70-8cf6-4fcc-a96e-9a47f6ae7bca
+                  runKey: 8d411599c785:e2e-probe+5838b62e1aed
+                  gitSha: 8d411599c785
+                  datasetVersion: e2e-probe+5838b62e1aed
+                  component: IDEMPOTENCY
+                  componentVersion: system-tests
+                  metrics:
+                    checks: 2
+                    pass_rate: 1
+                  passed: true
+                  reportKey: null
+                  createdAt: 2026-12-15T12:06:48.689388Z
+                meta:
+                  requestId: req_69422434-87da-4054-92b9-c760daf27b53
+                  correlationId: corr-45b79e5d-1f32-4ef2-9100-74d3ee3f41f3
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -5135,6 +6649,40 @@ paths:
                       $ref: ./events.internal.yaml#/components/schemas/DeadLetterSummary
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  - id: 6b2128e539d7fa05317dbb79
+                    tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                    eventId: 01a27987-312c-7a80-a4b5-f09a8f1bd2f3
+                    queue: files.validation.q
+                    routingKey: file.uploaded
+                    errorCode: DEPENDENCY_UNAVAILABLE
+                    errorMessage: "TransientError[DEPENDENCY_UNAVAILABLE]: clamd unreachable"
+                    retryCount: 3
+                    firstFailedAt: 2026-12-15T11:47:49.077Z
+                    lastFailedAt: 2026-12-15T11:47:49.077Z
+                    status: OPEN
+                    resolvedBy: null
+                    resolvedAt: null
+                    reason: null
+                  - id: 6b2128a739d7fa05317dbb78
+                    tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                    eventId: 01a27986-3fd2-7fab-b8c8-0282a2a0cbc2
+                    queue: files.validation.q
+                    routingKey: file.uploaded
+                    errorCode: DEPENDENCY_UNAVAILABLE
+                    errorMessage: "TransientError[DEPENDENCY_UNAVAILABLE]: clamd unreachable"
+                    retryCount: 3
+                    firstFailedAt: 2026-12-15T11:46:47.220Z
+                    lastFailedAt: 2026-12-15T11:46:47.220Z
+                    status: OPEN
+                    resolvedBy: null
+                    resolvedAt: null
+                    reason: null
+                meta:
+                  requestId: req_c84f04f2-f096-4a37-a1bc-f39e1618470c
+                  correlationId: corr-5ed3d13a-d92c-4ac0-af92-fe6bfdb68772
+                  nextCursor: MjAyNi0xMi0xNVQxMTo0NToxNC4yNTBafDZiMjEyODRhMzlkN2ZhMDUzMTdkYmI3NQ
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -5196,6 +6744,39 @@ paths:
                     $ref: ./events.internal.yaml#/components/schemas/DeadLetter
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 6b2128e539d7fa05317dbb79
+                  tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                  eventId: 01a27987-312c-7a80-a4b5-f09a8f1bd2f3
+                  queue: files.validation.q
+                  routingKey: file.uploaded
+                  errorCode: DEPENDENCY_UNAVAILABLE
+                  errorMessage: "TransientError[DEPENDENCY_UNAVAILABLE]: clamd unreachable"
+                  retryCount: 3
+                  firstFailedAt: 2026-12-15T11:47:49.077Z
+                  lastFailedAt: 2026-12-15T11:47:49.077Z
+                  status: OPEN
+                  resolvedBy: null
+                  resolvedAt: null
+                  reason: null
+                  envelope:
+                    eventId: 01a27987-312c-7a80-a4b5-f09a8f1bd2f3
+                    eventType: classification.finalized
+                    tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                    payload:
+                      title: Updated capital requirements
+                      final_severity: MEDIUM
+                  headers:
+                    x-retry-count: 3
+                    x-aegis-original-queue: files.validation.q
+                  stackHash: 3f9a1c0b7d2e4a65
+                  occurrences: 1
+                  redactions: []
+                  replayable: true
+                meta:
+                  requestId: req_6f1c2a7e-3b9d-4c51-8e2a-000000000003
+                  correlationId: corr-0d4e8b21-7a6c-4f93-b1d5-000000000003
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -5258,6 +6839,39 @@ paths:
                     $ref: ./events.internal.yaml#/components/schemas/DeadLetter
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 6b2128e539d7fa05317dbb79
+                  tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                  eventId: 01a27987-312c-7a80-a4b5-f09a8f1bd2f3
+                  queue: files.validation.q
+                  routingKey: file.uploaded
+                  errorCode: DEPENDENCY_UNAVAILABLE
+                  errorMessage: "TransientError[DEPENDENCY_UNAVAILABLE]: clamd unreachable"
+                  retryCount: 3
+                  firstFailedAt: 2026-12-15T11:47:49.077Z
+                  lastFailedAt: 2026-12-15T11:47:49.077Z
+                  status: REPLAYED
+                  resolvedBy: 7d3c1b2a-9e8f-4a6b-8c5d-2e1f0a9b8c7d
+                  resolvedAt: 2026-12-15T12:10:00Z
+                  reason: null
+                  envelope:
+                    eventId: 01a27987-312c-7a80-a4b5-f09a8f1bd2f3
+                    eventType: classification.finalized
+                    tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                    payload:
+                      title: Updated capital requirements
+                      final_severity: MEDIUM
+                  headers:
+                    x-retry-count: 3
+                    x-aegis-original-queue: files.validation.q
+                  stackHash: 3f9a1c0b7d2e4a65
+                  occurrences: 1
+                  redactions: []
+                  replayable: true
+                meta:
+                  requestId: req_6f1c2a7e-3b9d-4c51-8e2a-000000000004
+                  correlationId: corr-0d4e8b21-7a6c-4f93-b1d5-000000000004
         "401":
           $ref: ./components/common.yaml#/components/responses/Unauthorized
         "403":
@@ -5314,6 +6928,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/DiscardDeadLetterRequest"
+            example:
+              reason: Duplicate of an event already processed after the vendor fix.
       responses:
         "200":
           description: OK
@@ -5329,6 +6945,39 @@ paths:
                     $ref: ./events.internal.yaml#/components/schemas/DeadLetter
                   meta:
                     $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+              example:
+                data:
+                  id: 6b2128e539d7fa05317dbb79
+                  tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                  eventId: 01a27987-312c-7a80-a4b5-f09a8f1bd2f3
+                  queue: files.validation.q
+                  routingKey: file.uploaded
+                  errorCode: DEPENDENCY_UNAVAILABLE
+                  errorMessage: "TransientError[DEPENDENCY_UNAVAILABLE]: clamd unreachable"
+                  retryCount: 3
+                  firstFailedAt: 2026-12-15T11:47:49.077Z
+                  lastFailedAt: 2026-12-15T11:47:49.077Z
+                  status: DISCARDED
+                  resolvedBy: 7d3c1b2a-9e8f-4a6b-8c5d-2e1f0a9b8c7d
+                  resolvedAt: 2026-12-15T12:10:00Z
+                  reason: Duplicate of an event already processed after the vendor fix.
+                  envelope:
+                    eventId: 01a27987-312c-7a80-a4b5-f09a8f1bd2f3
+                    eventType: classification.finalized
+                    tenantId: 61935142-48ca-4e81-b2fe-d1753b3d7dd9
+                    payload:
+                      title: Updated capital requirements
+                      final_severity: MEDIUM
+                  headers:
+                    x-retry-count: 3
+                    x-aegis-original-queue: files.validation.q
+                  stackHash: 3f9a1c0b7d2e4a65
+                  occurrences: 1
+                  redactions: []
+                  replayable: true
+                meta:
+                  requestId: req_6f1c2a7e-3b9d-4c51-8e2a-000000000005
+                  correlationId: corr-0d4e8b21-7a6c-4f93-b1d5-000000000005
         "400":
           $ref: ./components/common.yaml#/components/responses/BadRequest
         "401":
@@ -5438,6 +7087,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProbeStatus"
+              example:
+                status: ok
         "500":
           $ref: ./components/common.yaml#/components/responses/InternalError
       x-aegis-roles: []
@@ -5461,12 +7112,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadinessStatus"
+              example:
+                ready: true
+                phase: running
+                checks:
+                  - name: rabbitmq
+                    status: up
+                    durationMs: 31
         "503":
           description: Not ready (starting, stopping, or a dependency check failing); the same body, `ready` false.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadinessStatus"
+              example:
+                ready: false
+                phase: running
+                checks:
+                  - name: rabbitmq
+                    status: down
+                    durationMs: 2000
+                    error: timeout
       x-aegis-roles: []
       x-aegis-backing-action: []
       x-aegis-fr:

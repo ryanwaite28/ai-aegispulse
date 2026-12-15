@@ -89,3 +89,15 @@
   5. One `rotate-secret` took more than 15 s under fuzz load; cause not established.
   6. Examples for every route.
 
+## 17c2c part 3 (2026-12-15)
+- **Item 3, measured on registry and cases images rebuilt with part 2:**
+  - Refused with 422 and the field path: an unknown property in the logout body, and `status=0` / `status=x` on service accounts.
+  - Still accepted: `"refreshToken": 5` (Jackson coerced the number to text) and `GET /v1/audit?to=` / `?from=`. The gateway passes the empty value on as `"to": ""`, and Jackson read it as null, meaning no bound.
+  - **Fixed** in the Java kit (`StrictJsonCoercion`, a `JsonMapperBuilderCustomizer`). An empty string is never a date, number, UUID, enum or object; for a text field it stays a string, judged by its own length rules. A number or boolean is never text. Both answer 422 through `ErrorEnvelopeAdvice`.
+  - The rule applies to the whole shared mapper, including the AMQP envelope codec, because the contracts type those payloads the same way.
+  - The connector-run finding was a malformed `Idempotency-Key` on an unknown connector. The 404 comes first, which is the documented order.
+- **Item 4, fixed:** the overlap is intentional. `redocly.yaml` already notes that OpenAPI matches the literal segment first. The gateway's 405 hook now follows that rule: of the templates that match a path, only the most specific counts, with a literal beating a parameter segment by segment. `GET /v1/events/replay` therefore answers 405 with `Allow: POST`; it used to fall through to `/v1/events/{eventId}`.
+- **Item 6, examples:**
+  - `make contracts` fails when a public operation lacks an example for its JSON request body or for any 2xx JSON response (`validate.ts`), or when an example does not match its schema (`no-invalid-media-type-examples: error`).
+  - The examples come from recorded E2E traffic on the compose stack (`E2E_RECORD_EXAMPLES`, written outside the repository). `packages/contracts/scripts/openapi-examples.ts` replaces every token, secret, password and presigned signature with a fixed placeholder, then inserts the examples. Routes the suite does not reach are written by hand.
+
