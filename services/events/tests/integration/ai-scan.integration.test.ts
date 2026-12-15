@@ -17,6 +17,8 @@ import type { ScanResult } from "../../src/domain/classification/stage2.js";
 import { AiScanService, type ScanRequest } from "../../src/service/ai-scan.service.js";
 import { ArchiveService } from "../../src/service/archive.service.js";
 import { OverrideService } from "../../src/service/override.service.js";
+import { IdempotencyRecordRepository } from "../../src/db/idempotency.repository.js";
+import { IdempotentActions } from "../../src/service/idempotent-actions.js";
 
 const logger = createLogger({
   service: "events",
@@ -96,6 +98,7 @@ beforeAll(async () => {
   await (require("../../src/db/mongo-migrations/20261122000001-baseline.cjs") as { up(db: Db): Promise<void> }).up(db);
   repository = new ArchiveRepository(db);
   const common = {
+    idempotency: new IdempotentActions(new IdempotencyRecordRepository(db)),
     client: mongo,
     archive: repository,
     outbox: new MongoOutboxRepository(db),

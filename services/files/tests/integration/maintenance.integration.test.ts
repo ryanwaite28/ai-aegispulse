@@ -178,6 +178,7 @@ beforeAll(async () => {
   });
   maintenance = new FileMaintenanceService({
     ...common,
+    idempotency: new IdempotencyRepository("files"),
     objects: new S3MaintenanceStore(s3, ARTIFACTS),
     sessions: new RedisUploadSessions(redis),
     dedup: new RedisDedupIndex(redis),
@@ -306,9 +307,9 @@ describe("retention purge and delete (FR-FILE-12)", () => {
     await queries.getDownloadUrl(analyst, undefined, { fileId: f.fileId });
     expect(await scanKeys(`file:dlurl:${f.fileId}:*`)).toHaveLength(1);
 
-    expect(await code(maintenance.deleteFile(analyst, undefined, { fileId: f.fileId }))).toBe("FORBIDDEN");
+    expect(await code(maintenance.deleteFile(analyst, undefined, undefined, { fileId: f.fileId }))).toBe("FORBIDDEN");
     const ta = user(tenant, ["TENANT_ADMIN"]);
-    await maintenance.deleteFile(ta, undefined, { fileId: f.fileId });
+    await maintenance.deleteFile(ta, undefined, undefined, { fileId: f.fileId });
     expect(await redis.exists(`file:status:${f.fileId}`)).toBe(0);
     expect(await scanKeys(`file:dlurl:${f.fileId}:*`)).toHaveLength(0);
     expect(await code(queries.getFile(analyst, undefined, f.fileId))).toBe("NOT_FOUND");
@@ -332,9 +333,34 @@ describe("retention purge and delete (FR-FILE-12)", () => {
       [f.fileId],
     );
     expect(audit.rows).toEqual([{ x: "aegispulse.intelligence", p: { fileId: f.fileId, actorId: ta.userId } }]);
-    expect(await code(maintenance.deleteFile(ta, undefined, { fileId: f.fileId }))).toBe("NOT_FOUND");
+    expect(await code(maintenance.deleteFile(ta, undefined, undefined, { fileId: f.fileId }))).toBe("NOT_FOUND");
     expect(
-      await code(maintenance.deleteFile(user(randomUUID(), ["TENANT_ADMIN"]), undefined, { fileId: randomUUID() })),
+      await code(
+        maintenance.deleteFile(user(randomUUID(), ["TENANT_ADMIN"]), undefined, undefined, { fileId: randomUUID() }),
+      ),
     ).toBe("NOT_FOUND");
+  });
+
+  it("deleteFile with an Idempotency-Key (§3): a repeat answers as the first, once audited; a different body is 409 IDEMPOTENCY_KEY_REUSED", async () => {
+    const tenant = randomUUID();
+    const f = await seed(tenant, "VALIDATED", 1);
+    const other = await seed(tenant, "VALIDATED", 1);
+    const ta = user(tenant, ["TENANT_ADMIN"]);
+    const key = `delete-${randomUUID()}`;
+    await maintenance.deleteFile(ta, undefined, key, { fileId: f.fileId });
+    await maintenance.deleteFile(ta, undefined, key, { fileId: f.fileId }); // replay: no 404, nothing written twice
+    const audit = await db.pool.query(
+      "SELECT 1 FROM files.outbox_events WHERE routing_key = 'ops.audit.file_deleted' AND envelope->'payload'->>'fileId' = $1",
+      [f.fileId],
+    );
+    expect(audit.rowCount).toBe(1);
+    expect(await code(maintenance.deleteFile(ta, undefined, key, { fileId: other.fileId }))).toBe(
+      "IDEMPOTENCY_KEY_REUSED",
+    );
+    expect(await code(queries.getFile(user(tenant), undefined, other.fileId))).toBe("ok");
+    // A failed first attempt stores nothing: the key stays free for the request that succeeds.
+    const fresh = `delete-${randomUUID()}`;
+    expect(await code(maintenance.deleteFile(ta, undefined, fresh, { fileId: randomUUID() }))).toBe("NOT_FOUND");
+    await maintenance.deleteFile(ta, undefined, fresh, { fileId: other.fileId });
   });
 });

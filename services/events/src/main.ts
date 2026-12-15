@@ -20,6 +20,7 @@ import { DeadLetterService } from "./service/dead-letter.service.js";
 import { TopologyReplayPublisher } from "./storage/dead-letter-replay.js";
 import { registerEventRoutes } from "./adapters/http/events.routes.js";
 import { registerReplayRoutes } from "./adapters/http/replay.routes.js";
+import { IdempotencyRecordRepository } from "./db/idempotency.repository.js";
 import { ReplayJobRepository } from "./db/replay-job.repository.js";
 import { ReplayService } from "./service/replay.service.js";
 import { ReplayRunner } from "./service/replay-runner.js";
@@ -47,6 +48,7 @@ import { bucketName, createObjectStore, objectStoreCheck } from "./storage/objec
 import { registerColdTierRoutes } from "./adapters/http/cold-tier.routes.js";
 import { ColdTierService } from "./service/cold-tier.service.js";
 import { S3ColdTierStore } from "./storage/cold-tier-store.js";
+import { IdempotentActions } from "./service/idempotent-actions.js";
 
 async function main(): Promise<void> {
   const config = loadConfig(configSchema);
@@ -133,7 +135,9 @@ async function main(): Promise<void> {
     logger,
   });
   consumeScanRequests(amqp, logger, scans);
+  const idempotency = new IdempotentActions(new IdempotencyRecordRepository(db), { logger });
   const deadLetters = new DeadLetterService({
+    idempotency,
     client: mongo,
     repo: new DeadLetterRepository(db),
     outbox,
@@ -164,6 +168,7 @@ async function main(): Promise<void> {
     app,
     verifier,
     new ReplayService({
+      idempotency,
       jobs: new ReplayJobRepository(db),
       archive: new EventQueryRepository(db),
       isReplayable: (queue) => replayRoute(queue) !== undefined,
@@ -174,7 +179,7 @@ async function main(): Promise<void> {
     app,
     verifier,
     new EventQueryService(new EventQueryRepository(db)),
-    new OverrideService({ client: mongo, archive: new ArchiveRepository(db), outbox, version, logger }),
+    new OverrideService({ idempotency, client: mongo, archive: new ArchiveRepository(db), outbox, version, logger }),
     scans,
   );
   registerDeadLetterRoutes(app, verifier, deadLetters);

@@ -108,7 +108,14 @@ export function registerDeadLetterRoutes(app: HttpServer, verifier: JwtVerifier,
     const principal = await auth(req.headers, "replayDeadLetter");
     const input = parse(one, req.body);
     return {
-      data: deadLetterView(await service.replayDeadLetter(principal, tenant(req.headers), input.deadLetterId)),
+      data: deadLetterView(
+        await service.replayDeadLetter(
+          principal,
+          tenant(req.headers),
+          input.deadLetterId,
+          header(req.headers, "idempotency-key"),
+        ),
+      ),
       meta: meta(),
     };
   });
@@ -118,7 +125,13 @@ export function registerDeadLetterRoutes(app: HttpServer, verifier: JwtVerifier,
     const input = parse(discard, req.body);
     return {
       data: deadLetterView(
-        await service.discardDeadLetter(principal, tenant(req.headers), input.deadLetterId, input.reason),
+        await service.discardDeadLetter(
+          principal,
+          tenant(req.headers),
+          input.deadLetterId,
+          input.reason,
+          header(req.headers, "idempotency-key"),
+        ),
       ),
       meta: meta(),
     };

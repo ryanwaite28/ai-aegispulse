@@ -15,6 +15,8 @@ import { MongoOutboxRepository } from "../../src/db/outbox.repository.js";
 import { ArchiveService } from "../../src/service/archive.service.js";
 import { ReplayJobRepository } from "../../src/db/replay-job.repository.js";
 import { ReplayService } from "../../src/service/replay.service.js";
+import { IdempotencyRecordRepository } from "../../src/db/idempotency.repository.js";
+import { IdempotentActions } from "../../src/service/idempotent-actions.js";
 
 const logger = createLogger({
   service: "events",
@@ -87,6 +89,9 @@ beforeAll(async () => {
   db = mongo.db("aegispulse_events");
   const require = createRequire(import.meta.url);
   await (require("../../src/db/mongo-migrations/20261122000001-baseline.cjs") as { up(db: Db): Promise<void> }).up(db);
+  await (
+    require("../../src/db/mongo-migrations/20261215000001-idempotency-records.cjs") as { up(db: Db): Promise<void> }
+  ).up(db);
   archive = new ArchiveService({
     client: mongo,
     archive: new ArchiveRepository(db),
@@ -97,6 +102,7 @@ beforeAll(async () => {
     logger,
   });
   service = new ReplayService({
+    idempotency: new IdempotentActions(new IdempotencyRecordRepository(db)),
     jobs: new ReplayJobRepository(db),
     archive: new EventQueryRepository(db),
     isReplayable: (q) => q === "orchestrator.correlation.q",
@@ -228,5 +234,48 @@ describe("replay jobs (FR-RPL-01, FR-RPL-04)", () => {
       status: "RUNNING",
       cancelRequested: true,
     });
+  });
+
+  it("§3 Idempotency-Key: a repeat (also concurrent) gets the first job; another body is 409; a failed first try stores nothing", async () => {
+    const tenant = randomUUID();
+    await seed(tenant, 3);
+    const admin = user(tenant, ["TENANT_ADMIN"]);
+    const input = {
+      filter: ALERTS,
+      target: "ORIGINAL_ROUTE",
+      reason: "Backfill after the consumer fix",
+      dryRun: false,
+      maxEvents: 100,
+    };
+    const key = `replay-${randomUUID()}`;
+    const [a, b] = await Promise.all([
+      service.create(admin, undefined, input, key),
+      service.create(admin, undefined, input, key),
+    ]);
+    const c = await service.create(admin, undefined, input, key);
+    expect(b.jobId).toBe(a.jobId);
+    expect(c).toEqual(a);
+    expect(await db.collection("replay_jobs").countDocuments({ tenantId: tenant })).toBe(1);
+    expect(await code(service.create(admin, undefined, { ...input, maxEvents: 50 }, key))).toBe(
+      "IDEMPOTENCY_KEY_REUSED",
+    );
+    // The same key in another tenant is another request.
+    const other = randomUUID();
+    const elsewhere = await service.create(user(other, ["TENANT_ADMIN"]), undefined, input, key);
+    expect(elsewhere.jobId).not.toBe(a.jobId);
+    // A stored answer is never handed to a caller who may not make the request.
+    expect(await code(service.create(user(tenant, ["ANALYST"]), undefined, input, key))).toBe("FORBIDDEN");
+
+    const fresh = `replay-${randomUUID()}`;
+    expect(await code(service.create(admin, undefined, { ...input, reason: "too short " }, fresh))).toBe(
+      "VALIDATION_ERROR",
+    );
+    expect(await db.collection("idempotency_records").countDocuments({ key: fresh })).toBe(0);
+    const ok = await service.create(admin, undefined, input, fresh);
+    expect(ok.jobId).not.toBe(a.jobId);
+
+    const cancelled = await service.cancel(admin, undefined, a.jobId, `cancel-${a.jobId}`);
+    expect(await service.cancel(admin, undefined, a.jobId, `cancel-${a.jobId}`)).toEqual(cancelled);
+    expect(cancelled.status).toBe("CANCELLED");
   });
 });

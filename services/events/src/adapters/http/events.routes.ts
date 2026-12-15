@@ -200,7 +200,14 @@ export function registerEventRoutes(
     const principal = await auth(req.headers, "overrideClassification");
     const input = parse(override, req.body);
     return {
-      data: archivedView(await overrides.overrideClassification(principal, tenant(req.headers), input)),
+      data: archivedView(
+        await overrides.overrideClassification(
+          principal,
+          tenant(req.headers),
+          input,
+          header(req.headers, "idempotency-key"),
+        ),
+      ),
       meta: meta(),
     };
   });

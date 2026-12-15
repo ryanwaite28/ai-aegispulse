@@ -13,6 +13,8 @@ import { ArchiveRepository } from "../../src/db/archive.repository.js";
 import { MongoOutboxRepository } from "../../src/db/outbox.repository.js";
 import { ArchiveService } from "../../src/service/archive.service.js";
 import { OverrideService } from "../../src/service/override.service.js";
+import { IdempotencyRecordRepository } from "../../src/db/idempotency.repository.js";
+import { IdempotentActions } from "../../src/service/idempotent-actions.js";
 
 const logger = createLogger({
   service: "events",
@@ -79,6 +81,7 @@ beforeAll(async () => {
   const require = createRequire(import.meta.url);
   await (require("../../src/db/mongo-migrations/20261122000001-baseline.cjs") as { up(db: Db): Promise<void> }).up(db);
   const common = {
+    idempotency: new IdempotentActions(new IdempotencyRecordRepository(db)),
     client: mongo,
     archive: new ArchiveRepository(db),
     outbox: new MongoOutboxRepository(db),
@@ -235,5 +238,44 @@ describe("analyst override (FR-CLS-07)", () => {
     const stored = await db.collection("events_archive").findOne({ tenantId: t, eventId: id });
     expect((stored?.["classification"] as { revision: number }).revision).toBe(3);
     expect(await overriddenEvents(id)).toHaveLength(2);
+  });
+
+  it("§3 Idempotency-Key: a repeat gets the stored event as first answered; another body under the key is 409", async () => {
+    const t = randomUUID();
+    const id = await archived(t);
+    const analyst = user(t, ["ANALYST"]);
+    const key = `override-${id}`;
+    const input = { eventId: id, finalSeverity: "LOW" as const, justification: JUSTIFICATION };
+    const first = await overrides.overrideClassification(analyst, undefined, input, key);
+    expect(await overrides.overrideClassification(analyst, undefined, input, key)).toEqual(first);
+    expect(await overriddenEvents(id)).toHaveLength(1);
+    expect(
+      await code(overrides.overrideClassification(analyst, undefined, { ...input, finalSeverity: "MEDIUM" }, key)),
+    ).toBe("IDEMPOTENCY_KEY_REUSED");
+  });
+
+  it("§3 Idempotency-Key never hands out restricted-tier content: the store keeps a reference, a repeat re-reads with the caller's rights (security review H-1, M-1)", async () => {
+    const t = randomUUID();
+    const id = await archived(t);
+    const a = user(t, ["TENANT_ADMIN"]);
+    const key = `override-${id}`;
+    const input = {
+      eventId: id,
+      sensitivity: "RESTRICTED" as const,
+      finalSeverity: "CRITICAL" as const,
+      justification: JUSTIFICATION,
+    };
+    expect((await overrides.overrideClassification(a, undefined, input, key)).tier).toBe("restricted");
+    const stored = await db.collection("idempotency_records").findOne({ key });
+    expect(stored?.["response"]).toEqual({ eventId: id }); // no payload, no histories
+    // The same caller's repeat: the event is now RESTRICTED, which a TENANT_ADMIN may not read.
+    expect(await code(overrides.overrideClassification(a, undefined, input, key))).toBe("EVENT_NOT_FOUND");
+    // Another user with the same key and body makes their own request (nothing to override in the standard tier).
+    expect(await code(overrides.overrideClassification(user(t, ["TENANT_ADMIN"]), undefined, input, key))).toBe(
+      "EVENT_NOT_FOUND",
+    );
+    // An integration client never reaches the store.
+    const integration = { ...user(t, ["ANALYST"]), kind: "integration", clientId: "c-1" } as unknown as UserPrincipal;
+    expect(await code(overrides.overrideClassification(integration, undefined, input, key))).toBe("FORBIDDEN");
   });
 });

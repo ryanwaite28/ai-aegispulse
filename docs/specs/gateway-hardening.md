@@ -108,3 +108,31 @@
   4. `completeUpload` refuses `parts` on a single-part upload (FR-FILE-13), with 422. This is now an expected answer in the fuzz config.
 - **Found while fixing 3:** the services behind the key. Events has no HTTP idempotency store, and files' `deleteFile` ignores the key, although §3 says every mutation accepts one. This is a §11 checklist item; events needs a §7.6 amendment.
 - **Sixth fuzz run (local, rebuilt registry, cases and gateway, 2026-12-15): green.** Schemathesis 4.35.3 reported no failures on 78 of 80 operations. The two excluded are the stream and the webhook receiver; the golden suite covers the receiver.
+
+## HTTP idempotency on every mutation (2026-12-15)
+Closes the finding above (§3, NFR-02).
+
+- **Files `deleteFile`:** the key goes through the existing kit (`files.idempotency_records`, scope `deleteFile`), in the same transaction as the soft delete. A repeat with the same key and body answers 200, as the first did, where a repeat without a key is 404. The audit event is written once.
+- **Events:** the §7.6 amendment adds the `idempotency_records` collection (migration `20261215000001-idempotency-records.cjs`). `src/service/idempotent-actions.ts` wraps `createReplayJob`, `cancelReplayJob`, `overrideClassification`, `replayDeadLetter` and `discardDeadLetter`.
+  - Keys are scoped by tenant (lower-cased; `-` for a PLATFORM_ADMIN action across tenants) and by caller (`user:…` / `integration:…`), and are 1–128 printable ASCII characters.
+  - The same key with a different body is 409 `IDEMPOTENCY_KEY_REUSED`. A request that fails stores nothing.
+- **Security review (approve with fixes), all applied:**
+  - **H-1:** a stored override answer could serve restricted-tier content to roles that may not read it, and copied it outside its tier. The override and dead-letter actions now store a reference (`{eventId}`, `{deadLetterId}`). A repeat re-reads it with the caller's current rights: the restricted tier is COMPLIANCE_AUDITOR-only, and dead-letter views are masked and in the caller's scope.
+    - Product decision: a repeat of an override that moved the event to RESTRICTED answers `EVENT_NOT_FOUND` to a caller who cannot read that tier, as `GET /v1/events/{id}` does. Tier control wins over "the same answer".
+    - Replay jobs are stored as answered; their answers hold no event content.
+  - **M-1:** the whole authorization (role, tenant, and "a person" for override and dead letters) now runs before the store lookup.
+  - **M-2:** the claim is kept alive (extended every 10 s) while the action runs, so a slow action is not taken over. A failed release no longer hides the original error, and an answer that could not be stored is logged (`idempotency.answer_not_stored`, `idempotency.complete_failed`).
+  - **L-1 and L-2:** caller scoping and tenant lower-casing.
+  - **L-3:** keys are limited to 128 characters.
+  - **L-4:** solved by storing references.
+- **Clarification:** Mongo has no row lock to wait on, so the first request holds a 30 s claim (heartbeat) that a concurrent repeat waits on.
+  - Residual risk, documented and not fixed: the answer is not stored atomically with the action. If the process dies between the action and storing its answer, a repeat after the claim lapses runs the action again. For `createReplayJob`, that means a second job. The other four actions return the current state when repeated.
+- **Contracts:** `IDEMPOTENCY_KEY_REUSED` (and a 409 where missing) is listed on these operations in `events.internal.yaml`, `files.internal.yaml` and `gateway.public.yaml`.
+- **Tests:**
+  - `services/events/src/service/idempotent-actions.test.ts` (8): no key, bad key, waiting for a running first request, lapsed-claim takeover, failure stores nothing plus 409, 24 h expiry, per-caller and per-tenant keys, and a reference codec.
+  - Integration:
+    - replay create, including a concurrent repeat that yields one job and a 403 before any stored answer, plus cancel;
+    - override, including a RESTRICTED move: the store holds only `{eventId}`, a repeat by a TENANT_ADMIN is 404, and an integration client is 403;
+    - dead-letter discard, including an integration client that is 403 with a used key;
+    - files `deleteFile`.
+  - E2E `tests/e2e/replay.e2e.test.ts`: a repeated create through the gateway, then a 409.

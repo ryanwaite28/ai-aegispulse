@@ -9,6 +9,8 @@
 import type { Principal } from "@aegispulse/ts-platform/auth";
 import { tenantAccess } from "@aegispulse/ts-platform/auth";
 import { DomainError } from "@aegispulse/ts-platform/errors";
+import type { IdempotencyRepository } from "@aegispulse/ts-platform/idempotency";
+import { sha256Hex } from "@aegispulse/ts-platform/idempotency";
 import type { Logger } from "@aegispulse/ts-platform/logging";
 import { withTenantTransaction, type OutboxRepository, type SqlPool } from "@aegispulse/ts-platform/outbox";
 import type { FileRecord, FilesRepository } from "../db/files.repository.js";
@@ -48,6 +50,7 @@ export interface MaintenanceDeps {
   readonly pool: SqlPool;
   readonly files: FilesRepository;
   readonly outbox: OutboxRepository;
+  readonly idempotency: IdempotencyRepository;
   readonly objects: MaintenanceObjectStore;
   readonly sessions: UploadSessionStore;
   readonly dedup: DedupIndex;
@@ -129,16 +132,36 @@ export class FileMaintenanceService {
     return this.summary("files.purgeRetention", startedAt, purged);
   }
 
-  async deleteFile(principal: Principal, actingTenant: string | undefined, input: { fileId: string }): Promise<void> {
+  /**
+   * With an Idempotency-Key (§3), a repeat with the same body answers as the first did (200), and the same key with
+   * a different body is 409 IDEMPOTENCY_KEY_REUSED; without one, a repeat finds no file (404).
+   */
+  async deleteFile(
+    principal: Principal,
+    actingTenant: string | undefined,
+    idempotencyKey: string | undefined,
+    input: { fileId: string },
+  ): Promise<void> {
     const access = tenantAccess(principal, actingTenant, rolesFor("deleteFile"));
     const actorId = access.userId;
     if (actorId === null) throw new DomainError("FORBIDDEN", "deleting a file requires a user");
+    const idem =
+      idempotencyKey === undefined
+        ? undefined
+        : {
+            tenantId: access.tenantId,
+            scope: "deleteFile",
+            key: idempotencyKey,
+            requestSha256: sha256Hex(JSON.stringify(input)),
+          };
     const changed = await withTenantTransaction(this.deps.pool, access.tenantId, async (tx) => {
+      if (idem !== undefined && (await this.deps.idempotency.begin(tx, idem)).kind === "replay") return false;
       const f = await this.deps.files.get(tx, input.fileId);
       if (f === undefined || f.deletedAt !== null) throw new DomainError("NOT_FOUND", "file not found");
       const deleted = await this.deps.files.softDelete(tx, access.tenantId, f, access.actor);
       // FR-AUD-02: the deletion joins the cases audit chain (same transaction as the soft delete).
       if (deleted) await this.deps.outbox.enqueue(tx, fileDeleted(this.deps.version, f, actorId));
+      if (idem !== undefined) await this.deps.idempotency.complete(tx, idem, 200, {});
       return deleted;
     });
     if (changed) {

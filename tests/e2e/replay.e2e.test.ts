@@ -46,6 +46,27 @@ describe("replay jobs over the gateway (FR-RPL-01, FR-RPL-04)", () => {
     expect(["CANCELLED", "COMPLETED"]).toContain(cancelled.body.data?.["status"]);
   });
 
+  it("FR-RPL-01 §3 Idempotency-Key: a repeated create returns the same job; another body under the key is 409", async () => {
+    const w = await world();
+    const token = w.token("TENANT_ADMIN");
+    const key = `e2e-replay-${randomUUID()}`;
+    const body = {
+      filter: { correlationId: `corr-${randomUUID()}` },
+      target: "ORIGINAL_ROUTE",
+      reason: "E2E idempotent replay create",
+      maxEvents: 10,
+    };
+    const headers = { "idempotency-key": key };
+    const first = await call("POST", "/v1/events/replay", { token, body, headers });
+    expect(first.status, JSON.stringify(first.body.error)).toBe(202);
+    const again = await call("POST", "/v1/events/replay", { token, body, headers });
+    expect(again.status).toBe(202);
+    expect(again.body.data?.["jobId"]).toBe(first.body.data?.["jobId"]);
+    const other = await call("POST", "/v1/events/replay", { token, body: { ...body, maxEvents: 5 }, headers });
+    expect(other.status).toBe(409);
+    expect(other.body.error?.code).toBe("IDEMPOTENCY_KEY_REUSED");
+  });
+
   it("FR-RPL-01 invalid filters and targets are 422; a TENANT_ADMIN cannot see or cancel another tenant's job", async () => {
     const w = await world();
     const token = w.token("TENANT_ADMIN");
@@ -168,7 +189,8 @@ describe("replay jobs over the gateway (FR-RPL-01, FR-RPL-04)", () => {
     // Give the consumers time to take the copies, then nothing may have changed (FR-RPL-03).
     await new Promise((r) => setTimeout(r, 10_000));
     expect({ transitions: await transitions(), audit: await auditEntries() }).toEqual(before);
-    const replayAudit = (await audit()).filter((e) => e.subjectType === "REPLAY_JOB");
+    // This job's entries only: other tests in the tenant create jobs too.
+    const replayAudit = (await audit()).filter((e) => e.subjectType === "REPLAY_JOB" && e.subjectId === jobId);
     expect(replayAudit).toHaveLength(2);
     const replayed = (await call("GET", `/v1/events/${eventId}`, { token: analyst })).body.data as unknown as {
       status: string;

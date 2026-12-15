@@ -19,6 +19,7 @@ import type { MongoOutboxRepository } from "../db/outbox.repository.js";
 import { classificationOverridden } from "./events.js";
 import { rolesFor } from "./roles.js";
 import type { TieredEvent } from "./event-query.service.js";
+import type { IdempotentActions } from "./idempotent-actions.js";
 
 export const MIN_JUSTIFICATION = 20;
 export const OVERRIDE_VERSION = "analyst-override";
@@ -32,6 +33,8 @@ export interface OverrideInput {
 }
 
 export interface OverrideDeps {
+  /** HTTP Idempotency-Key store (§3, NFR-02). */
+  readonly idempotency: IdempotentActions;
   readonly client: MongoClient;
   readonly archive: ArchiveRepository;
   readonly outbox: MongoOutboxRepository;
@@ -48,6 +51,43 @@ export class OverrideService {
   }
 
   async overrideClassification(
+    principal: Principal,
+    actingTenant: string | undefined,
+    input: OverrideInput,
+    idempotencyKey?: string,
+  ): Promise<TieredEvent> {
+    // The whole authorization first (role, tenant, a person): a stored answer is never handed to anyone else.
+    const access = tenantAccess(principal, actingTenant, rolesFor("overrideEventClassification"));
+    if (access.userId === null) throw new DomainError("FORBIDDEN", "overrides are made by people");
+    return this.deps.idempotency.run(
+      {
+        tenantId: access.tenantId,
+        subject: access.actor,
+        scope: "overrideClassification",
+        key: idempotencyKey,
+        request: input,
+      },
+      () => this.overrideNow(principal, actingTenant, input),
+      {
+        // A reference, not the event: a repeat re-reads it with the caller's read rights now (FR-EVT-04 tiers).
+        store: (e) => ({ eventId: e.eventId }),
+        load: (stored) => this.reread(access.tenantId, access.roles, (stored as { eventId: string }).eventId),
+      },
+    );
+  }
+
+  /** The event as the caller may read it now: the restricted tier is COMPLIANCE_AUDITOR-only (FR-EVT-04). */
+  private async reread(tenantId: string, roles: readonly string[], eventId: string): Promise<TieredEvent> {
+    const standard = await this.deps.archive.find("standard", tenantId, eventId);
+    if (standard !== null) return { ...standard, tier: "standard" };
+    if (roles.includes("COMPLIANCE_AUDITOR")) {
+      const restricted = await this.deps.archive.find("restricted", tenantId, eventId);
+      if (restricted !== null) return { ...restricted, tier: "restricted" };
+    }
+    throw new DomainError("EVENT_NOT_FOUND", "event not found");
+  }
+
+  private async overrideNow(
     principal: Principal,
     actingTenant: string | undefined,
     input: OverrideInput,

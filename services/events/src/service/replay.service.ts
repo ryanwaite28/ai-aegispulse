@@ -8,6 +8,7 @@ import type { Logger } from "@aegispulse/ts-platform/logging";
 import type { EventQueryRepository } from "../db/event-query.repository.js";
 import type { ReplayJob, ReplayJobRepository } from "../db/replay-job.repository.js";
 import { cancellable, replayFilter, replayGeneration, replayTarget, type ReplayFilterInput } from "../domain/replay.js";
+import type { IdempotentActions } from "./idempotent-actions.js";
 
 const ROLES = ["TENANT_ADMIN", "PLATFORM_ADMIN"] as const;
 
@@ -20,6 +21,8 @@ export interface CreateReplayInput {
 }
 
 export interface ReplayServiceDeps {
+  /** HTTP Idempotency-Key store (§3, NFR-02). */
+  readonly idempotency: IdempotentActions;
   readonly jobs: ReplayJobRepository;
   readonly archive: EventQueryRepository;
   /** Whether a delay route leads back into the queue (the kit's replayRoute over the contract topology). */
@@ -36,6 +39,19 @@ export class ReplayService {
   }
 
   async create(
+    principal: Principal,
+    actingTenant: string | undefined,
+    input: CreateReplayInput,
+    idempotencyKey?: string,
+  ): Promise<{ jobId: string; matchedCount?: number }> {
+    const { tenantId, actor } = tenantAccess(principal, actingTenant, ROLES); // authorized before any stored answer
+    return this.deps.idempotency.run(
+      { tenantId, subject: actor, scope: "createReplayJob", key: idempotencyKey, request: input },
+      () => this.createNow(principal, actingTenant, input),
+    );
+  }
+
+  private async createNow(
     principal: Principal,
     actingTenant: string | undefined,
     input: CreateReplayInput,
@@ -96,7 +112,20 @@ export class ReplayService {
     return job;
   }
 
-  async cancel(principal: Principal, actingTenant: string | undefined, jobId: string): Promise<ReplayJob> {
+  async cancel(
+    principal: Principal,
+    actingTenant: string | undefined,
+    jobId: string,
+    idempotencyKey?: string,
+  ): Promise<ReplayJob> {
+    const { tenantId, actor } = tenantAccess(principal, actingTenant, ROLES);
+    return this.deps.idempotency.run(
+      { tenantId, subject: actor, scope: "cancelReplayJob", key: idempotencyKey, request: { jobId } },
+      () => this.cancelNow(principal, actingTenant, jobId),
+    );
+  }
+
+  private async cancelNow(principal: Principal, actingTenant: string | undefined, jobId: string): Promise<ReplayJob> {
     const access = tenantAccess(principal, actingTenant, ROLES);
     const job = await this.deps.jobs.get(access.tenantId, jobId);
     if (job === null) throw new DomainError("NOT_FOUND", "replay job not found");

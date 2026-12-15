@@ -35,6 +35,7 @@ import type { MongoOutboxRepository } from "../db/outbox.repository.js";
 import type { Redaction } from "../domain/classification/rules-v1.js";
 import { deadLetterRecorded, deadLetterResolved } from "./events.js";
 import { rolesFor } from "./roles.js";
+import type { AnswerCodec, IdempotentActions } from "./idempotent-actions.js";
 
 const DEFAULT_LIMIT = 50;
 
@@ -62,6 +63,8 @@ export interface DeadLetterReplayPort {
 }
 
 export interface DeadLetterDeps {
+  /** HTTP Idempotency-Key store (§3, NFR-02). */
+  readonly idempotency: IdempotentActions;
   readonly client: MongoClient;
   readonly repo: DeadLetterRepository;
   readonly outbox: MongoOutboxRepository;
@@ -226,6 +229,27 @@ export class DeadLetterService {
     principal: Principal,
     actingTenant: string | undefined,
     deadLetterId: string,
+    idempotencyKey?: string,
+  ): Promise<DeadLetterView> {
+    const s = scope(principal, actingTenant, "replayDeadLetter");
+    this.person(s); // the whole authorization before any stored answer
+    return this.deps.idempotency.run(
+      {
+        tenantId: s.tenantId,
+        subject: s.actor,
+        scope: "replayDeadLetter",
+        key: idempotencyKey,
+        request: { deadLetterId },
+      },
+      () => this.replayNow(principal, actingTenant, deadLetterId),
+      this.byReference(s),
+    );
+  }
+
+  private async replayNow(
+    principal: Principal,
+    actingTenant: string | undefined,
+    deadLetterId: string,
   ): Promise<DeadLetterView> {
     const s = scope(principal, actingTenant, "replayDeadLetter");
     const userId = this.person(s);
@@ -264,6 +288,28 @@ export class DeadLetterService {
     actingTenant: string | undefined,
     deadLetterId: string,
     reason: string,
+    idempotencyKey?: string,
+  ): Promise<DeadLetterView> {
+    const s = scope(principal, actingTenant, "discardDeadLetter");
+    this.person(s);
+    return this.deps.idempotency.run(
+      {
+        tenantId: s.tenantId,
+        subject: s.actor,
+        scope: "discardDeadLetter",
+        key: idempotencyKey,
+        request: { deadLetterId, reason },
+      },
+      () => this.discardNow(principal, actingTenant, deadLetterId, reason),
+      this.byReference(s),
+    );
+  }
+
+  private async discardNow(
+    principal: Principal,
+    actingTenant: string | undefined,
+    deadLetterId: string,
+    reason: string,
   ): Promise<DeadLetterView> {
     const s = scope(principal, actingTenant, "discardDeadLetter");
     const userId = this.person(s);
@@ -279,6 +325,14 @@ export class DeadLetterService {
   }
 
   // ── internals ──────────────────────────────────────────────────────────────
+
+  /** A reference, not the view: a repeat re-reads the record (masked, in the caller's scope) as it is now. */
+  private byReference(s: Scope): AnswerCodec<DeadLetterView> {
+    return {
+      store: (v) => ({ deadLetterId: v._id.toHexString() }),
+      load: async (stored) => view(await this.load((stored as { deadLetterId: string }).deadLetterId, s.tenantId)),
+    };
+  }
 
   private person(s: Scope): string {
     if (s.userId === null) throw new DomainError("FORBIDDEN", "dead letters are resolved by people");

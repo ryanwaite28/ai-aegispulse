@@ -293,6 +293,8 @@ paths:
           $ref: ./components/common.yaml#/components/responses/Forbidden
         "404":
           $ref: ./components/common.yaml#/components/responses/NotFound
+        "409":
+          $ref: ./components/common.yaml#/components/responses/Conflict
         "422":
           $ref: ./components/common.yaml#/components/responses/ValidationError
         "500":
@@ -312,6 +314,7 @@ paths:
         - VALIDATION_ERROR
         - INTERNAL_ERROR
         - DEPENDENCY_UNAVAILABLE
+        - IDEMPOTENCY_KEY_REUSED
   /internal/v1/createReplayJob:
     post:
       operationId: createReplayJob
@@ -492,6 +495,7 @@ paths:
         - VALIDATION_ERROR
         - INTERNAL_ERROR
         - DEPENDENCY_UNAVAILABLE
+        - IDEMPOTENCY_KEY_REUSED
   /internal/v1/listDeadLetters:
     post:
       operationId: listDeadLetters
@@ -670,6 +674,7 @@ paths:
         - VALIDATION_ERROR
         - INTERNAL_ERROR
         - DEPENDENCY_UNAVAILABLE
+        - IDEMPOTENCY_KEY_REUSED
   /internal/v1/discardDeadLetter:
     post:
       operationId: discardDeadLetter
@@ -734,6 +739,7 @@ paths:
         - VALIDATION_ERROR
         - INTERNAL_ERROR
         - DEPENDENCY_UNAVAILABLE
+        - IDEMPOTENCY_KEY_REUSED
   /internal/v1/sweepPendingScans:
     post:
       operationId: sweepPendingScans

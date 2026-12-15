@@ -1,5 +1,5 @@
 // Scheduled maintenance (sweepOrphans, purgeRetention: scheduler-trigger SERVICE token) and deleteFile (gateway, user
-// token). Parse → one service call → map.
+// token, Idempotency-Key). Parse → one service call → map.
 import type { JwtVerifier, Principal } from "@aegispulse/ts-platform/auth";
 import { DomainError } from "@aegispulse/ts-platform/errors";
 import type { HttpServer } from "@aegispulse/ts-platform/http";
@@ -55,7 +55,12 @@ export function registerMaintenanceRoutes(
 
   app.post("/internal/v1/deleteFile", async (req) => {
     const principal = await auth(req.headers, "deleteFile");
-    await maintenance.deleteFile(principal, header(req.headers, "x-aegis-tenant"), parse(byId, req.body));
+    await maintenance.deleteFile(
+      principal,
+      header(req.headers, "x-aegis-tenant"),
+      header(req.headers, "idempotency-key"),
+      parse(byId, req.body),
+    );
     return { data: {}, meta: meta() };
   });
 }

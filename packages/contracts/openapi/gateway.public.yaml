@@ -5057,6 +5057,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /v1/cases:
     get:
       operationId: listCases
@@ -6904,6 +6905,7 @@ paths:
         - INTERNAL_ERROR
         - RATE_LIMITED
         - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_REUSED
   /v1/ops/dead-letters/{id}/discard:
     post:
       operationId: discardDeadLetter
@@ -7016,6 +7018,7 @@ paths:
         - BAD_REQUEST
         - VALIDATION_ERROR
         - PAYLOAD_TOO_LARGE
+        - IDEMPOTENCY_KEY_REUSED
   /v1/stream:
     get:
       operationId: getStream

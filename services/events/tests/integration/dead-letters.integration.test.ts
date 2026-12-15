@@ -30,6 +30,8 @@ import { DeadLetterRepository, type DeadLetterDoc } from "../../src/db/dead-lett
 import { MongoOutboxRepository } from "../../src/db/outbox.repository.js";
 import { DeadLetterService } from "../../src/service/dead-letter.service.js";
 import { TopologyReplayPublisher } from "../../src/storage/dead-letter-replay.js";
+import { IdempotencyRecordRepository } from "../../src/db/idempotency.repository.js";
+import { IdempotentActions } from "../../src/service/idempotent-actions.js";
 
 const logger = createLogger({
   service: "events",
@@ -120,6 +122,7 @@ beforeAll(async () => {
   filesClient = createAmqpClient({ url: filesUrl, service: "files-test", logger, consumes: ["files.validation.q"] });
   await Promise.all([eventsClient.init(), filesClient.init()]);
   service = new DeadLetterService({
+    idempotency: new IdempotentActions(new IdempotencyRecordRepository(db)),
     client: mongo,
     repo: new DeadLetterRepository(db),
     outbox: new MongoOutboxRepository(db),
@@ -407,8 +410,20 @@ describe("dead-letter registry (FR-MSG-02) and admin actions (FR-MSG-03)", () =>
     expect(await code(service.discardDeadLetter(platformAdmin, undefined, poisonId, "   "))).toBe("VALIDATION_ERROR");
     const integration = { ...platformAdmin, kind: "integration", clientId: "ci" } as unknown as UserPrincipal;
     expect(await code(service.discardDeadLetter(integration, undefined, poisonId, "x"))).toBe("FORBIDDEN");
-    const done = await service.discardDeadLetter(platformAdmin, undefined, poisonId, " producer bug fixed ");
+    const key = `discard-${poisonId}`;
+    const done = await service.discardDeadLetter(platformAdmin, undefined, poisonId, " producer bug fixed ", key);
     expect(done).toMatchObject({ status: "DISCARDED", reason: "producer bug fixed" });
+    // §3 Idempotency-Key: the repeat gets the stored answer; another body under the key is refused.
+    expect(await service.discardDeadLetter(platformAdmin, undefined, poisonId, " producer bug fixed ", key)).toEqual(
+      done,
+    );
+    expect(await code(service.discardDeadLetter(platformAdmin, undefined, poisonId, "another reason", key))).toBe(
+      "IDEMPOTENCY_KEY_REUSED",
+    );
+    // Authorization comes before the store (security review M-1): an integration never gets the stored answer.
+    expect(await code(service.discardDeadLetter(integration, undefined, poisonId, " producer bug fixed ", key))).toBe(
+      "FORBIDDEN",
+    );
     const audit = await outboxFor("ops.audit.dead_letter_resolved", poisonId);
     expect(audit).toHaveLength(1);
     expect(audit[0]?.["envelope"]).toMatchObject({

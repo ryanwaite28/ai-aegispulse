@@ -7391,7 +7391,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -10107,7 +10108,8 @@
           "DEPENDENCY_UNAVAILABLE",
           "INTERNAL_ERROR",
           "RATE_LIMITED",
-          "VALIDATION_ERROR"
+          "VALIDATION_ERROR",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },
@@ -10267,7 +10269,8 @@
           "RATE_LIMITED",
           "BAD_REQUEST",
           "VALIDATION_ERROR",
-          "PAYLOAD_TOO_LARGE"
+          "PAYLOAD_TOO_LARGE",
+          "IDEMPOTENCY_KEY_REUSED"
         ]
       }
     },

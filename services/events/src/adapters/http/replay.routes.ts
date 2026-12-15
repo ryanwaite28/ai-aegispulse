@@ -81,7 +81,12 @@ export function registerReplayRoutes(app: HttpServer, verifier: JwtVerifier, rep
 
   app.post("/internal/v1/createReplayJob", async (req, reply) => {
     const principal = await auth(req.headers, "createReplayJob");
-    const accepted = await replays.create(principal, tenant(req.headers), parse(create, req.body));
+    const accepted = await replays.create(
+      principal,
+      tenant(req.headers),
+      parse(create, req.body),
+      header(req.headers, "idempotency-key"),
+    );
     return reply.status(202).send({ data: accepted, meta: meta() });
   });
   app.post("/internal/v1/getReplayJob", async (req) => {
@@ -91,7 +96,12 @@ export function registerReplayRoutes(app: HttpServer, verifier: JwtVerifier, rep
   });
   app.post("/internal/v1/cancelReplayJob", async (req) => {
     const principal = await auth(req.headers, "cancelReplayJob");
-    const job = await replays.cancel(principal, tenant(req.headers), parse(byId, req.body).jobId);
+    const job = await replays.cancel(
+      principal,
+      tenant(req.headers),
+      parse(byId, req.body).jobId,
+      header(req.headers, "idempotency-key"),
+    );
     return { data: replayJobView(job), meta: meta() };
   });
 }

@@ -17,6 +17,8 @@ import { ReplayJobRepository } from "../../src/db/replay-job.repository.js";
 import { ArchiveService } from "../../src/service/archive.service.js";
 import { ReplayService } from "../../src/service/replay.service.js";
 import { ReplayRunner, type ReplayPublishPort } from "../../src/service/replay-runner.js";
+import { IdempotencyRecordRepository } from "../../src/db/idempotency.repository.js";
+import { IdempotentActions } from "../../src/service/idempotent-actions.js";
 
 const logger = createLogger({
   service: "events",
@@ -135,6 +137,7 @@ beforeAll(async () => {
     logger,
   });
   jobs = new ReplayService({
+    idempotency: new IdempotentActions(new IdempotencyRecordRepository(db)),
     jobs: new ReplayJobRepository(db),
     archive: new EventQueryRepository(db),
     isReplayable: (q) => q === "orchestrator.correlation.q",
