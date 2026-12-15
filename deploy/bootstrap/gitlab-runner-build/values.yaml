@@ -5,7 +5,7 @@
 #   helm upgrade --install gitlab-runner-build gitlab/gitlab-runner --version 0.91.2 -n gitlab-runner \
 #     -f deploy/bootstrap/gitlab-runner-build/values.yaml
 gitlabUrl: https://gitlab.rmwhs.com/
-concurrent: 3 # at most three image builds at once on the node (each up to 2 CPU / 4 GiB)
+concurrent: 5 # image builds, the unit-test jobs and one integration suite (MB-30, ADR-0015 addendum 2026-12-15); each up to 2 CPU / 4 GiB, 500m requested
 checkInterval: 10
 rbac:
   create: true # namespaced Role for the job pods in gitlab-runner

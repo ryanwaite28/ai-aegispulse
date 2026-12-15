@@ -120,3 +120,32 @@ We will:
 - **Verification:** the next pipelines' integration jobs (pod placement from the kubedock log, `kubectl top node optiplex-tower` during a run).
 - **Measured, 2026-12-14 (pipeline 205):** the tower's CPU *requests*, not its usage, ran out. 514 `FailedScheduling: Insufficient cpu` events were recorded at 46–62% CPU use; some test pods waited more than 100 s. At rest 3.9 of the 8 allocatable CPU are reserved (mostly dev and prod data stores); a pipeline adds build-runner job pods (500m each, up to 3) and every test pod (100m). Pipeline 204's Java suite failed at container launch for this reason. **Follow-up decision:** the three integration jobs share `resource_group: ci-integration` and run one after another, the fallback named above (sonarqube waits for them, so the pipeline takes up to about 15 minutes longer). The 100m test-pod request stays: lower requests starved the pods before (pipeline 168).
 
+
+## Addendum (2026-12-15): the unit-test jobs run on `optiplex-tower` too, and idle platform apps there reserve less CPU
+**Owner decision, 2026-12-15** ("Write the MB step", MB-30).
+
+- **Problem:** pipelines 213, 214 and 215 failed on CI load, not on code:
+  - The events Parquet unit test took 5,555 ms on the runner and 85 ms on the workstation, past Vitest's 5 s timeout.
+  - `test:node` took 42 minutes.
+  - Test containers timed out at start, and a broker refused a quorum queue right after starting.
+
+  The image builds, integration suites and SonarQube already run on `optiplex-tower` through the project's `aegis-build` runner. The three unit-test jobs (`test:node`, `test:python`, `test:java`, with lint inside them) still run on the shared runner, whose pods land on the saturated worker `optiplex`.
+- **Measured, 2026-12-15:**
+  - The tower used about 0.7 of its 8 CPU while 4.9 CPU were requested.
+  - Four platform apps there requested far more than they used: midpoint 500m (5m used), DefectDojo uwsgi 200m (about 4m), Dependency-Track API 250m (41m) and Nextcloud 150m (7m).
+- **Decision:**
+  1. The three unit-test jobs carry `tags: [aegis-build]`, so they run on the tower at priority `ci-build-low` like the other CI pods.
+  2. The `aegis-build` runner's `concurrent` goes from 3 to 5.
+  3. The four apps' CPU *requests* drop to 100m / 50m / 100m / 50m. Their limits are unchanged, so they still burst. This frees about 800m of requests.
+- **Budget:**
+  - Platform requests about 3.1 CPU after the change.
+  - Up to 5 CI job pods at 500m each.
+  - kubedock test pods at 100m each, one suite at a time (`resource_group: ci-integration`).
+
+  That is about 6.6 of 8 CPU at the busiest. The data stores keep their own requests, and every CI pod is `ci-build-low`, so none can displace them.
+- **Trade-off:** unit tests now share the storage node with the data stores. The fallback is to move the `tags` back; each step is undone by a Helm upgrade with the old values.
+- **Verification (agent):**
+  - the job pods' node and durations in the next pipeline;
+  - `kubectl top node` during it;
+  - `kubectl describe node optiplex-tower` allocated requests;
+  - no `FailedScheduling` events.

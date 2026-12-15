@@ -45,6 +45,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-27 | Anthropic API key for the optional adjudicator: a workspace with a monthly spend limit, its key in Infisical AegisPulse Dev as `ANTHROPIC_API_KEY` | Phase 12 slice 12b2, dev opt-in only (nothing else waits for it) | Anthropic Console owner, Infisical admin | **OPEN** (optional) |
 | MB-28 | ntfy for notifications (self-hosted, owner decision 2026-12-11): users, a publisher token per environment in Infisical as `NTFY_TOKEN`, the phone subscribed | Phase 14 slice 14a; possible only after Phase 18 deploys ntfy in the cluster | ntfy admin (owner), Infisical admin | **OPEN** (after Phase 18) |
 | MB-29 | Gateway broker access for SSE (Phase 17 slice 17a, FR-SSE-01): write `/gateway/AMQP_URL` with the seeder's `--references` run, and re-run MB-09 `topic` for the new `svc_gateway` read limits (ADR-0018 L-3) | the 17a dev deploy: without `AMQP_URL` the gateway does not start | Infisical admin, RabbitMQ admin (owner) | **DONE for dev** 2026-12-14: step 1 by the owner (seeder `--references`); verified read-only: `AMQP_URL` is a key of `aegispulse-gateway-secrets`. Step 2 applied by the agent with the owner's go-ahead, admin login from Infisical `/rabbitmq/RABBITMQ_ADMIN_*`: "26 topic permissions applied"; `rabbitmqctl list_topic_permissions -p aegispulse-dev` shows the two `svc_gateway-dev` lines of the generated table. Prod: both steps open |
+| MB-30 | CI capacity on `optiplex-tower` (ADR-0015 addendum 2026-12-15): upgrade `gitlab-runner-build` to `concurrent: 5`, and lower the CPU requests of midpoint, DefectDojo uwsgi, Dependency-Track API and Nextcloud | moving the unit-test jobs to the `aegis-build` runner (pipelines 213–215 failed on the saturated worker) | cluster admin (Helm) | **TODO** |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -141,6 +142,40 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 4. **Prod later** (at the prod promotion): the same with `-n aegispulse`, key `AEGIS_DEPLOY_SA_TOKEN_PROD`, scope `prod`. Also the cosign variables (MB-13).
 - **Report back:** "MB-12 done (dev)". Never the token.
 - **Then:** the next `feature/project` pipeline shows `deploy:dev`, and the agent follows the first deploy read-only. After the topology Job, the owner runs the MB-09 topic pass.
+
+## MB-30 — CI capacity on `optiplex-tower` (ADR-0015 addendum 2026-12-15)
+**Why:**
+- Pipelines 213–215 failed on CI load, not on code. A unit test ran 65× slower than on the workstation (5,555 ms against 85 ms), `test:node` took 42 minutes, and test containers timed out at start.
+- The unit-test jobs still run on the shared runner, which lands them on the saturated worker `optiplex`. The tower is mostly idle (about 0.7 of 8 CPU used), but 4.9 CPU of it are *requested*, and requests are what run out (pipeline 205).
+- This step makes room on the tower: a larger build runner, and smaller requests for four apps that use almost nothing. Limits are unchanged, so those apps still burst when busy.
+
+**Steps** (from a machine with `KUBECONFIG=~/.kube/config`; each is one Helm upgrade that keeps every other value):
+1. **Build runner, 3 → 5 concurrent jobs.** The values file in the repo is already updated:
+   `helm upgrade gitlab-runner-build gitlab/gitlab-runner --version 0.91.2 -n gitlab-runner -f deploy/bootstrap/gitlab-runner-build/values.yaml`
+2. **midpoint** (request 500m, measured 5m):
+   `helm upgrade midpoint <the chart you installed it from> --version 0.1.0 -n midpoint --reuse-values --set resources.requests.cpu=100m`
+3. **DefectDojo uwsgi** (request 200m, measured about 4m):
+   `helm upgrade defectdojo <its chart, e.g. defectdojo/defectdojo> --version 1.9.73 -n defectdojo --reuse-values --set django.uwsgi.resources.requests.cpu=50m`
+4. **Dependency-Track API server** (request 250m, measured 41m):
+   `helm upgrade dependency-track <its chart, e.g. dependency-track/dependency-track> --version 2.10.0 -n dependency-track --reuse-values --set apiServer.web.resources.requests.cpu=100m`
+5. **Nextcloud** (request 150m, measured 7m):
+   `helm upgrade nextcloud <its chart, e.g. nextcloud/nextcloud> --version 9.4.6 -n nextcloud --reuse-values --set resources.requests.cpu=50m`
+   - If these releases are managed from your own values files (GitOps or a platform repo), set the same keys there instead, so a later upgrade does not undo them.
+   - The chart versions above are the installed ones (`helm list -A`, 2026-12-15).
+6. **Check:**
+   - `kubectl describe node optiplex-tower | sed -n '/Allocated resources/,/Events/p'` shows CPU requests about 0.8 CPU lower than before (4.9 CPU at rest with one CI job running).
+   - The four pods are Running.
+
+**Report back:** "MB-30 done", and any step you skipped or changed.
+
+**Then (agent):**
+- `test:node`, `test:python` and `test:java` get `tags: [aegis-build]`, pushed after this step so jobs never queue behind three slots.
+- The agent then records the job pods' node, their durations against pipelines 213–215, `kubectl top node` during the run, and any `FailedScheduling` events in `aegispulse-ci-it`.
+
+**Undo:**
+- `helm rollback <release> -n <namespace>` for each release.
+- `concurrent: 3` in the values file.
+- Remove the three `tags` lines.
 
 ## MB-29 — Gateway broker access for SSE (Phase 17 slice 17a)
 **Why:**
