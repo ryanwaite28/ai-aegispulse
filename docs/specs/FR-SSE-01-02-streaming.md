@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 17 — Gateway Completion & SSE (`PROJECT.md` §11); slice 17a (with ADR-0018 re-review L-3) |
 | Owner runtime(s) | `gateway/nest-http` (transport only: `src/stream/`), TS kit `packages/ts-platform/amqp` |
-| Status | INTEGRATION-VERIFIED locally (2026-12-14): unit (projections, filter, limit, heartbeat, idle, slow client, shutdown, route auth and frames), integration (feed client and L-3 grants on RabbitMQ 4), compose E2E (two tenants, 429). Dev after MB-29 |
+| Status | INTEGRATION-VERIFIED locally (2026-12-14): unit (projections, filter, limit, heartbeat, idle, slow client, shutdown, route auth and frames), integration (feed client and L-3 grants on RabbitMQ 4), compose E2E (two tenants, 429). **DEV-VERIFIED** 2026-12-16, pipeline 223 (959971b): stream E2E 2/2 in `verify:dev:smoke` through Cloudflare; live Ingress `aegispulse-api-stream` has buffering off and 3600 s timeouts. Prod: MB-29 prod steps open |
 | Related NFRs | NFR-07 (observability), NFR-11 (graceful shutdown), NFR-06 (least privilege) |
 | Related ADRs | ADR-0013 (NestJS on Fastify), ADR-0018 (broker-authenticated producers; L-3 read scope) |
 

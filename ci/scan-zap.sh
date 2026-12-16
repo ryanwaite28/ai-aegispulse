@@ -50,13 +50,18 @@ if [[ "$env" == dev ]]; then
   rule="network.ratelimit.rules.rule(0)"
   rate_limit="-config $rule.description=ingress-limit -config $rule.enabled=true -config $rule.regex=false"
   rate_limit+=" -config $rule.matchStr=${api#https://} -config $rule.reqsPerSec=$max_rps -config $rule.groupBy=RULE"
+  # The published document lists every server, prod included, and ZAP queues each operation against each one
+  # (pipeline 223 sent 80 requests to the prod hostname). Scan a copy whose only server is $api.
+  python3 ci/lib/zap_openapi.py pin "$api" "$wrk/openapi.json" || exit 1
   echo "zap [$env]: authenticated API scan of $api (OpenAPI, active, max ${max_min} min, max ${max_rps} requests/s)"
   ZAP_AUTH_HEADER=Authorization ZAP_AUTH_HEADER_VALUE="Bearer $(cat "$token_file")" ZAP_AUTH_HEADER_SITE="${api#https://}" \
-    scan api /zap/zap-api-scan.py -t "$api/v1/openapi.json" -f openapi -c rules.tsv -J api.json -x api.xml -I \
+    scan api /zap/zap-api-scan.py -t openapi.json -f openapi -c rules.tsv -J api.json -x api.xml -I \
     -z "-config scanner.maxScanDurationInMins=$max_min $rate_limit"
 fi
 json=()
 for r in "${reports[@]}"; do cp "$wrk/$r.json" "$wrk/$r.xml" ci-out/zap/; json+=("ci-out/zap/$r.json"); done
+allowed="${console#https://}"; [[ -n "$api" ]] && allowed+=",${api#https://}"
+python3 ci/lib/zap_openapi.py check "$allowed" "${json[@]}" || { echo "zap: the scan left its target hosts" >&2; exit 1; }
 
 if [[ "$env" == dev ]]; then # DefectDojo holds dev findings; the prod baseline stays a pipeline artifact
   python3 ci/lib/report_upload.py defectdojo || echo "zap: DefectDojo upload unavailable (reporting only, not a gate)"

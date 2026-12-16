@@ -13,6 +13,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Status
+- **Phase 17 SSE dev-verified (pipeline 223, 959971b).** `verify:dev:smoke` ran `stream.e2e.test.ts` 2/2 through the public dev hostname: two tenants each saw only their own events while their streams stayed open, and the sixth stream got 429. The live Ingress `aegispulse-api-stream` has `proxy-buffering: off` and 3600 s timeouts. Three §11 SSE items are checked. The prod steps of MB-29 are still open.
+- Pipeline 223: `test:integration:python` failed on the known worker-load pattern (AMQP `Channel closed by RPC timeout`, then kubedock `Read timed out` on port 2475). It passed on retry (job 5548, 267 s). Every other job passed, including ZAP (0 High) and netpol.
 - **MB-31 done (owner, 2026-12-15; config verified read-only).** Each `aegis-build` job pod reserves 1000m, not the 500m ADR-0015 budgets. The helper container's request defaulted to its 500m limit; this was measured on a live pod.
   - Pipeline 221: `scan:images: [cases]` and `[events]` stayed unschedulable ("Insufficient cpu") until the runner's 10-minute poll timeout. Both were retried.
   - The values file sets `helper_cpu_request = "50m"`. The owner applies it with Helm.
@@ -189,6 +191,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **Pipeline 172 (first run of the promotion path's dev side):** `check:guardrails` (rule check and the signing self-tests with a real cosign), `sast:custom`, all 15 `scan:images` with the runner cache (MB-26 verified), `sign:images` (15 SBOM attestations) and `test:integration:node` (17 files, 135 tests) passed. SonarQube overall coverage 82.6%. The pipeline failed at the SonarQube gate on one new issue, so the deploy, dev verification and `record:dev:release` did not run.
 
 ### Security
+- **The dev ZAP API scan also sent requests to the prod hostname (found in pipeline 223, fixed).**
+  - Cause: `ci/scan-zap.sh` imported `https://aegispulse-api.rmwhs-dev.space/v1/openapi.json`, whose `servers` list names local, dev and prod. ZAP queued every operation against each server.
+  - Effect: 80 requests to `aegispulse-api.rmwhs.com`, one per operation (DELETE, PATCH and POST included). They were unauthenticated, because the auth header was scoped to the dev host, and not rate-limited, because the limit rule matched only the dev host. ADR-0014 forbids active DAST against prod.
+  - Impact: none on AegisPulse. The prod namespace has no workloads and has never had a release, so every answer was the ingress 404. The ZAP report shows only passive alerts for that host.
+  - Fix: `ci/lib/zap_openapi.py pin` writes a copy of the document whose only server is the dev API, and ZAP imports that file (the file branch of the pinned image's `zap-api-scan.py` was read). `zap_openapi.py check` fails the job when any report names a host outside the console and API under test. Unit tests are in `ci/lib/test_zap_openapi.py`. Against pipeline 223's real reports, `check` exits 1 and names the prod host.
+  - Schemathesis is not affected: it passes `--url` explicitly.
 - **Prod deploys only what dev verified, proven by a signature (ADR-0026, Phase 10).**
   - **Record:** `record:dev:release` runs after `verify:dev:smoke`, `:netpol` and `:zap` have all passed for a commit. It writes the commit's digest set, signs it with the project key (`cosign sign-blob`) and stores record and signature per commit in the project's generic package registry. It then reads both back and checks them the way a prod deploy will.
   - **Deploy:** `ci/deploy.sh prod` takes its digests from that record only. No record, a bad signature, a record for another commit, a missing verification or a different image list stops the deploy (each case tested with a real cosign key pair).
