@@ -23,6 +23,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - Still open: the integration test pods remain on the worker `optiplex`, which reached 96–99% CPU. The Node and Python integration jobs failed on RabbitMQ start and an RPC timeout, and both passed on retry.
 
 ### Added
+- `verify:dev:fuzz` (Phase 17, NFR-08; owner decision 2026-12-16): a manual, allow_failure CI job that runs the Schemathesis fuzz of the public API against dev (`ci/fuzz-api.sh`).
+  - It uses the smoke's MB-21 credentials, holds requests to 15/s (`FUZZ_RATE_LIMIT`, a new opt-in harness setting), and runs after the smoke under `resource_group: dev`.
+  - Reports are kept as job artifacts (`ci-out/fuzz/`).
 - HTTP `Idempotency-Key` on every Events and Files mutation (Phase 17, §3, NFR-02; [spec](docs/specs/gateway-hardening.md#http-idempotency-on-every-mutation-2026-12-15)).
   - Events gets the §7.6 `idempotency_records` collection, used by replay create/cancel, the classification override and the dead-letter replay/discard.
   - Files `deleteFile` stores the key like the upload operations.

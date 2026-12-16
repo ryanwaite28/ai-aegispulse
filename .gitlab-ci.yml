@@ -801,6 +801,34 @@ verify:dev:smoke:
     paths: [ci-out/verified/] # the pass marker the promotion record requires (ADR-0026)
     expire_in: 90 days
 
+# §9.2 verify:dev:fuzz (Phase 17, NFR-08; owner decision 2026-12-16): the Schemathesis fuzz run of the public API against
+# dev (ci/fuzz-api.sh), 15 requests/s. Manual (started with the owner's go-ahead), after the smoke, never beside another
+# dev job (resource_group dev). Not part of the promotion record. Report files: ci-out/fuzz/.
+verify:dev:fuzz:
+  <<: *node
+  stage: verify-dev
+  tags: [aegis-build]
+  needs: [deploy:dev, verify:dev:smoke]
+  environment:
+    name: dev
+    action: verify
+  resource_group: dev
+  before_script:
+    - apk add --no-cache bash git curl python3 uv >/dev/null
+    - corepack enable pnpm
+  rules: # the pipelines that contain deploy:dev and verify:dev:smoke
+    - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
+      when: manual
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_deploy
+      when: manual
+  allow_failure: true
+  script: [./ci/fuzz-api.sh dev]
+  artifacts:
+    when: always
+    paths: [ci-out/fuzz/]
+    expire_in: 30 days
+
 # §9.2 verify:dev:netpol / §14: NetworkPolicy + cross-environment isolation (tests/security/netpol.sh). A probe Job in
 # aegispulse-dev must be refused by every dev Service, by prod's Services and by the internet; kube-dns is the positive
 # control. Runs as the namespace-scoped deployer (same dev-scoped variables as deploy:dev).

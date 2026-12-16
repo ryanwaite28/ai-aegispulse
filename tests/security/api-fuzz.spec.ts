@@ -30,6 +30,8 @@ describe.skipIf(process.env["FUZZ"] !== "1")("public API fuzz run (Schemathesis,
         "--exclude-path-regex", "^/webhooks/",
         "--generation-deterministic",
         "--request-timeout", "15",
+        // Dev and prod sit behind the ingress limit of 20 requests/s per client IP (ZAP is held to 16): FUZZ_RATE_LIMIT=15/s.
+        ...(process.env["FUZZ_RATE_LIMIT"] === undefined ? [] : ["--rate-limit", process.env["FUZZ_RATE_LIMIT"]]),
         "--report", "junit,ndjson",
         "--report-dir", REPORTS,
       ],
