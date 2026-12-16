@@ -13,6 +13,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Status
+- **MB-31 done (owner, 2026-12-15; config verified read-only).** Each `aegis-build` job pod reserves 1000m, not the 500m ADR-0015 budgets. The helper container's request defaulted to its 500m limit; this was measured on a live pod.
+  - Pipeline 221: `scan:images: [cases]` and `[events]` stayed unschedulable ("Insufficient cpu") until the runner's 10-minute poll timeout. Both were retried.
+  - The values file sets `helper_cpu_request = "50m"`. The owner applies it with Helm.
+  - The integration jobs passed on the first try in pipeline 221 (Node 1435 s), the first run with the RabbitMQ port-listener wait.
 - **MB-30 measured on pipeline 217 (2832bba)** (see the [ADR-0015 addendum](docs/adr/0015-node-roles-storage-on-optiplex-tower.md)).
   - The unit-test jobs run on `optiplex-tower` and finish 6–20× faster: `test:node` 168 s, `test:python` 269 s, `test:java` 132 s, against 1076–2847 s in pipelines 213–215. Tower CPU had a median of 19% and a maximum of 87%.
   - A fifth concurrent CI pod sometimes waits up to about 3 minutes for CPU on the tower.

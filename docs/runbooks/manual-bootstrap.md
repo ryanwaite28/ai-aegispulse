@@ -46,6 +46,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-28 | ntfy for notifications (self-hosted, owner decision 2026-12-11): users, a publisher token per environment in Infisical as `NTFY_TOKEN`, the phone subscribed | Phase 14 slice 14a; possible only after Phase 18 deploys ntfy in the cluster | ntfy admin (owner), Infisical admin | **OPEN** (after Phase 18) |
 | MB-29 | Gateway broker access for SSE (Phase 17 slice 17a, FR-SSE-01): write `/gateway/AMQP_URL` with the seeder's `--references` run, and re-run MB-09 `topic` for the new `svc_gateway` read limits (ADR-0018 L-3) | the 17a dev deploy: without `AMQP_URL` the gateway does not start | Infisical admin, RabbitMQ admin (owner) | **DONE for dev** 2026-12-14: step 1 by the owner (seeder `--references`); verified read-only: `AMQP_URL` is a key of `aegispulse-gateway-secrets`. Step 2 applied by the agent with the owner's go-ahead, admin login from Infisical `/rabbitmq/RABBITMQ_ADMIN_*`: "26 topic permissions applied"; `rabbitmqctl list_topic_permissions -p aegispulse-dev` shows the two `svc_gateway-dev` lines of the generated table. Prod: both steps open |
 | MB-30 | CI capacity on `optiplex-tower` (ADR-0015 addendum 2026-12-15): upgrade `gitlab-runner-build` to `concurrent: 5`, and lower the CPU requests of midpoint, DefectDojo uwsgi, Dependency-Track API and Nextcloud | moving the unit-test jobs to the `aegis-build` runner (pipelines 213–215 failed on the saturated worker) | cluster admin (Helm) | **PARTIAL** 2026-12-15, verified read-only. Done: runner `concurrent = 5`; Dependency-Track API 100m; Nextcloud 25m (owner's value). Not in effect: midpoint revision 12 **failed**, because the upgrade also set limits 1 CPU / 1 Gi, below its 2560 Mi memory request, so revision 11 (500m) still runs. DefectDojo moved to chart 1.9.77 (app 3.6.100) with uwsgi still at 200m. Tower requests are 3760m at rest, enough to proceed; the unit-test jobs are tagged. Pipeline 217: unit-test jobs on the tower, 132–269 s (were 1076–2847 s); a fifth CI pod waits up to about 3 min for CPU until midpoint and DefectDojo are lowered |
+| MB-31 | Build runner helper CPU request 50m (ADR-0015 addendum 2026-12-15, verification) | each `aegis-build` job pod reserved 1000m, not 500m: the helper's request defaulted to its 500m limit; pipeline 221 had two scan pods unschedulable for 10 minutes | cluster admin (Helm) | **DONE** 2026-12-15 (owner; Helm revision 6). Verified read-only: the runner's config map has `helper_cpu_request = "50m"`, and the new runner pod rolled out |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -177,6 +178,24 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 - `concurrent: 3` in the values file.
 - Remove the three `tags` lines.
 
+
+## MB-31 — Build runner: an explicit helper CPU request (ADR-0015 addendum 2026-12-15)
+**Why:**
+- A build-runner job pod has a helper container with a CPU *limit* of 500m but no *request*. Kubernetes then sets the request to the limit.
+- Each job pod therefore reserves 1000m (build 500m + helper 500m), not the 500m the ADR budget assumed. Measured on a live pod, pipeline 221: `build req=500m`, `helper req=500m`.
+- Five pods at once reserve 5 CPU on top of the tower's 3.3 CPU at rest, which is more than its 8.
+- In pipeline 221, `scan:images: [cases]` and `[events]` waited "Insufficient cpu" until the runner's 10-minute `poll_timeout`, then failed as a system failure. The earlier `runner_system_failure` builds (pipelines 219, 220) are likely the same.
+- The helper only moves files and archives caches. It keeps its 500m limit, so it still bursts.
+
+**Steps** (from a machine with `KUBECONFIG=~/.kube/config`). The values file in the repo is already updated:
+1. `helm upgrade gitlab-runner-build gitlab/gitlab-runner --version 0.91.2 -n gitlab-runner -f deploy/bootstrap/gitlab-runner-build/values.yaml`
+2. Optional, the rest of MB-30: midpoint and DefectDojo uwsgi are still at their old requests (500m, 200m). Those notes are in MB-30.
+
+**Report back:** "MB-31 done".
+
+**Then (agent):** the agent checks a job pod's `helper` request (50m) and the next pipeline for `FailedScheduling` on the tower.
+
+**Undo:** remove the `helper_cpu_request` line and run the same Helm upgrade.
 ## MB-29 — Gateway broker access for SSE (Phase 17 slice 17a)
 **Why:**
 - The gateway now consumes a per-pod feed for `GET /v1/stream` (FR-SSE-01). It connects as `svc_gateway` (dev: `svc_gateway-dev`) with `AMQP_URL` from the Infisical folder `/gateway`, which the seeder composes from `/rabbitmq/RABBITMQ_PASSWORD_GATEWAY` (a reference: no secret is copied). The gateway refuses to start without it, so the 17a commit is pushed only after this step.

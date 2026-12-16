@@ -5,7 +5,7 @@
 #   helm upgrade --install gitlab-runner-build gitlab/gitlab-runner --version 0.91.2 -n gitlab-runner \
 #     -f deploy/bootstrap/gitlab-runner-build/values.yaml
 gitlabUrl: https://gitlab.rmwhs.com/
-concurrent: 5 # image builds, the unit-test jobs and one integration suite (MB-30, ADR-0015 addendum 2026-12-15); each up to 2 CPU / 4 GiB, 500m requested
+concurrent: 5 # image builds, the unit-test jobs and one integration suite (MB-30, ADR-0015 addendum 2026-12-15); each up to 2 CPU / 4 GiB, 550m requested (MB-31)
 checkInterval: 10
 rbac:
   create: true # namespaced Role for the job pods in gitlab-runner
@@ -28,6 +28,9 @@ runners:
         # unreserved builds evicted for node ephemeral-storage pressure on optiplex, together with a platform pod.
         ephemeral_storage_request = "10Gi"
         ephemeral_storage_limit = "20Gi"
+        # MB-31: an explicit helper request. Without it Kubernetes sets the request to the limit, so every job pod
+        # reserved 1000m (pipeline 221: two scan pods unschedulable for 10 minutes, "Insufficient cpu").
+        helper_cpu_request = "50m"
         helper_cpu_limit = "500m"
         # The helper container extracts and archives job caches. With the cache volume (MB-26) those are real
         # archives (the Trivy database, the Gradle home), and 256Mi was OOM-killed on the first extract (pipeline 170).
