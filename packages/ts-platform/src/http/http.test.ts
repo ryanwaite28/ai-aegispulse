@@ -2,6 +2,7 @@ import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { DomainError, TransientError } from "../errors/index.js";
 import { HealthRegistry } from "../health/index.js";
+import { tenantAccess, type Principal } from "../auth/index.js";
 import { createLogger, getContext } from "../logging/index.js";
 import { createHttpServer, registerHealthRoutes } from "./index.js";
 
@@ -33,7 +34,7 @@ describe("createHttpServer (§8.2, NFR-07)", () => {
     const server = app();
     const good = "corr-0b6e1e6c-6a7d-4c35-9d3b-7f1d4f3b2a10";
     const res = await server.inject({ url: "/ctx", headers: { "x-correlation-id": good, "x-request-id": "req_1" } });
-    expect(res.json()).toEqual({ correlationId: good, requestId: "req_1" });
+    expect(res.json()).toEqual({ correlationId: good, requestId: "req_1", trace: {} });
     expect(res.headers["x-correlation-id"]).toBe(good);
     const minted = await server.inject({ url: "/ctx", headers: { "x-correlation-id": "<script>" } });
     expect(minted.headers["x-correlation-id"]).toMatch(/^corr-[0-9a-f-]{36}$/);
@@ -72,6 +73,62 @@ describe("createHttpServer (§8.2, NFR-07)", () => {
       ready: true,
       checks: [{ name: "db", status: "up" }],
     });
+  });
+});
+
+describe("FR-AUTH-06 actingAs trace", () => {
+  const T = "22222222-2222-4222-8222-222222222222";
+  const principal = (roles: string[]): Principal => ({
+    kind: "user",
+    userId: "11111111-1111-4111-8111-111111111111",
+    tenantId: "00000000-0000-0000-0000-000000000001",
+    tenantSlug: "platform",
+    roles,
+    tokenId: "x",
+  });
+
+  function traced(): { server: ReturnType<typeof createHttpServer>; lines: Record<string, unknown>[] } {
+    const lines: Record<string, unknown>[] = [];
+    const log = createLogger({
+      service: "t",
+      version: "v",
+      env: "local",
+      destination: new Writable({
+        write: (chunk: Buffer, _e, cb) => {
+          lines.push(JSON.parse(chunk.toString()) as Record<string, unknown>);
+          cb();
+        },
+      }),
+    });
+    const server = createHttpServer({ logger: log });
+    server.get<{ Querystring: { role: string; tenant?: string } }>("/v1/things/:id", async (req) => {
+      const access = tenantAccess(principal([req.query.role]), req.query.tenant, ["ANALYST", "PLATFORM_ADMIN"]);
+      return { tenantId: access.tenantId };
+    });
+    return { server, lines };
+  }
+
+  it("FR-AUTH-06 a PLATFORM_ADMIN read of another tenant leaves one platform_admin.acting line", async () => {
+    const { server, lines } = traced();
+    const res = await server.inject({ url: `/v1/things/abc?role=PLATFORM_ADMIN&tenant=${T}` });
+    expect(res.statusCode).toBe(200);
+    const acting = lines.filter((l) => l["msg"] === "platform_admin.acting");
+    expect(acting).toHaveLength(1);
+    expect(acting[0]).toMatchObject({
+      actingAs: "PLATFORM_ADMIN",
+      actor: "user:11111111-1111-4111-8111-111111111111",
+      tenantId: T,
+      method: "GET",
+      route: "/v1/things/:id",
+      status: 200,
+    });
+    expect(JSON.stringify(acting[0])).not.toContain("abc"); // the route template, not the URL
+  });
+
+  it("FR-AUTH-06 a tenant role on its own tenant leaves no actingAs line", async () => {
+    const { server, lines } = traced();
+    await server.inject({ url: "/v1/things/abc?role=ANALYST" });
+    expect(lines.filter((l) => l["msg"] === "platform_admin.acting")).toHaveLength(0);
   });
 });
 

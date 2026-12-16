@@ -219,14 +219,17 @@ public class RiskEvaluationService {
   static UUID tenantFor(AegisPrincipal principal, @Nullable UUID actingTenant, String action) {
     List<String> roles;
     String ownTenant;
+    String actor;
     switch (principal) {
       case AegisPrincipal.User u -> {
         roles = u.roles();
         ownTenant = u.tenantId();
+        actor = "user:" + u.userId();
       }
       case AegisPrincipal.Integration i -> {
         roles = i.roles();
         ownTenant = i.tenantId();
+        actor = "integration:" + i.clientId();
       }
       case AegisPrincipal.Service s ->
           throw new DomainException.Forbidden(
@@ -243,6 +246,14 @@ public class RiskEvaluationService {
       if ("00000000-0000-0000-0000-000000000001".equals(actingTenant.toString())) {
         throw new DomainException.NotFound("NOT_FOUND", "tenant not found");
       }
+      // FR-AUTH-06: every PLATFORM_ADMIN action on a tenant, reads included, leaves an actingAs
+      // trace (mutations are also in the audit log through Actor.actingAs).
+      log.atInfo()
+          .addKeyValue("action", action)
+          .addKeyValue("actor", actor)
+          .addKeyValue("actingAs", "PLATFORM_ADMIN")
+          .addKeyValue("tenantId", actingTenant)
+          .log("platform_admin.acting");
       return actingTenant;
     }
     if (actingTenant != null) {

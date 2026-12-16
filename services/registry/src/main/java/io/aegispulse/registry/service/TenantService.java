@@ -218,6 +218,13 @@ public class TenantService {
     AegisPrincipal.User user = TenantAccess.requireUser(principal);
     TenantAccess.requireRole(action, user.roles());
     if (user.hasAnyRole(io.aegispulse.registry.domain.Role.PLATFORM_ADMIN.name())) {
+      // FR-AUTH-06: the actingAs trace, as TenantAccess.forTenantAction leaves it.
+      log.atInfo()
+          .addKeyValue("action", action)
+          .addKeyValue("actor", "user:" + user.userId())
+          .addKeyValue("actingAs", "PLATFORM_ADMIN")
+          .addKeyValue("tenantId", tenantId)
+          .log("platform_admin.acting");
       return true;
     }
     if (actingTenant != null) {

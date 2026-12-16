@@ -7,6 +7,7 @@
 // Any other or missing typ, or a typ presented on the wrong audience, is rejected. Every service re-verifies.
 import { createRemoteJWKSet, jwtVerify, errors as joseErrors, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import { DomainError } from "../errors/index.js";
+import { noteActingAs } from "../logging/context.js";
 
 export const INTERNAL_AUDIENCE = "aegispulse-internal";
 
@@ -306,6 +307,7 @@ export function tenantAccess(
       throw new DomainError("FORBIDDEN", "PLATFORM_ADMIN must name the tenant with X-Aegis-Tenant");
     }
     if (actingTenant === PLATFORM_TENANT_ID) throw new DomainError("NOT_FOUND", "tenant not found");
+    noteActingAs(actor, actingTenant); // FR-AUTH-06: the request's closing log line states it (http/index.ts)
     return { tenantId: actingTenant, actor, userId, roles: principal.roles, actingAsPlatformAdmin: true };
   }
   if (actingTenant !== undefined) throw new DomainError("FORBIDDEN", "X-Aegis-Tenant is for PLATFORM_ADMIN only");

@@ -8,12 +8,15 @@ import io.aegispulse.registry.domain.Role;
 import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Who is acting and on which tenant (FR-AUTH-06, §6.2): a TENANT_ADMIN on its own tenant, or a
  * PLATFORM_ADMIN on the tenant named by X-Aegis-Tenant ({@code actingAsPlatformAdmin}).
  */
 public record TenantAccess(UUID tenantId, UUID actorId, boolean actingAsPlatformAdmin) {
+  private static final Logger log = LoggerFactory.getLogger(TenantAccess.class);
 
   /** The authenticated human user; SERVICE and INTEGRATION principals are refused. */
   static AegisPrincipal.User requireUser(AegisPrincipal principal) {
@@ -51,6 +54,14 @@ public record TenantAccess(UUID tenantId, UUID actorId, boolean actingAsPlatform
       if (PlatformTenant.is(actingTenant)) {
         throw new DomainException.NotFound("NOT_FOUND", "tenant not found");
       }
+      // FR-AUTH-06: every PLATFORM_ADMIN action on a tenant, reads included, leaves an actingAs
+      // trace (mutations are also audited with actingAs through RegistryEvents).
+      log.atInfo()
+          .addKeyValue("action", action)
+          .addKeyValue("actor", "user:" + actor)
+          .addKeyValue("actingAs", "PLATFORM_ADMIN")
+          .addKeyValue("tenantId", actingTenant)
+          .log("platform_admin.acting");
       return new TenantAccess(actingTenant, actor, true);
     }
     if (actingTenant != null) {

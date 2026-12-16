@@ -136,3 +136,19 @@ Closes the finding above (§3, NFR-02).
     - dead-letter discard, including an integration client that is 403 with a used key;
     - files `deleteFile`.
   - E2E `tests/e2e/replay.e2e.test.ts`: a repeated create through the gateway, then a 409.
+
+## PLATFORM_ADMIN actingAs trace on reads (2026-12-16)
+Carried from the Phase 16 security review (m-2). FR-AUTH-06 says every PLATFORM_ADMIN action through `X-Aegis-Tenant` is audited with `actingAs`. Mutations already were: the audit log and events carry it. Reads left no trace outside data-intel.
+
+- **Trace:** one INFO log line per action, with `actingAs: "PLATFORM_ADMIN"`, `actor` (`user:{id}`) and `tenantId` (the target tenant). No request content. Search key: `actingAs=PLATFORM_ADMIN`.
+- **Node services:**
+  - `tenantAccess` (`packages/ts-platform/src/auth`) calls `noteActingAs`, which writes into the request's `RequestTrace` in the log context.
+  - `createHttpServer` adds the trace in `onRequest` and logs `platform_admin.acting` in `onResponse`, with `method`, `route` (the template, never the URL with ids or query) and `status`.
+  - Outside an HTTP request (consumers, jobs) the note is a no-op; PLATFORM_ADMIN only arrives over HTTP.
+  - This covers events, files, ingestion, orchestrator and the gateway stream, and any future route that authorizes through the kit.
+- **Registry:** `TenantAccess.forTenantAction` (the user, service-account, entity and watchlist actions) and `TenantService.authorizeTenantRead`, logging `platform_admin.acting` with the action name.
+- **Cases:** `RiskEvaluationService.tenantFor`, through which every case, audit and evaluation action resolves its tenant.
+- **Data-intel:** unchanged since slice 16e2 (`intel.read` with `actingAs`).
+- **Clarification:** "audited" for reads means this structured log line, retained with the service logs (NFR-07). It does not mean an audit-log entry: §7.4's audit log records changes, and a row per read would put platform reads into tenant audit chains.
+- **Tests:** `packages/ts-platform/src/http/http.test.ts` "FR-AUTH-06 actingAs trace" (2); `TenantAccessTraceTest` (registry, 2); `TenantForTraceTest` (cases, 2).
+

@@ -7,7 +7,7 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } f
 import { HttpRateLimitedError, HttpStatusError } from "../http-client/index.js";
 import { DomainError, PermanentError, PoisonMessageError, TransientError, describeError } from "../errors/index.js";
 import type { HealthRegistry } from "../health/index.js";
-import { getContext, runWithContext, type Logger } from "../logging/index.js";
+import { getContext, runWithContext, type Logger, type RequestTrace } from "../logging/index.js";
 import { trace } from "@opentelemetry/api";
 
 const CORRELATION = /^corr-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -153,11 +153,34 @@ export function createHttpServer(options: HttpServerOptions): HttpServer {
     requestIdHeader: false,
   });
 
+  const traces = new WeakMap<object, RequestTrace>();
   app.addHook("onRequest", (request, reply, done) => {
     const inbound = request.headers["x-correlation-id"];
     const correlationId = typeof inbound === "string" && CORRELATION.test(inbound) ? inbound : `corr-${randomUUID()}`;
     void reply.header("x-correlation-id", correlationId).header("x-request-id", request.id);
-    runWithContext({ correlationId, requestId: request.id }, done);
+    const requestTrace: RequestTrace = {};
+    traces.set(request, requestTrace);
+    runWithContext({ correlationId, requestId: request.id, trace: requestTrace }, done);
+  });
+
+  // FR-AUTH-06: a PLATFORM_ADMIN request on another tenant (reads included) leaves one actingAs line.
+  app.addHook("onResponse", (request, reply, done) => {
+    const acting = traces.get(request)?.actingAs;
+    if (acting !== undefined) {
+      options.logger.info(
+        {
+          actingAs: "PLATFORM_ADMIN",
+          actor: acting.actor,
+          tenantId: acting.tenantId,
+          method: request.method,
+          route: request.routeOptions.url,
+          status: reply.statusCode,
+          requestId: request.id,
+        },
+        "platform_admin.acting",
+      );
+    }
+    done();
   });
 
   if (options.nestManaged !== true) {

@@ -191,6 +191,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **Pipeline 172 (first run of the promotion path's dev side):** `check:guardrails` (rule check and the signing self-tests with a real cosign), `sast:custom`, all 15 `scan:images` with the runner cache (MB-26 verified), `sign:images` (15 SBOM attestations) and `test:integration:node` (17 files, 135 tests) passed. SonarQube overall coverage 82.6%. The pipeline failed at the SonarQube gate on one new issue, so the deploy, dev verification and `record:dev:release` did not run.
 
 ### Security
+- **FR-AUTH-06: PLATFORM_ADMIN reads now leave an `actingAs` trace in every service** (carried from the Phase 16 security review, m-2). Until now only data-intel logged them.
+  - Node services: the kit's `tenantAccess` notes the acting tenant in the request's log context, and the kit HTTP server logs `platform_admin.acting` (actor, tenant, method, route template, status) when the request ends.
+  - Registry and cases log the same message, with the action name, at their single tenant-resolution points.
+  - Unit tests: kit 2, registry 2, cases 2. Typecheck and every unit suite pass.
 - **The dev ZAP API scan also sent requests to the prod hostname (found in pipeline 223, fixed).**
   - Cause: `ci/scan-zap.sh` imported `https://aegispulse-api.rmwhs-dev.space/v1/openapi.json`, whose `servers` list names local, dev and prod. ZAP queued every operation against each server.
   - Effect: 80 requests to `aegispulse-api.rmwhs.com`, one per operation (DELETE, PATCH and POST included). They were unauthenticated, because the auth header was scoped to the dev host, and not rate-limited, because the limit rule matched only the dev host. ADR-0014 forbids active DAST against prod.

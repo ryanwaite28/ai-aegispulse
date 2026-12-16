@@ -5,7 +5,7 @@ import { trace } from "@opentelemetry/api";
 import { pino, type DestinationStream, type Logger as PinoLogger } from "pino";
 import { getContext } from "./context.js";
 
-export { runWithContext, getContext, type LogContext } from "./context.js";
+export { runWithContext, getContext, noteActingAs, type LogContext, type RequestTrace } from "./context.js";
 
 export type Logger = PinoLogger;
 
