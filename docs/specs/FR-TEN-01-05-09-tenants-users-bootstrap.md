@@ -30,7 +30,7 @@ Effects that belong to other runtimes or later slices are **not** in 2a. Each is
 - Every user query runs in a transaction that first calls `TenantScope.apply(effectiveTenant)`. Under RLS, a user id from another tenant reads 0 rows, which returns `404 NOT_FOUND` (FR-AUTH-06).
 
 ### createTenant (FR-TEN-01)
-1. Validate the input against `CreateTenantInput`. Defaults: threshold `50000`, countries `[]`, `demoMode=false`, retention 400. Country codes are upper-case alpha-2 and de-duplicated.
+1. Validate the input against `CreateTenantInput`. Defaults: threshold `50000`, countries `[]`, `demoMode=false`, retention 400. Country codes are upper-case alpha-2 and unique: an exact duplicate is refused with `422 VALIDATION_ERROR`, as the contract's `uniqueItems` states. Clarification (2026-12-16, fuzz run 7): before this they were silently de-duplicated; the stored list is still sorted.
 2. `Idempotency-Key` is **mandatory** (FR says "idempotent by"); a missing key returns `422 VALIDATION_ERROR`. The record is scoped to `(PA's tenant = platform, 'createTenant', key)`.
    - The same key with the same body replays the stored 201.
    - The same key with a different body returns `409 IDEMPOTENCY_KEY_REUSED`.

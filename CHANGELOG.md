@@ -13,6 +13,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Status
+- **Fuzz run 7, the first on dev (owner go-ahead; pipeline 224, job 5568).** 3,948 cases through Cloudflare at 15 req/s; 65 unique findings; no 5xx or timeouts.
+  - 64 were Cloudflare's own 405 page for TRACE, without an `Allow` header. Edge runs now leave TRACE out of the undeclared-method probes (`FUZZ_EDGE=1`). Local runs still probe it against the gateway.
+  - 1 was a real defect, fixed below under Fixed.
 - **Phase 17 SSE dev-verified (pipeline 223, 959971b).** `verify:dev:smoke` ran `stream.e2e.test.ts` 2/2 through the public dev hostname: two tenants each saw only their own events while their streams stayed open, and the sixth stream got 429. The live Ingress `aegispulse-api-stream` has `proxy-buffering: off` and 3600 s timeouts. Three §11 SSE items are checked. The prod steps of MB-29 are still open.
 - Pipeline 223: `test:integration:python` failed on the known worker-load pattern (AMQP `Channel closed by RPC timeout`, then kubedock `Read timed out` on port 2475). It passed on retry (job 5548, 267 s). Every other job passed, including ZAP (0 High) and netpol.
 - **MB-31 done (owner, 2026-12-15; config verified read-only).** Each `aegis-build` job pod reserves 1000m, not the 500m ADR-0015 budgets. The helper container's request defaulted to its 500m limit; this was measured on a live pod.
@@ -221,6 +224,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Inputs the contract declares `uniqueItems` now refuse an exact duplicate (422)** instead of folding it: webhook-source `allowedAttachmentHosts` (found by fuzz run 7), and registry tenant `highRiskCountries`, user `roles` and entity `aliases` (found by reading the code). `TenantIT` had asserted the fold; it now asserts the 422. The tenant spec is clarified to match.
 - **SonarQube gate on pipeline 214.** It found four new issues: S3776 twice and S3358 in `openapi-examples.ts`, and S7467 in `StrictJsonCoercion`. All four are fixed. New-code coverage was 29.3%. The uncovered lines were `packages/contracts/scripts/` build tooling and `main.py` composition roots. They now fall under the existing coverage exclusions alongside root `scripts/**` and `**/main.ts`. The Java kit lines count once the Java tests run in the same pipeline.
 - **Doc-extraction was killed by its own liveness probe under a large text file (dev smoke on pipeline 212, retried with `capture-dev.sh`).**
   - **Measured:** the pod restarted mid-run (restart 3; last state `Completed` after the kubelet's "failed liveness probe, will be restarted"). Its last log line was the FR-FILE-13 200 MiB text file. The scanned PDF in flight was lost, so two FR-DOC tests saw `PROCESSING` / `VALIDATED` at their 90 s limit. The `optiplex` node ran at 80–96% CPU in that window.

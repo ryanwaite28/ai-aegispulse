@@ -14,6 +14,18 @@ class TenantIT extends RegistryIt {
 
   @Test
   void FR_TEN_01_createsActiveTenantWithDefaultsAndPublishesEvent() {
+    // uniqueItems (registry.internal.yaml): an exact duplicate is refused (fuzz run 7), not folded.
+    Reply dup =
+        post(
+            "createTenant",
+            paToken(),
+            Map.of(
+                "slug", "acme-dup-it",
+                "displayName", "ACME dup",
+                "highRiskCountries", List.of("RU", "IR", "RU")),
+            "Idempotency-Key",
+            "k-acme-dup");
+    assertThat(dup.status()).isEqualTo(422);
     Reply r =
         post(
             "createTenant",
@@ -21,7 +33,7 @@ class TenantIT extends RegistryIt {
             Map.of(
                 "slug", "acme-capital-it",
                 "displayName", "ACME Capital",
-                "highRiskCountries", List.of("RU", "IR", "RU")),
+                "highRiskCountries", List.of("RU", "IR")),
             "Idempotency-Key",
             "k-acme-1");
     assertThat(r.status()).isEqualTo(201);

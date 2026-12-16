@@ -3,14 +3,28 @@
 // (FUZZ=1): it takes minutes and needs `uvx` (Python); `make fuzz-api` runs it against the compose stack. Excluded:
 // GET /v1/stream (it never ends) and POST /webhooks/{sourceKey} (HMAC-signed; covered by the golden adversarial suite).
 import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BASE_URL, world } from "../e2e/support/world.js";
 
 const SCHEMATHESIS = "schemathesis==4.35.3";
 const REPORTS = fileURLToPath(new URL("../../ci-out/fuzz/", import.meta.url));
-const CONFIG = fileURLToPath(new URL("./schemathesis.toml", import.meta.url));
+const BASE_CONFIG = fileURLToPath(new URL("./schemathesis.toml", import.meta.url));
+
+/**
+ * Through the Cloudflare edge (FUZZ_EDGE=1, ci/fuzz-api.sh), TRACE never reaches the gateway: the edge answers its
+ * own HTML 405 without an Allow header (fuzz run 7 on dev, 64 findings, all that page). The run then leaves TRACE
+ * out of the undeclared-method probes; every other method is still probed, and the local run (straight to the
+ * gateway) still probes TRACE, where the gateway answers 405 with Allow.
+ */
+function config(): string {
+  if (process.env["FUZZ_EDGE"] !== "1") return BASE_CONFIG;
+  const edge = `${REPORTS}schemathesis.edge.toml`;
+  const methods = '["get", "put", "post", "delete", "options", "patch", "query"]';
+  writeFileSync(edge, `${readFileSync(BASE_CONFIG, "utf8")}\n[phases.coverage]\nunexpected-methods = ${methods}\n`);
+  return edge;
+}
 
 describe.skipIf(process.env["FUZZ"] !== "1")("public API fuzz run (Schemathesis, NFR-08)", () => {
   it(
@@ -22,7 +36,7 @@ describe.skipIf(process.env["FUZZ"] !== "1")("public API fuzz run (Schemathesis,
       const r = spawnSync(
       "uvx",
       [
-        "--from", SCHEMATHESIS, "schemathesis", "--config-file", CONFIG, "run", `${BASE_URL}/v1/openapi.json`,
+        "--from", SCHEMATHESIS, "schemathesis", "--config-file", config(), "run", `${BASE_URL}/v1/openapi.json`,
         "--url", BASE_URL,
         "--checks", "all",
         "--max-examples", process.env["FUZZ_EXAMPLES"] ?? "25",

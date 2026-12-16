@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.UUID;
+import org.hibernate.validator.constraints.UniqueElements;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,7 +25,8 @@ public final class Commands {
       @NotNull @Pattern(regexp = "^[a-z0-9-]{3,40}$") String slug,
       @NotNull @Size(min = 1, max = 120) String displayName,
       @Nullable @Pattern(regexp = DECIMAL) String highValueThresholdUsd,
-      @Nullable List<@NotNull @Pattern(regexp = "^[A-Z]{2}$") String> highRiskCountries,
+      @Nullable @UniqueElements
+          List<@NotNull @Pattern(regexp = "^[A-Z]{2}$") String> highRiskCountries,
       @Nullable Boolean demoMode,
       @Nullable @Min(30) @Max(3650) Integer retentionDays) {}
 
@@ -38,7 +40,7 @@ public final class Commands {
   public record CreateUser(
       @NotNull @Size(min = 3, max = 320) String email,
       @NotNull @Size(min = 1) String displayName,
-      @NotNull @Size(min = 1) List<@NotNull String> roles,
+      @NotNull @Size(min = 1) @UniqueElements List<@NotNull String> roles,
       @NotNull String initialPassword) {
     @Override
     public String toString() {
@@ -62,7 +64,7 @@ public final class Commands {
   public record UpdateUser(
       @NotNull UUID userId,
       @Nullable @Size(min = 1) String displayName,
-      @Nullable @Size(min = 1) List<@NotNull String> roles,
+      @Nullable @Size(min = 1) @UniqueElements List<@NotNull String> roles,
       @Nullable UserStatus status) {}
 
   /** LoginInput (FR-AUTH-01). */
@@ -125,7 +127,8 @@ public final class Commands {
   public record UpdateTenantSettings(
       @NotNull UUID tenantId,
       @Nullable @Pattern(regexp = DECIMAL) String highValueThresholdUsd,
-      @Nullable List<@NotNull @Pattern(regexp = "^[A-Z]{2}$") String> highRiskCountries,
+      @Nullable @UniqueElements
+          List<@NotNull @Pattern(regexp = "^[A-Z]{2}$") String> highRiskCountries,
       @Nullable @Min(30) @Max(3650) Integer retentionDays,
       @Nullable Boolean demoMode) {}
 
@@ -136,7 +139,7 @@ public final class Commands {
       @Nullable @Pattern(regexp = "^[A-Z.]{1,10}$") String ticker,
       @Nullable @Pattern(regexp = "^[A-Z0-9]{20}$") String lei,
       @Nullable @Pattern(regexp = "^[A-Z]{2}$") String country,
-      @Nullable List<@NotNull @Size(min = 1, max = 200) String> aliases) {}
+      @Nullable @UniqueElements List<@NotNull @Size(min = 1, max = 200) String> aliases) {}
 
   /** {entityId} for get / archive. */
   public record EntityRef(@NotNull UUID entityId) {}

@@ -17,7 +17,8 @@ if [[ -z "${E2E_PA_EMAIL:-}" || -z "${E2E_PA_PASSWORD:-}" ]]; then
   echo "fuzz: E2E_PA_EMAIL / E2E_PA_PASSWORD not set for $env (MB-21); fuzz NOT run" >&2
   exit 2
 fi
-export E2E_BASE_URL="${E2E_BASE_URL:-$base}" E2E_PA_EMAIL E2E_PA_PASSWORD FUZZ=1 FUZZ_RATE_LIMIT="${FUZZ_RATE_LIMIT:-15/s}"
+# FUZZ_EDGE: the run goes through Cloudflare, which refuses TRACE itself (tests/security/api-fuzz.spec.ts).
+export E2E_BASE_URL="${E2E_BASE_URL:-$base}" E2E_PA_EMAIL E2E_PA_PASSWORD FUZZ=1 FUZZ_EDGE=1 FUZZ_RATE_LIMIT="${FUZZ_RATE_LIMIT:-15/s}"
 code="$(curl -s -o /dev/null -w '%{http_code}' -m 20 -A aegispulse-ci/1.0 "$E2E_BASE_URL/readyz" || true)"
 [[ "$code" == 200 ]] || { echo "fuzz: $E2E_BASE_URL/readyz returned $code; gateway not ready" >&2; exit 1; }
 echo "fuzz [$env]: Schemathesis against $E2E_BASE_URL at $FUZZ_RATE_LIMIT"

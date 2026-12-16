@@ -6,9 +6,13 @@ import { z } from "zod";
 import { authorizer, idemKey, page, parse, success, trust, uuid } from "./route-helpers.js";
 import type { WebhookSourceService } from "../../service/webhook-source.service.js";
 
-const hosts = z.array(z.string().min(1).max(253)).max(50);
+// uniqueItems (contract): exact duplicates are refused (422); the domain still folds case and sorts.
+const hosts = z
+  .array(z.string().min(1).max(253))
+  .max(50)
+  .refine((v) => new Set(v).size === v.length, { message: "must be unique" });
 
-const schemas = {
+export const schemas = {
   createWebhookSource: z
     .object({
       sourceKey: z.string().regex(/^[a-z0-9-]{3,60}$/),
