@@ -13,6 +13,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Status
+- **ZAP on dev with the scope guard (pipeline 224, job 5570):** the API scan imported 89 URLs (dev only; 178 in pipeline 223), the out-of-scope check passed, 0 High. The §11 item "ZAP API scan clean" is checked.
 - **Fuzz run 7, the first on dev (owner go-ahead; pipeline 224, job 5568).** 3,948 cases through Cloudflare at 15 req/s; 65 unique findings; no 5xx or timeouts.
   - 64 were Cloudflare's own 405 page for TRACE, without an `Allow` header. Edge runs now leave TRACE out of the undeclared-method probes (`FUZZ_EDGE=1`). Local runs still probe it against the gateway.
   - 1 was a real defect, fixed below under Fixed.
