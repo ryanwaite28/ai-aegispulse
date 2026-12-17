@@ -13,6 +13,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Status
+- **Pipeline 240 (`cc7bd8c`) green, dev cleaned up (owner go-ahead).** Deploy, smoke, ZAP and netpol passed with slices 18d and 18e. The dev `raw` bucket then lost the 96 hidden versions and 255 delete markers of already deleted files; the 1,039 live objects stayed.
 - **Phase 17 exit evidence: [docs/evidence/phase-17.md](docs/evidence/phase-17.md).** Every §11 item is checked and dev-verified (pipeline 225), and the clean compose start passed (E2E 485 passed, 0 failed). The review-fix commit 624fca7 passed pipeline 226; its ZAP scan, the first with the global exclusion of other hosts, imported 89 URLs, all on the dev host, and found 0 High.
   - Open: gate 6 on dev. OpenObserve answers 503 `MemoryTableOverflowError` to span exports, at 839 Mi of its 1 Gi limit. It is platform infrastructure, so this is an owner decision. 2026-12-17: the owner raised the limit to 4 Gi; afterwards dev showed 0 span-export failures over 4 minutes. The positive trace query is part of Phase 18.
   - Prod comes at the next release, together with the MB-29 prod steps.
