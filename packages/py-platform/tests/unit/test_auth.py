@@ -165,7 +165,9 @@ def test_fr_auth_05_a_slow_jwks_fetch_does_not_stall_the_event_loop() -> None:
 def test_fr_auth_05_async_authorize_keeps_the_same_decisions() -> None:
     svc = sign({"typ": "service", "act": ["dataIntel.getDrift"]}, aud="aegispulse-internal")
     assert isinstance(asyncio.run(VERIFIER.authorize(f"Bearer {svc}", "dataIntel.getDrift")), ServicePrincipal)
+    forbidden = VERIFIER.authorize(f"Bearer {svc}", "dataIntel.runRollups")
     with pytest.raises(ForbiddenError):
-        asyncio.run(VERIFIER.authorize(f"Bearer {svc}", "dataIntel.runRollups"))
+        asyncio.run(forbidden)
+    unauthorized = VERIFIER.authorize(None, "dataIntel.getDrift")
     with pytest.raises(UnauthorizedError):
-        asyncio.run(VERIFIER.authorize(None, "dataIntel.getDrift"))
+        asyncio.run(unauthorized)
