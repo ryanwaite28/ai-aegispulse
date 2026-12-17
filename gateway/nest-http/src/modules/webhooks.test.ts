@@ -4,7 +4,7 @@
 import "reflect-metadata";
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { Writable } from "node:stream";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -14,6 +14,7 @@ import { createLogger } from "@aegispulse/ts-platform/logging";
 import { IngestionClient } from "../clients/ingestion.client.js";
 import { RegistryClient } from "../clients/registry.client.js";
 import type { Config } from "../config.js";
+import { WEBHOOK_BODY_LIMIT } from "../common/body-parsing.js";
 import { createGateway } from "../main.js";
 
 let fake: Server;
@@ -124,6 +125,42 @@ describe("POST /webhooks/{sourceKey} (FR-WHK-02)", () => {
     const malformed = await post("/v1/auth/login", "{nope");
     expect(malformed.statusCode).toBe(400);
     expect(seen.some((s) => s.path === "/internal/v1/login")).toBe(false);
+  });
+
+  it("answers 413 to an over-limit body only after reading it, so a proxy still writing it gets the 413, not a broken pipe (pipeline 230)", async () => {
+    await app.listen(0, "127.0.0.1");
+    const port = (app.getHttpServer().address() as AddressInfo).port;
+    const body = Buffer.alloc(WEBHOOK_BODY_LIMIT + 1, 0x20);
+    const got = await new Promise<{ response: string; writtenAtAnswer: number; error: unknown }>((resolve) => {
+      const socket = connect(port, "127.0.0.1");
+      let response = "";
+      let written = 0;
+      let writtenAtAnswer = -1;
+      let error: unknown;
+      socket.on("data", (c: Buffer) => {
+        if (writtenAtAnswer < 0) writtenAtAnswer = written;
+        response += c.toString();
+      });
+      socket.on("error", (e) => (error = e));
+      socket.on("close", () => resolve({ response, writtenAtAnswer, error }));
+      const head = `POST /webhooks/acme-wire HTTP/1.1\r\nhost: gw\r\ncontent-type: application/json\r\ncontent-length: ${String(body.length)}\r\n\r\n`;
+      const write = (chunk: string | Buffer): Promise<void> =>
+        new Promise((done, fail) => socket.write(chunk, (e) => (e ? fail(e) : done())));
+      void (async () => {
+        await write(head);
+        for (let at = 0; at < body.length; at += 64 * 1024) {
+          const chunk = body.subarray(at, at + 64 * 1024);
+          await write(chunk); // a proxy streaming its buffered copy
+          written += chunk.length;
+          await new Promise((r) => setTimeout(r, 2));
+        }
+        socket.end();
+      })().catch((e: unknown) => (error = e));
+    });
+    expect(got.error).toBeUndefined();
+    expect(got.writtenAtAnswer).toBe(body.length); // every byte written before the answer
+    expect(got.response).toMatch(/^HTTP\/1\.1 413 /);
+    expect(got.response).toContain('"code":"PAYLOAD_TOO_LARGE"');
   });
 
   it("rejects an invalid source key locally and non-JSON bodies without calling ingestion", async () => {
