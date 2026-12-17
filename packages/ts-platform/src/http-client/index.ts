@@ -1,6 +1,8 @@
 // Outbound HTTP client (PROJECT.md §6.5, NFR-10): undici pool per dependency, hard per-call timeout,
 // retries only for idempotent calls (max 2, full-jitter exponential from 100 ms), and an opossum circuit breaker
 // (open at >= 50% failures once 20 calls are in the rolling window, half-open after 30 s).
+// While a half-open breaker waits for its one probe call, other calls wait for the probe's result instead of failing:
+// after a restart of the dependency every waiting message arrives at once, and all but the probe would be refused.
 // Breaker-open, timeouts, connection errors, 5xx, 408 and 429 surface as TransientError; other 4xx as HttpStatusError.
 import { setTimeout as sleep } from "node:timers/promises";
 import CircuitBreaker from "opossum";
@@ -145,6 +147,7 @@ export class HttpClient {
   private readonly maxRetries: number;
   private readonly retryBaseMs: number;
   private readonly breaker: CircuitBreaker<[HttpRequest], HttpResponse<unknown>>;
+  private probe: Promise<void> | undefined;
 
   constructor(options: HttpClientOptions) {
     this.name = options.name;
@@ -185,7 +188,7 @@ export class HttpClient {
     const retries = idempotent ? this.maxRetries : 0;
     for (let attempt = 0; ; attempt++) {
       try {
-        return (await this.breaker.fire(req)) as HttpResponse<T>;
+        return (await this.fire(req)) as HttpResponse<T>;
       } catch (error: unknown) {
         const failure = this.toFailure(error);
         const breakerOpen = failure instanceof TransientError && failure.code === "CIRCUIT_OPEN";
@@ -197,6 +200,34 @@ export class HttpClient {
         throw failure;
       }
     }
+  }
+
+  /** One call through the breaker. Refused by a half-open one, it is tried again once, after the probe has ended. */
+  private async fire(req: HttpRequest): Promise<HttpResponse<unknown>> {
+    try {
+      return await this.breaker.fire(req);
+    } catch (error: unknown) {
+      if ((error as { code?: unknown }).code !== "EOPENBREAKER" || !this.breaker.halfOpen) throw error;
+      await this.probeEnded();
+      return this.breaker.fire(req); // closed: the call goes out; open again: refused like any other
+    }
+  }
+
+  /** Resolves when the probe closed or re-opened the breaker, at the latest after one call timeout. Shared by all waiters. */
+  private probeEnded(): Promise<void> {
+    this.probe ??= new Promise<void>((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        this.breaker.off("close", done);
+        this.breaker.off("open", done);
+        this.probe = undefined;
+        resolve();
+      };
+      const timer = setTimeout(done, this.timeoutMs);
+      this.breaker.on("close", done);
+      this.breaker.on("open", done);
+    });
+    return this.probe;
   }
 
   async close(): Promise<void> {

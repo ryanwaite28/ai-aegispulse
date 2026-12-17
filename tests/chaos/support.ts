@@ -9,6 +9,9 @@ import { BASE_URL, call, world, type World } from "../e2e/support/world.js";
 
 const LOCAL = ["127.0.0.1", "localhost", "[::1]"].includes(new URL(BASE_URL).hostname);
 const COMPOSE = ["compose", "--env-file", ".env", "-f", "deploy/compose/docker-compose.yml"];
+/** The same stack with toxiproxy between events and the sensitivity-scanner. */
+const SLOW_SCANNER = [...COMPOSE, "-f", "deploy/compose/chaos.yml"];
+const TOXIPROXY = "http://127.0.0.1:8474";
 const ROOT = new URL("../../", import.meta.url);
 
 /** Stops the run unless it targets the local stack: faults are injected with docker compose only. */
@@ -23,6 +26,81 @@ export async function restart(...services: string[]): Promise<void> {
   localOnly();
   await run("docker", [...COMPOSE, "restart", ...services], { cwd: ROOT });
 }
+
+/** Runs a command in a running container of the local stack and returns its output. */
+export async function inContainer(service: string, ...command: string[]): Promise<string> {
+  localOnly();
+  return (await run("docker", [...COMPOSE, "exec", "-T", service, ...command], { cwd: ROOT })).stdout;
+}
+
+/** One scheduler-trigger job, as its CronJob would run it (the image built by the stack, no rebuild). */
+export async function job(name: string): Promise<void> {
+  localOnly();
+  await run("docker", [...COMPOSE, "--profile", "tools", "run", "--rm", "--no-deps", "scheduler-trigger", name], {
+    cwd: ROOT,
+  });
+}
+
+/** The JSON log lines a service wrote since `since`. */
+export async function logs(service: string, since: Date): Promise<Record<string, unknown>[]> {
+  localOnly();
+  const { stdout } = await run(
+    "docker",
+    [...COMPOSE, "logs", "--no-log-prefix", "--no-color", "--since", since.toISOString(), service],
+    { cwd: ROOT, maxBuffer: 256 * 1024 * 1024 },
+  );
+  return stdout.split("\n").flatMap((line) => {
+    try {
+      return [JSON.parse(line) as Record<string, unknown>];
+    } catch {
+      return []; // not a structured line
+    }
+  });
+}
+
+async function toxiproxy(method: string, path: string, body?: unknown): Promise<void> {
+  const res = await fetch(`${TOXIPROXY}${path}`, {
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!res.ok) throw new Error(`toxiproxy ${method} ${path}: ${String(res.status)} ${await res.text()}`);
+}
+
+export async function until(what: string, timeoutMs: number, ok: () => Promise<boolean>): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  let last: unknown; // a service being restarted may refuse a check; the last refusal is reported on a timeout
+  for (;;) {
+    try {
+      if (await ok()) return;
+      last = undefined;
+    } catch (error: unknown) {
+      last = error;
+    }
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`, { cause: last });
+    await sleep(1_000);
+  }
+}
+
+/** Routes events' scanner calls through toxiproxy and delays every answer by `latencyMs`. The runner undoes it on exit. */
+export async function slowScanner(latencyMs: number): Promise<void> {
+  localOnly();
+  await run("docker", [...SLOW_SCANNER, "up", "-d", "--no-deps", "--no-build", "toxiproxy"], { cwd: ROOT });
+  await until("toxiproxy", 30_000, async () => (await fetch(`${TOXIPROXY}/version`)).ok);
+  await toxiproxy("POST", "/populate", [
+    { name: "scanner", listen: "0.0.0.0:8087", upstream: "sensitivity-scanner:8087", enabled: true },
+  ]);
+  await toxiproxy("POST", "/proxies/scanner/toxics", {
+    name: "slow",
+    type: "latency",
+    stream: "downstream",
+    attributes: { latency: latencyMs },
+  });
+  await run("docker", [...SLOW_SCANNER, "up", "-d", "--no-deps", "--no-build", "events"], { cwd: ROOT });
+  await until("events", 60_000, async () => (await fetch("http://127.0.0.1:8083/readyz")).ok);
+}
+
+/** The scanner answers at its normal speed again; events keeps its route through the proxy. */
+export const healScanner = (): Promise<void> => toxiproxy("DELETE", "/proxies/scanner/toxics/slow");
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 

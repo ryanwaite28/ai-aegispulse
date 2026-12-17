@@ -89,6 +89,47 @@ describe("HttpClient (PROJECT.md §6.5, NFR-10)", () => {
     await client.close();
   });
 
+  describe("calls that arrive while a half-open breaker is probing (NFR-10)", () => {
+    const halfOpen = async (): Promise<HttpClient> => {
+      handler = (_req, res) => json(res, 500, {});
+      const client = new HttpClient({
+        name: "cases",
+        baseUrl,
+        timeoutMs: 1000,
+        maxRetries: 0,
+        breaker: { resetTimeoutMs: 50 },
+      });
+      for (let i = 0; i < 20; i++) await client.request({ method: "GET", path: "/x" }).catch(() => undefined);
+      expect(client.breakerState).toBe("open");
+      await new Promise((r) => setTimeout(r, 80));
+      expect(client.breakerState).toBe("half-open");
+      hits = 0;
+      return client;
+    };
+    const burst = (client: HttpClient): Promise<PromiseSettledResult<unknown>[]> =>
+      Promise.allSettled(Array.from({ length: 30 }, () => client.request({ method: "POST", path: "/x", body: {} })));
+
+    it("wait for the probe and go through when the dependency is back", async () => {
+      const client = await halfOpen();
+      handler = (_req, res) => setTimeout(() => json(res, 200, { ok: true }), 20);
+      const results = await burst(client);
+      expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+      expect(hits).toBe(30); // each call sent once
+      expect(client.breakerState).toBe("closed");
+      await client.close();
+    });
+
+    it("fail with CIRCUIT_OPEN when the probe fails, and only the probe reaches the dependency", async () => {
+      const client = await halfOpen();
+      handler = (_req, res) => setTimeout(() => json(res, 500, {}), 20);
+      const results = await burst(client);
+      const codes = results.map((r) => (r.status === "rejected" ? (r.reason as TransientError).code : "ok"));
+      expect(codes.filter((c) => c === "CIRCUIT_OPEN")).toHaveLength(29);
+      expect(hits).toBe(1);
+      await client.close();
+    });
+  });
+
   it("keeps the upstream message and validation details (Java `issue` or TS `message`) for pass-through", async () => {
     handler = (_req, res) =>
       json(res, 422, {

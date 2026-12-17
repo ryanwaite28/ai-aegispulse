@@ -24,8 +24,19 @@ if [[ -z "${E2E_PA_PASSWORD:-}" ]]; then
 fi
 export E2E_PA_PASSWORD
 cd "$root"
-# An interrupted scenario must not leave a dependency stopped (mongo-restart stops it for 15 s).
-trap 'docker compose --env-file .env -f deploy/compose/docker-compose.yml start mongo >/dev/null 2>&1 || true' EXIT
+# An interrupted scenario must not leave the stack changed: mongo-restart stops MongoDB, scanner-latency puts toxiproxy
+# between events and the scanner (deploy/compose/chaos.yml).
+compose=(docker compose --env-file .env -f deploy/compose/docker-compose.yml)
+restore() {
+  case "$scenario" in
+    mongo-restart) "${compose[@]}" start mongo >/dev/null 2>&1 || echo "chaos: MongoDB did not start again" >&2 ;;
+    scanner-latency)
+      "${compose[@]}" up -d --no-deps --no-build events >/dev/null 2>&1 || echo "chaos: events was not restored" >&2
+      "${compose[@]}" -f deploy/compose/chaos.yml rm -sf toxiproxy >/dev/null 2>&1 || echo "chaos: toxiproxy is still there" >&2
+      ;;
+  esac
+}
+trap restore EXIT
 # A sleeping Mac pauses the Docker VM mid-scenario and falsifies its timeline.
 if command -v caffeinate >/dev/null; then caffeinate -i -w $$ & fi
 pnpm --filter @aegispulse/system-tests run test:chaos "chaos/${scenario}.chaos.test.ts" --reporter=verbose
