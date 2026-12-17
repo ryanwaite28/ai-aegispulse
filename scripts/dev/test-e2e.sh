@@ -10,5 +10,10 @@ if [[ -z "${E2E_PA_PASSWORD:-}" ]]; then
   [[ -n "$E2E_PA_PASSWORD" ]] || { echo "test-e2e: PLATFORM_ADMIN_BOOTSTRAP_PASSWORD missing; run scripts/dev/ensure-local-vars.sh" >&2; exit 2; }
 fi
 export E2E_PA_PASSWORD
+# NFR-07 log redaction (tests/security/log-redaction.spec.ts) also searches the local OpenObserve trace stream.
+if [[ -z "${OPENOBSERVE_LOCAL_PASSWORD:-}" && -f "$root/.env" ]]; then
+  OPENOBSERVE_LOCAL_PASSWORD="$(sed -n 's/^OPENOBSERVE_LOCAL_PASSWORD=//p' "$root/.env" | tail -n 1)"
+fi
+export OPENOBSERVE_LOCAL_PASSWORD="${OPENOBSERVE_LOCAL_PASSWORD:-}"
 # Optional arguments are vitest filters, e.g. `scripts/dev/test-e2e.sh e2e/correlation.e2e.test.ts` runs one file.
 cd "$root" && pnpm --filter @aegispulse/system-tests run test:e2e "$@"
