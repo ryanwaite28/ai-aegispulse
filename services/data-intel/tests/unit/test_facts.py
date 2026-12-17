@@ -45,6 +45,17 @@ def test_fr_intel_01_classification_fact_carries_lineage_versions_and_latencies(
     assert row["occurred_at"] == T0
 
 
+def test_fr_intel_01_a_latency_beyond_the_int_column_is_unknown_not_a_failure() -> None:
+    # Fuzz run 7 on dev: a transaction occurredAt in 1876 overflowed INT ingest_latency_ms (NumericValueOutOfRange,
+    # dead-lettered). A gap over ~24.8 days is recorded as unknown; the fact itself is still written.
+    occurred = datetime(1876, 12, 13, 11, 49, 55, tzinfo=UTC)
+    body = finalized(uuid.uuid4(), occurred)
+    body["subjectIngestedAt"] = T0.isoformat()
+    body["subjectArchivedAt"] = T0.replace(microsecond=150_000).isoformat()
+    row = _fact("classification.finalized", body).row
+    assert (row["ingest_latency_ms"], row["archive_latency_ms"]) == (None, 150)
+
+
 def test_fr_intel_01_an_older_finalized_payload_still_records_a_fact() -> None:
     row = _fact("classification.finalized", payload("classification.finalized")).row
     assert row["source"] == "service:events"

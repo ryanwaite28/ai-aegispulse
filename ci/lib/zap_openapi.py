@@ -21,19 +21,38 @@ from collections.abc import Iterable, Mapping
 UA = "aegispulse-ci/1.0"  # Cloudflare (error 1010) blocks the default Python-urllib agent
 
 
+METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace", "query")
+
+
 def pin_servers(doc: Mapping[str, object], base: str) -> dict[str, object]:
-    """The same document with exactly one server, the scanned base URL."""
-    if not isinstance(doc.get("paths"), dict) or not doc["paths"]:
+    """The same document with exactly one server, the scanned base URL. A path- or operation-level `servers` (which
+    wins over the root), an operation's `callbacks` or top-level `webhooks` could still send the scan elsewhere: the
+    document is refused rather than scanned (fail closed)."""
+    paths = doc.get("paths")
+    if not isinstance(paths, dict) or not paths:
         raise ValueError("not an OpenAPI document with paths")
+    if doc.get("webhooks"):
+        raise ValueError("the document declares webhooks; refusing to scan it")
+    for path, item in paths.items():
+        if not isinstance(item, dict):
+            continue
+        if "servers" in item:
+            raise ValueError(f"path {path} declares its own servers; refusing to scan it")
+        for method in METHODS:
+            op = item.get(method)
+            if isinstance(op, dict) and ("servers" in op or "callbacks" in op):
+                raise ValueError(f"{method.upper()} {path} declares servers or callbacks; refusing to scan it")
     return {**doc, "servers": [{"url": base.rstrip("/"), "description": "scan target (pinned)"}]}
 
 
 def out_of_scope(reports: Iterable[Mapping[str, object]], allowed_hosts: set[str]) -> list[str]:
-    """Every site in the reports whose host is not allowed."""
+    """Every site in the reports whose host is not allowed. A report without a site list, or with an empty one, is
+    unreadable as evidence and counts as out of scope (fail closed)."""
     bad: list[str] = []
     for report in reports:
-        sites = report.get("site") or []
-        if not isinstance(sites, list):
+        sites = report.get("site")
+        if not isinstance(sites, list) or not sites:
+            bad.append("<report without a site list>")
             continue
         for site in sites:
             name = str(site.get("@name", "")) if isinstance(site, dict) else ""
@@ -43,11 +62,19 @@ def out_of_scope(reports: Iterable[Mapping[str, object]], allowed_hosts: set[str
     return bad
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The document must come from the target itself: a redirect is an error, never followed."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
 def _fetch(url: str) -> dict[str, object]:
     if urllib.parse.urlsplit(url).scheme != "https":
         raise ValueError("the scan target must be https")
     req = urllib.request.Request(url, headers={"User-Agent": UA})  # noqa: S310
-    with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310 (scheme checked above)
+    opener = urllib.request.build_opener(_NoRedirect())
+    with opener.open(req, timeout=30) as r:  # scheme checked above; redirects refused
         loaded: object = json.load(r)
     if not isinstance(loaded, dict):
         raise ValueError("the OpenAPI document is not an object")

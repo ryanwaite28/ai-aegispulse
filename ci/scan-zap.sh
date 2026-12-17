@@ -50,6 +50,14 @@ if [[ "$env" == dev ]]; then
   rule="network.ratelimit.rules.rule(0)"
   rate_limit="-config $rule.description=ingress-limit -config $rule.enabled=true -config $rule.regex=false"
   rate_limit+=" -config $rule.matchStr=${api#https://} -config $rule.reqsPerSec=$max_rps -config $rule.groupBy=RULE"
+  # ADR-0014: ZAP itself never requests any other host (redirects, links found while attacking, a server entry that
+  # escaped the pin). Global exclusion of every URL off the API host; option names from the pinned image's jar
+  # (GlobalExcludeURLParam). The report check after the scan stays as the last line.
+  # "[.]", not "\.": ZAP splits -z with shlex, which drops unquoted backslashes.
+  host_re="${api#https://}"; host_re="${host_re//./[.]}"
+  excl="globalexcludeurl.url_list.url(0)"
+  rate_limit+=" -config $excl.regex=^https?://(?!${host_re}(?::443)?/).* -config $excl.enabled=true"
+  rate_limit+=" -config $excl.description=only-the-dev-api"
   # The published document lists every server, prod included, and ZAP queues each operation against each one
   # (pipeline 223 sent 80 requests to the prod hostname). Scan a copy whose only server is $api.
   python3 ci/lib/zap_openapi.py pin "$api" "$wrk/openapi.json" || exit 1

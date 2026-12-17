@@ -3,7 +3,7 @@
 // /livez /readyz /healthz probes. Services register their internal routes on the returned instance.
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } from "fastify";
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { HttpRateLimitedError, HttpStatusError } from "../http-client/index.js";
 import { DomainError, PermanentError, PoisonMessageError, TransientError, describeError } from "../errors/index.js";
 import type { HealthRegistry } from "../health/index.js";
@@ -163,23 +163,31 @@ export function createHttpServer(options: HttpServerOptions): HttpServer {
     runWithContext({ correlationId, requestId: request.id, trace: requestTrace }, done);
   });
 
-  // FR-AUTH-06: a PLATFORM_ADMIN request on another tenant (reads included) leaves one actingAs line.
-  app.addHook("onResponse", (request, reply, done) => {
+  // FR-AUTH-06: a PLATFORM_ADMIN request on another tenant (reads included) leaves one actingAs line, also when the
+  // client goes away before the answer (status "aborted"). The entry is removed once logged: never two lines.
+  const logActing = (request: FastifyRequest, status: number | "aborted"): void => {
     const acting = traces.get(request)?.actingAs;
-    if (acting !== undefined) {
-      options.logger.info(
-        {
-          actingAs: "PLATFORM_ADMIN",
-          actor: acting.actor,
-          tenantId: acting.tenantId,
-          method: request.method,
-          route: request.routeOptions.url,
-          status: reply.statusCode,
-          requestId: request.id,
-        },
-        "platform_admin.acting",
-      );
-    }
+    traces.delete(request);
+    if (acting === undefined) return;
+    options.logger.info(
+      {
+        actingAs: "PLATFORM_ADMIN",
+        actor: acting.actor,
+        tenantId: acting.tenantId,
+        method: request.method,
+        route: request.routeOptions.url,
+        status,
+        requestId: request.id,
+      },
+      "platform_admin.acting",
+    );
+  };
+  app.addHook("onResponse", (request, reply, done) => {
+    logActing(request, reply.statusCode);
+    done();
+  });
+  app.addHook("onRequestAbort", (request, done) => {
+    logActing(request, "aborted");
     done();
   });
 

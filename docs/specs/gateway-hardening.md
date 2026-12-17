@@ -149,6 +149,10 @@ Carried from the Phase 16 security review (m-2). FR-AUTH-06 says every PLATFORM_
 - **Registry:** `TenantAccess.forTenantAction` (the user, service-account, entity and watchlist actions) and `TenantService.authorizeTenantRead`, logging `platform_admin.acting` with the action name.
 - **Cases:** `RiskEvaluationService.tenantFor`, through which every case, audit and evaluation action resolves its tenant.
 - **Data-intel:** unchanged since slice 16e2 (`intel.read` with `actingAs`).
+- **Security review (Phase 17 exit), fixed:**
+  - M-1: the events dead-letter actions authorized PLATFORM_ADMIN in their own `scope()`, not through `tenantAccess`, so they left no line. `scope()` now notes it, with `tenantId: "*"` for the platform-wide view (no `X-Aegis-Tenant`). Test: `dead-letter-scope.test.ts` (3).
+  - m-4: a Node request whose client goes away before the answer now also logs its line (`onRequestAbort`, `status: "aborted"`). The entry is removed once logged, so a request never logs two lines. Checked with a real-socket probe against the built kit: a slow GET and a hijacked SSE reply, aborted, log one line each.
+  - m-6: the registry's tenant-detail read does not log for the platform tenant id, which answers 404.
 - **Clarification:** "audited" for reads means this structured log line, retained with the service logs (NFR-07). It does not mean an audit-log entry: §7.4's audit log records changes, and a row per read would put platform reads into tenant audit chains.
 - **Tests:** `packages/ts-platform/src/http/http.test.ts` "FR-AUTH-06 actingAs trace" (2); `TenantAccessTraceTest` (registry, 2); `TenantForTraceTest` (cases, 2).
 
@@ -159,5 +163,13 @@ Carried from the Phase 16 security review (m-2). FR-AUTH-06 says every PLATFORM_
   - **Fix:** exact duplicates are refused with `422 VALIDATION_ERROR`, as files already did for `relatedEntityIds`: zod `refine` in ingestion, `@UniqueElements` in registry. Items that differ only in case are distinct, and the domain still lower-cases and folds them (hosts).
   - **Not changed:** `OpenCaseInput.primaryEntityIds` is internal and sent by the orchestrator saga only. Cases still folds duplicates there, because refusing them would dead-letter a saga step over a harmless repeat.
   - **Tests:** `webhook-sources.routes.test.ts` (2), `CommandsUniqueItemsTest` (3), `TenantIT.FR_TEN_01_*` (now expects 422 for a duplicate country).
-- **Open:** run 8 on dev with these fixes (owner go-ahead per run).
+- **Run 8 (pipeline 225, 02691d8, job 5624):** green on dev, with 79 operations, 0 failures and 0 errors (JUnit `junit-20261217T010632Z.xml`, 818 s).
+
+## ZAP scope guard hardening (security review, 2026-12-16)
+Three layers keep the dev API scan on the dev API host (ADR-0014):
+1. **The pin (`ci/lib/zap_openapi.py pin`)** replaces the root `servers`. It refuses the document if any path item or operation declares its own `servers` (these win over the root), if an operation declares `callbacks`, or if the document has top-level `webhooks`. The fetch refuses redirects, so the document comes from the target itself.
+2. **ZAP's global exclusion** covers every URL that is not `https?://aegispulse-api[.]rmwhs-dev[.]space(:443)?/…`. This covers redirects and links found while attacking. The option key `globalexcludeurl.url_list.url(n)` with `regex`/`enabled` was read from the pinned image's jar. The pattern uses `[.]`, not `\.`, because `zap-api-scan.py` splits `-z` with `shlex`, which drops unquoted backslashes. Simulated against six URLs: only the dev API host is allowed.
+3. **The report check (`check`)** fails the job when a report names another host. It now also fails when a report has no site list, or an empty one.
+
+Not done: listing ZAP's contacted hosts from its API after the scan (review m-2). The exclusion is the preventive control, and the report check is the detective one.
 

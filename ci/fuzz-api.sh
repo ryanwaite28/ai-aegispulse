@@ -17,8 +17,11 @@ if [[ -z "${E2E_PA_EMAIL:-}" || -z "${E2E_PA_PASSWORD:-}" ]]; then
   echo "fuzz: E2E_PA_EMAIL / E2E_PA_PASSWORD not set for $env (MB-21); fuzz NOT run" >&2
   exit 2
 fi
-# FUZZ_EDGE: the run goes through Cloudflare, which refuses TRACE itself (tests/security/api-fuzz.spec.ts).
-export E2E_BASE_URL="${E2E_BASE_URL:-$base}" E2E_PA_EMAIL E2E_PA_PASSWORD FUZZ=1 FUZZ_EDGE=1 FUZZ_RATE_LIMIT="${FUZZ_RATE_LIMIT:-15/s}"
+# FUZZ_EDGE: the run goes through Cloudflare, which refuses TRACE itself (tests/security/api-fuzz.spec.ts). Only for
+# the public hostname: a run pointed elsewhere (E2E_BASE_URL set) still probes TRACE unless FUZZ_EDGE is set.
+edge="${FUZZ_EDGE:-}"; [[ -z "${E2E_BASE_URL:-}" && -z "$edge" ]] && edge=1
+export E2E_BASE_URL="${E2E_BASE_URL:-$base}" E2E_PA_EMAIL E2E_PA_PASSWORD FUZZ=1 FUZZ_EDGE="$edge" FUZZ_RATE_LIMIT="${FUZZ_RATE_LIMIT:-15/s}"
+[[ "$edge" == 1 ]] && echo "fuzz [$env]: through the Cloudflare edge: TRACE left out of the undeclared-method probes"
 code="$(curl -s -o /dev/null -w '%{http_code}' -m 20 -A aegispulse-ci/1.0 "$E2E_BASE_URL/readyz" || true)"
 [[ "$code" == 200 ]] || { echo "fuzz: $E2E_BASE_URL/readyz returned $code; gateway not ready" >&2; exit 1; }
 echo "fuzz [$env]: Schemathesis against $E2E_BASE_URL at $FUZZ_RATE_LIMIT"

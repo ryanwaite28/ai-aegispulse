@@ -11,7 +11,7 @@
 import type { Principal } from "@aegispulse/ts-platform/auth";
 import { PLATFORM_TENANT_ID } from "@aegispulse/ts-platform/auth";
 import { DomainError } from "@aegispulse/ts-platform/errors";
-import type { Logger } from "@aegispulse/ts-platform/logging";
+import { noteActingAs, type Logger } from "@aegispulse/ts-platform/logging";
 import { getMeter } from "@aegispulse/ts-platform/telemetry";
 import type { ClientSession, MongoClient } from "mongodb";
 import {
@@ -90,9 +90,9 @@ export interface Page<T> {
   readonly nextCursor: string | undefined;
 }
 
-type DeadLetterOp = "listDeadLetters" | "getDeadLetter" | "replayDeadLetter" | "discardDeadLetter";
+export type DeadLetterOp = "listDeadLetters" | "getDeadLetter" | "replayDeadLetter" | "discardDeadLetter";
 
-interface Scope {
+export interface Scope {
   /** undefined = every tenant (PLATFORM_ADMIN without X-Aegis-Tenant). */
   readonly tenantId: string | undefined;
   readonly actor: string;
@@ -105,7 +105,8 @@ interface Scope {
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function scope(principal: Principal, actingTenant: string | undefined, op: DeadLetterOp): Scope {
+/** Exported for tests: who may act on which tenant's dead letters (FR-MSG-04, FR-AUTH-06). */
+export function scope(principal: Principal, actingTenant: string | undefined, op: DeadLetterOp): Scope {
   if (principal.kind === "service") {
     // FR-TXN-06 (owner decision 2026-12-14): svc-gateway lists one tenant's dead letters to derive a transaction's
     // FAILED status; its act[] was checked by authorizeInternal. Never all tenants, never the other operations.
@@ -120,7 +121,11 @@ function scope(principal: Principal, actingTenant: string | undefined, op: DeadL
   }
   const actor = principal.kind === "user" ? `user:${principal.userId}` : `integration:${principal.clientId}`;
   const userId = principal.kind === "user" ? principal.userId : null;
-  if (principal.roles.includes("PLATFORM_ADMIN")) return { tenantId: actingTenant, actor, userId };
+  if (principal.roles.includes("PLATFORM_ADMIN")) {
+    // FR-AUTH-06: the actingAs trace, as tenantAccess leaves it; "*" is the platform-wide view (no X-Aegis-Tenant).
+    noteActingAs(actor, actingTenant ?? "*");
+    return { tenantId: actingTenant, actor, userId };
+  }
   if (actingTenant !== undefined) throw new DomainError("FORBIDDEN", "X-Aegis-Tenant is for PLATFORM_ADMIN only");
   return { tenantId: principal.tenantId, actor, userId };
 }

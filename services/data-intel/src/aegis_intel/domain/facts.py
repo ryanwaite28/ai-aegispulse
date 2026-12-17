@@ -69,10 +69,19 @@ class UnknownFactError(Exception):
     """The event type is bound to the fact queue but records no fact (acknowledged and counted)."""
 
 
+INT_MAX = 2**31 - 1
+"""§7.5 latency columns are INT: about 24.8 days in milliseconds."""
+
+
 def _ms(later: datetime | None, earlier: datetime | None) -> int | None:
+    """Milliseconds from `earlier` to `later`, never negative. A gap that does not fit the INT column (an event
+    reported more than ~24.8 days after it occurred, e.g. a backfill, or a producer's far-past `occurredAt`) is
+    recorded as unknown (None): it says nothing about pipeline latency, and it must not dead-letter the fact
+    (fuzz run 7: `occurredAt` 1876 → NumericValueOutOfRange)."""
     if later is None or earlier is None:
         return None
-    return max(0, round((later - earlier).total_seconds() * 1000))
+    ms = max(0, round((later - earlier).total_seconds() * 1000))
+    return ms if ms <= INT_MAX else None
 
 
 def _value(v: Any) -> Any:

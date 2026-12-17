@@ -13,6 +13,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Status
+- **Phase 17 exit evidence: [docs/evidence/phase-17.md](docs/evidence/phase-17.md).** Every §11 item is checked and dev-verified (pipeline 225), and the clean compose start passed (E2E 485 passed, 0 failed).
+  - Open: gate 6 on dev. OpenObserve answers 503 `MemoryTableOverflowError` to span exports, at 839 Mi of its 1 Gi limit. It is platform infrastructure, so this is an owner decision.
+  - Prod comes at the next release, together with the MB-29 prod steps.
+- **Fuzz run 8 on dev is green (pipeline 225, job 5624):** 79 operations, 0 failures, with the `uniqueItems` and edge-TRACE fixes. The §11 item "Schemathesis fuzz run green" is checked. Pipeline 225 passed every job.
 - **ZAP on dev with the scope guard (pipeline 224, job 5570):** the API scan imported 89 URLs (dev only; 178 in pipeline 223), the out-of-scope check passed, 0 High. The §11 item "ZAP API scan clean" is checked.
 - **Fuzz run 7, the first on dev (owner go-ahead; pipeline 224, job 5568).** 3,948 cases through Cloudflare at 15 req/s; 65 unique findings; no 5xx or timeouts.
   - 64 were Cloudflare's own 405 page for TRACE, without an `Allow` header. Edge runs now leave TRACE out of the undeclared-method probes (`FUZZ_EDGE=1`). Local runs still probe it against the gateway.
@@ -225,6 +229,20 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SSRF fetch guard of FR-FILE-11 moved from `services/files` into the kit (`@aegispulse/ts-platform/remote-fetch`: the rules and `GuardedHttpsClient`), because connectors need the same guard (FR-CON-02). Files uses the kit's client; its 16 guard tests pass unchanged in substance. The SonarQube S1313 exception follows the file to its new path.
 
 ### Fixed
+- **Data-intel dead-lettered `classification.finalized` facts whose latency did not fit the `INT` column** (`NumericValueOutOfRange`; 6 on dev during fuzz runs 7 and 8).
+  - Cause: `POST /v1/transactions` accepted `occurredAt` in 0306, 0357 and 1876. FR-TXN-01 bounds only future skew.
+  - The same would happen to any event reported more than about 24.8 days after it occurred.
+  - Fix: a gap beyond the `INT` range is recorded as unknown (`NULL`), and the fact is still written. Unit test in `test_facts.py`.
+  - The 6 open dead letters on dev can be replayed from `/v1/ops/dead-letters`.
+- **Security review of the Phase 17 exit diff** (approve with fixes, no blockers):
+  - M-1: events dead-letter reads by PLATFORM_ADMIN now leave the actingAs trace.
+  - M-2: the ZAP pin refuses path or operation `servers`, `callbacks` and `webhooks`. ZAP gets a global exclusion of every URL off the dev API host.
+  - m-1: a report without sites fails the scope check.
+  - m-3: the document fetch refuses redirects.
+  - m-4: an aborted Node request logs its actingAs line.
+  - m-5: `FUZZ_EDGE` is set only for the public hostname.
+  - m-6: no trace line for the platform tenant.
+  - Not done (m-2): a post-scan host list from ZAP's API.
 - **Inputs the contract declares `uniqueItems` now refuse an exact duplicate (422)** instead of folding it: webhook-source `allowedAttachmentHosts` (found by fuzz run 7), and registry tenant `highRiskCountries`, user `roles` and entity `aliases` (found by reading the code). `TenantIT` had asserted the fold; it now asserts the 422. The tenant spec is clarified to match.
 - **SonarQube gate on pipeline 214.** It found four new issues: S3776 twice and S3358 in `openapi-examples.ts`, and S7467 in `StrictJsonCoercion`. All four are fixed. New-code coverage was 29.3%. The uncovered lines were `packages/contracts/scripts/` build tooling and `main.py` composition roots. They now fall under the existing coverage exclusions alongside root `scripts/**` and `**/main.ts`. The Java kit lines count once the Java tests run in the same pipeline.
 - **Doc-extraction was killed by its own liveness probe under a large text file (dev smoke on pipeline 212, retried with `capture-dev.sh`).**
