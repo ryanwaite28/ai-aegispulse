@@ -2,7 +2,14 @@
 // quarantine write). AV is a fake scanner that flags the EICAR string (real clamd is exercised by the compose E2E).
 import { createHash, randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
-import { CreateBucketCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  CreateBucketCommand,
+  HeadObjectCommand,
+  ListObjectVersionsCommand,
+  PutBucketVersioningCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ProcessedMessagesRepository } from "@aegispulse/ts-platform/idempotency";
 import { createLogger } from "@aegispulse/ts-platform/logging";
@@ -119,6 +126,11 @@ beforeAll(async () => {
     for (let attempt = 0; ; attempt++) {
       try {
         await admin.send(new CreateBucketCommand({ Bucket: bucket }));
+        // As the buckets Job does on every environment (deploy/jobs/src/buckets.ts).
+        if (bucket === RAW)
+          await admin.send(
+            new PutBucketVersioningCommand({ Bucket: bucket, VersioningConfiguration: { Status: "Enabled" } }),
+          );
         break;
       } catch (error: unknown) {
         if (attempt > 30) throw error;
@@ -190,6 +202,8 @@ describe("validateFile (FR-FILE-05)", () => {
     });
     expect(await exists(QUARANTINE, `quarantine/${tenant}/${f.fileId}`)).toBe(true);
     expect(await exists(RAW, f.key)).toBe(false);
+    const left = await s3.send(new ListObjectVersionsCommand({ Bucket: RAW, Prefix: f.key }));
+    expect(left.Versions ?? [], "no stored version of the malware stays in raw").toEqual([]);
     const notice = (await events(f.fileId)).find((e) => e.type === "notification.requested");
     expect(notice?.payload).toEqual({
       templateId: "N-03",

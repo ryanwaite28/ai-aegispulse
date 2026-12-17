@@ -1,6 +1,13 @@
 // Infrastructure adapters for the ingest use case's ports: Redis nonces (§7.7 whk:nonce:*), raw objects (§7.8
 // raw/webhooks/…), tenant status (registry getTenantSettings via the kit's ≤ 60 s cache, FR-TEN-08).
-import { DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectsCommand,
+  ListObjectsV2Command,
+  ListObjectVersionsCommand,
+  PutObjectCommand,
+  type ObjectIdentifier,
+  type S3Client,
+} from "@aws-sdk/client-s3";
 import type { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
 import type { Redis } from "ioredis";
 import type { NonceStore, RawStore } from "../service/orchestrators/ingest-webhook.usecase.js";
@@ -55,12 +62,23 @@ export class S3RawSweeper implements RawObjectSweeper {
     } while (token !== undefined);
   }
 
+  /** Every stored version: raw is versioned (§7.8), and a delete without a version id would keep the bytes. */
+  private async versionsOf(key: string): Promise<ObjectIdentifier[]> {
+    const page = await this.s3.send(new ListObjectVersionsCommand({ Bucket: this.bucket, Prefix: key }));
+    // One object per delivery UUID, written once: never near a page (1000). A rest would be found by the next sweep.
+    return [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])].flatMap((v) =>
+      v.Key === key && v.VersionId !== undefined ? [{ Key: key, VersionId: v.VersionId }] : [],
+    );
+  }
+
   async delete(keys: readonly string[]): Promise<void> {
-    for (let i = 0; i < keys.length; i += 1000) {
+    const objects: ObjectIdentifier[] = [];
+    for (const key of keys) objects.push(...(await this.versionsOf(key)));
+    for (let i = 0; i < objects.length; i += 1000) {
       const r = await this.s3.send(
         new DeleteObjectsCommand({
           Bucket: this.bucket,
-          Delete: { Objects: keys.slice(i, i + 1000).map((Key) => ({ Key })), Quiet: true },
+          Delete: { Objects: objects.slice(i, i + 1000), Quiet: true },
         }),
       );
       if ((r.Errors ?? []).length > 0) throw new Error(`raw object delete failed for ${String(r.Errors?.length)} keys`);

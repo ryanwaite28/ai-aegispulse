@@ -9,6 +9,8 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
+  ListObjectVersionsCommand,
+  PutBucketVersioningCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -139,6 +141,10 @@ beforeAll(async () => {
   for (let attempt = 0; ; attempt++) {
     try {
       await admin.send(new CreateBucketCommand({ Bucket: BUCKET }));
+      // As the buckets Job does on every environment (deploy/jobs/src/buckets.ts).
+      await admin.send(
+        new PutBucketVersioningCommand({ Bucket: BUCKET, VersioningConfiguration: { Status: "Enabled" } }),
+      );
       break;
     } catch (error: unknown) {
       if (attempt > 30) throw error;
@@ -456,6 +462,8 @@ describe("webhook maintenance (FR-WHK-08)", () => {
       const run = await maintenance().expirePreviousSecrets(scheduler);
       expect(run.processedCount).toBeGreaterThanOrEqual(1);
       expect(await exists(orphan)).toBe(false);
+      const left = await s3.send(new ListObjectVersionsCommand({ Bucket: BUCKET, Prefix: orphan }));
+      expect(left.Versions ?? [], "no stored version stays behind").toEqual([]);
       expect(await exists(referenced)).toBe(true);
       expect(await exists(foreign)).toBe(true);
       await maintenance().expirePreviousSecrets(scheduler); // idempotent re-run

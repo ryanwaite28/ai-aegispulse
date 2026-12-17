@@ -1,15 +1,9 @@
 // Infrastructure for the validation consumer's ports: the raw object (files identity: raw/* read+write, quarantine/*
 // write), the server-side quarantine move (§7.8 quarantine/{tenantId}/{fileId}), and the tenant slug for N-03.
-import {
-  CopyObjectCommand,
-  DeleteObjectCommand,
-  GetObjectCommand,
-  NoSuchKey,
-  S3ServiceException,
-  type S3Client,
-} from "@aws-sdk/client-s3";
+import { CopyObjectCommand, GetObjectCommand, NoSuchKey, S3ServiceException, type S3Client } from "@aws-sdk/client-s3";
 import type { TenantSettingsCache } from "@aegispulse/ts-platform/tenant-settings";
 import type { TenantSlugPort, ValidationObjectStore } from "../service/file-validation.service.js";
+import { deleteAllVersions } from "./delete-versions.js";
 
 const notFound = (e: unknown): boolean =>
   e instanceof NoSuchKey || (e instanceof S3ServiceException && e.$metadata.httpStatusCode === 404);
@@ -44,11 +38,7 @@ export class S3ValidationStore implements ValidationObjectStore {
   }
 
   async deleteRaw(key: string): Promise<void> {
-    try {
-      await this.s3.send(new DeleteObjectCommand({ Bucket: this.rawBucket, Key: key }));
-    } catch (error: unknown) {
-      if (!notFound(error)) throw error;
-    }
+    await deleteAllVersions(this.s3, this.rawBucket, key);
   }
 }
 

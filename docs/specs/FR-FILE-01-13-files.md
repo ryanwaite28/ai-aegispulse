@@ -153,6 +153,14 @@ Steps, in order:
 - Init maps to `201` (new) or `200` (`deduplicated: true`), as the contract states.
 - Complete and abort take the path id; a malformed id is a local 404 (`uuidParam` convention).
 
+### Deletes in the versioned raw bucket (decided 2026-12-17)
+**Clarification: a delete that an FR requires removes every stored version of the raw object, not only the current one.** It applies to the upload abort, the quarantine move (FR-FILE-05), the orphan sweep (FR-FILE-10), the retention purge (FR-FILE-12) and the webhook orphan sweep (FR-WHK-05/08).
+- **What the plan says:** FR-FILE-12 separates the two steps itself: a user's delete keeps the object "until retention purge", and the purge "deletes objects". FR-FILE-10 says "objects deleted", §11 Phase 5 "no leaked objects", and FR-FILE-05 *moves* malware to quarantine.
+- **What went wrong:** `raw` is versioned (§5.6, §7.8, NFR-12), so a plain delete only added a delete marker and kept the bytes. Purged files, malware and orphans stayed in storage, outside the FR-FILE-03 quota. The integration tests used unversioned buckets and did not see it.
+- **Versioning stays on.** It still protects against overwrites and deletes nobody asked for. The recovery period for a user's delete is the soft delete, up to `retentionDays`; an extra grace period for old versions is not in the plan.
+- **The product hierarchy agrees:** data protection (level 2) ranks above the convenience of undoing a purge.
+- **Not covered:** hidden versions left by deletes made before this change. The sweeps do not look for them.
+
 ## 3. Data
 - **`V3__files.sql`** (5a): `files.files` and `files.file_status_history` (§7.3) under RLS.
 - **`V5__file_maintenance.sql`** (5e): the definers `files.orphan_candidates` and `files.retention_tenants` (no table changes).

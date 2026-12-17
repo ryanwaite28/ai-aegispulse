@@ -132,9 +132,10 @@ describe("chaos: orphan upload flood (FR-FILE-03, FR-FILE-10)", () => {
     const kept = new Set(young.filter((f) => f.stored).map((f) => f.fileId));
     const after = await objects(w.a.id);
     expect(after.current, "objects after the sweep: only the young uploads'").toEqual(kept);
+    expect(after.versions, "no swept object keeps a stored version").toEqual(kept);
     expect((await objects(w.b.id)).current).toEqual(new Set([other.fileId]));
     await annotate(
-      `${String(COUNT)} uploads started (${String(throttled)} refusals by the quota), ${String(stored.size)} objects stored; ${String(old.length)} expired, ${String(stored.size - kept.size)} objects deleted (${String(after.versions.size - kept.size)} of them keep a stored version), ${String(young.length)} young uploads kept`,
+      `${String(COUNT)} uploads started (${String(throttled)} refusals by the quota), ${String(stored.size)} objects stored; ${String(old.length)} expired, ${String(stored.size - kept.size)} objects deleted with every stored version, ${String(young.length)} young uploads kept`,
     );
   }, 900_000);
 });

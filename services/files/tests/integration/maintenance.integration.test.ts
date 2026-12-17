@@ -2,7 +2,13 @@
 // identity incl. the artifacts write grant): orphan flood, retention purge with tombstones, soft delete.
 import { createHash, randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
-import { CreateBucketCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  CreateBucketCommand,
+  ListObjectVersionsCommand,
+  PutBucketVersioningCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ServicePrincipal, UserPrincipal } from "@aegispulse/ts-platform/auth";
@@ -69,8 +75,11 @@ const code = async (p: Promise<unknown>): Promise<string> => {
   const e = await p.catch((x: unknown) => x);
   return (e as { code?: string }).code ?? "ok";
 };
-const objectsUnder = async (bucket: string, prefix: string): Promise<number> =>
-  (await admin.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix }))).KeyCount ?? 0;
+/** Stored versions and delete markers: in the versioned raw bucket (§7.8) a hidden version is still the data. */
+const objectsUnder = async (bucket: string, prefix: string): Promise<number> => {
+  const r = await admin.send(new ListObjectVersionsCommand({ Bucket: bucket, Prefix: prefix }));
+  return (r.Versions ?? []).length + (r.DeleteMarkers ?? []).length;
+};
 
 /** SCAN, not KEYS: the files ACL user has no @dangerous commands (the service uses SCAN too). */
 async function scanKeys(pattern: string): Promise<string[]> {
@@ -145,6 +154,11 @@ beforeAll(async () => {
     for (let attempt = 0; ; attempt++) {
       try {
         await admin.send(new CreateBucketCommand({ Bucket: bucket }));
+        // As the buckets Job does on every environment (deploy/jobs/src/buckets.ts).
+        if (bucket === RAW)
+          await admin.send(
+            new PutBucketVersioningCommand({ Bucket: bucket, VersioningConfiguration: { Status: "Enabled" } }),
+          );
         break;
       } catch (error: unknown) {
         if (attempt > 30) throw error;
@@ -179,7 +193,7 @@ beforeAll(async () => {
   maintenance = new FileMaintenanceService({
     ...common,
     idempotency: new IdempotencyRepository("files"),
-    objects: new S3MaintenanceStore(s3, ARTIFACTS),
+    objects: new S3MaintenanceStore(s3, RAW, ARTIFACTS),
     sessions: new RedisUploadSessions(redis),
     dedup: new RedisDedupIndex(redis),
     statusCache,

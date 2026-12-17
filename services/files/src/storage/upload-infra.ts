@@ -38,6 +38,7 @@ import type {
   UploadSession,
   UploadSessionStore,
 } from "../service/file-upload.service.js";
+import { deleteAllVersions } from "./delete-versions.js";
 
 const PUT_SESSION = `
 redis.call('HSET', KEYS[1], 'tenantId', ARGV[2], 'uploader', ARGV[3], 'sizeBytes', ARGV[4], 'sha256', ARGV[5], 'storageKey', ARGV[6])
@@ -180,10 +181,12 @@ export class RedisFileStatusCache implements FileStatusCache, FileReadCache, Dow
 export class S3MaintenanceStore implements MaintenanceObjectStore {
   constructor(
     private readonly s3: S3Client,
+    private readonly rawBucket: string,
     readonly artifactsBucket: string,
   ) {}
 
   async deleteObject(bucket: string, key: string): Promise<void> {
+    if (bucket === this.rawBucket) return deleteAllVersions(this.s3, bucket, key);
     try {
       await this.s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     } catch (error: unknown) {
@@ -268,7 +271,7 @@ export class S3RemoteObjectStore implements RemoteObjectStore {
   }
 
   async delete(key: string): Promise<void> {
-    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+    await deleteAllVersions(this.s3, this.bucket, key);
   }
 }
 
@@ -308,7 +311,7 @@ export class S3UploadStore implements UploadObjectStore {
   }
 
   async delete(key: string): Promise<void> {
-    await this.internal.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+    await deleteAllVersions(this.internal, this.bucket, key);
   }
 
   async createMultipart(key: string, contentType: ContentType): Promise<string> {

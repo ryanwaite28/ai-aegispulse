@@ -186,7 +186,7 @@ async function main(): Promise<void> {
     files: new FilesRepository(),
     outbox,
     idempotency: new IdempotencyRepository("files"),
-    objects: new S3MaintenanceStore(s3, artifactsBucketName(config)),
+    objects: new S3MaintenanceStore(s3, bucketName(config), artifactsBucketName(config)),
     sessions: new RedisUploadSessions(redis),
     dedup: new RedisDedupIndex(redis),
     statusCache,
