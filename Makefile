@@ -144,8 +144,8 @@ check-dlq-alert: ## FR-MSG-04 local equivalent: evaluate the dlq-spike alerts ag
 	@uv run python scripts/dev/dlq_alert_check.py
 demo-webhook: ## Phase 4 demo: signed webhook → 202 → event on aegispulse.ingress (make up + make seed first)
 	@scripts/demo/webhook-demo.sh
-chaos: ## Chaos scenario (SCENARIO=name; dev/local only)
-	$(call not_yet,Phase 18)
+chaos: ## Chaos scenario against the local stack (SCENARIO=name; list: make chaos)
+	@scripts/demo/chaos/run.sh $(SCENARIO)
 trigger: ## Run a scheduler-trigger job against the local stack (JOB=name, e.g. ingestion-secret-expiry)
 	@test -n "$(JOB)" || { echo "usage: make trigger JOB=<job>" >&2; exit 2; }
 	$(COMPOSE) --profile tools run --rm --build scheduler-trigger $(JOB)
