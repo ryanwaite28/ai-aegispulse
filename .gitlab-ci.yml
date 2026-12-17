@@ -594,6 +594,15 @@ plan:images:
     - if: ($CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//) && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $FULL_PIPELINE == "1")
     - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
       changes: *paths_deploy
+    # The integration suites take the migrate image from this plan, so it is part of every pipeline that runs one. Without
+    # these rules a push of only tests/ files was refused whole (pipeline 238: "needs 'plan:images'"). One rule per
+    # list: GitLab allows 50 patterns in a rule.
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_node
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_python
+    - if: $CI_COMMIT_BRANCH == "feature/project" || $CI_COMMIT_BRANCH =~ /^hotfix\//
+      changes: *paths_java
     # The release line never builds: every image of the commit must already be in the registry (the integration jobs
     # take the migrate image from here; prod itself deploys the signed promotion record, not this plan).
     - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG

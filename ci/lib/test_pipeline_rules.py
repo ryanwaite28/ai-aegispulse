@@ -84,6 +84,32 @@ def test_first_matching_rule_decides_and_never_excludes() -> None:
     assert pr.rules_when(job, {"CI_COMMIT_BRANCH": "x"}, changes_match=True) == "manual"
 
 
+@pytest.mark.parametrize(
+    ("pattern", "path", "expected"),
+    [
+        ("tests/**/*", "tests/chaos/support.ts", True),
+        ("tests/**/*", "tests/package.json", True),  # **/ is also no directory at all
+        ("tests/**/*", "scripts/tests/x", False),
+        ("**/*.py", "conftest.py", True),
+        ("**/*.{ts,py}", "a/b/c.py", True),
+        ("**/*.{ts,py}", "a/b/c.java", False),
+        ("ci/*.sh", "ci/lib/x.sh", False),  # one * stays within a directory
+        (".nvmrc", "xnvmrc", False),
+    ],
+)
+def test_path_patterns_match_as_gitlab_matches_them(pattern: str, path: str, expected: bool) -> None:
+    assert pr.path_matches(pattern, path) is expected
+
+
+def test_a_push_that_matches_only_some_path_lists_is_checked(real: dict[str, Any]) -> None:
+    """Pipeline 238: only tests/ files changed, so the suite ran without the plan:images job it needs."""
+    doc = copy.deepcopy(real)
+    plan = doc["plan:images"]
+    plan["rules"] = [r for r in plan["rules"] if "tests/**/*" not in r.get("changes", [])]
+    problems = pr.check(doc)
+    assert any("only tests/dir/file changed" in p and "test:integration:node needs plan:images" in p for p in problems)
+
+
 def test_the_real_pipeline_file_has_no_violation(real: dict[str, Any]) -> None:
     assert pr.check(real) == []
 

@@ -12,7 +12,10 @@ push to `main`, a `v*` tag, `feature/project`, `hotfix/*`, a merge request, any 
 
     python ci/lib/pipeline_rules.py [.gitlab-ci.yml]        exit 0 ok, 1 violations
 
-`changes:` rules depend on the push, so every kind is evaluated twice: with every path rule matching and with none.
+`changes:` rules depend on the push, so every kind is evaluated with every path rule matching, with none, and once per
+path pattern in the file as a push that touches only a file of that pattern. The last one finds a job whose path list is
+wider than that of a job it needs (pipeline 238: a push of only `tests/` files). A push of several files includes the
+jobs of each, so checking them one at a time covers it.
 Jobs that come only from GitLab's included templates are not seen (their names never match the classes above).
 """
 
@@ -239,9 +242,52 @@ def evaluate(expression: str, variables: Mapping[str, str]) -> bool:
     return _Parser(expression, variables).parse()
 
 
+# --- path patterns ---------------------------------------------------------------------------------------------------
+def _alternatives(pattern: str) -> list[str]:
+    """`{a,b}` expanded (GitLab's patterns do not nest braces)."""
+    found = re.search(r"\{([^{}]*)\}", pattern)
+    if found is None:
+        return [pattern]
+    head, tail = pattern[: found.start()], pattern[found.end() :]
+    return [out for choice in found[1].split(",") for out in _alternatives(head + choice + tail)]
+
+
+def path_matches(pattern: str, path: str) -> bool:
+    """One `changes:` pattern against one path: `**/` is any number of directories, `*` stays within one."""
+    tokens = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+    for choice in _alternatives(pattern):
+        parts = re.split(r"(\*\*/|\*\*|\*|\?)", choice)
+        if re.fullmatch("".join(tokens.get(part) or re.escape(part) for part in parts), path):
+            return True
+    return False
+
+
+def change_patterns(rule: Mapping[str, Any]) -> list[str]:
+    changes = rule["changes"]
+    return [str(item) for item in (changes["paths"] if isinstance(changes, Mapping) else changes)]
+
+
+def sample_paths(doc: Mapping[str, Any]) -> list[str]:
+    """One example file per path pattern used by any job's rules."""
+    samples = set()
+    for job in jobs_of(doc).values():
+        for rule in job.get("rules") or []:
+            for pattern in change_patterns(rule) if "changes" in rule else []:
+                for choice in _alternatives(pattern):
+                    samples.add(choice.replace("**/", "dir/").replace("*", "file").replace("?", "x"))
+    return sorted(samples)
+
+
 # --- rules, jobs, pipelines ------------------------------------------------------------------------------------------
-def rules_when(holder: Mapping[str, Any], variables: Mapping[str, str], changes_match: bool) -> str | None:
-    """`when` of the first matching rule ("never" and no match give None). No `rules`: the holder's own `when`."""
+def _changed(rule: Mapping[str, Any], changes_match: bool | str) -> bool:
+    if isinstance(changes_match, bool):
+        return changes_match
+    return any(path_matches(pattern, changes_match) for pattern in change_patterns(rule))
+
+
+def rules_when(holder: Mapping[str, Any], variables: Mapping[str, str], changes_match: bool | str) -> str | None:
+    """`when` of the first matching rule ("never" and no match give None). No `rules`: the holder's own `when`.
+    `changes_match`: every path rule matches (True), none does (False), or the one path the push touches."""
     default = str(holder.get("when", "on_success"))
     rules = holder.get("rules")
     if rules is None:
@@ -249,7 +295,7 @@ def rules_when(holder: Mapping[str, Any], variables: Mapping[str, str], changes_
     for rule in rules:
         if "if" in rule and not evaluate(str(rule["if"]), variables):
             continue
-        if "changes" in rule and not changes_match:
+        if "changes" in rule and not _changed(rule, changes_match):
             continue
         when = str(rule.get("when", default))
         return None if when == "never" else when
@@ -281,7 +327,7 @@ def required_needs(job: Mapping[str, Any]) -> list[str]:
     return out
 
 
-def pipeline(doc: Mapping[str, Any], variables: Mapping[str, str], changes_match: bool) -> dict[str, str] | None:
+def pipeline(doc: Mapping[str, Any], variables: Mapping[str, str], changes_match: bool | str) -> dict[str, str] | None:
     """Job name -> `when` for one pipeline; None when the workflow rules create no pipeline."""
     workflow = doc.get("workflow") or {}
     if "rules" in workflow and rules_when(workflow, variables, changes_match) is None:
@@ -344,9 +390,12 @@ def _deploy_prod_problems(kind: str, included: Mapping[str, str]) -> list[str]:
     return []
 
 
-def _pipeline_problems(doc: Mapping[str, Any], kind: str, changes_match: bool) -> list[str]:
+def _pipeline_problems(doc: Mapping[str, Any], kind: str, changes_match: bool | str) -> list[str]:
     jobs = jobs_of(doc)
-    label = f"{kind} ({'every' if changes_match else 'no'} path rule matching)"
+    if isinstance(changes_match, str):
+        label = f"{kind} (only {changes_match} changed)"
+    else:
+        label = f"{kind} ({'every' if changes_match else 'no'} path rule matching)"
     included = pipeline(doc, SCENARIOS[kind], changes_match)
     if included is None:
         return [f"{label}: the workflow rules create no pipeline"]
@@ -361,8 +410,9 @@ def _pipeline_problems(doc: Mapping[str, Any], kind: str, changes_match: bool) -
 def check(doc: Mapping[str, Any]) -> list[str]:
     jobs = jobs_of(doc)
     problems = _definition_problems(jobs)
+    changes: list[bool | str] = [True, False, *sample_paths(doc)]
     for kind in SCENARIOS:
-        for changes_match in (True, False):
+        for changes_match in changes:
             problems += _pipeline_problems(doc, kind, changes_match)
     # the dev class must not be empty, or the checks above prove nothing
     for kind in (FEATURE_PUSH, HOTFIX_PUSH):
