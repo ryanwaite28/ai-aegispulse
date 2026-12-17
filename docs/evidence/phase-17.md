@@ -33,6 +33,7 @@
   - `verify:dev:netpol` green (pipeline 225).
   - Security review: approve with fixes. Both majors and five of six minors are fixed.
 - [ ] 6. Observability on dev: structured logs carry the NFR-07 fields and the new `platform_admin.acting` lines (read with `kubectl logs`). **Open:** OpenObserve answers 503 `MemoryTableOverflowError` to span exports from registry (469 warnings in 3 h) and data-intel (2,671). The standalone pod uses 839 Mi of its 1 Gi limit. It is shared platform infrastructure outside AegisPulse: an owner decision (memory limit or memtable settings), and part of Phase 18.
+  - **2026-12-17, owner:** the OpenObserve memory limit was raised to 4 Gi. Read-only check afterwards: the pod Ready at 323 Mi; over 4 minutes, 0 span-export failures in the dev logs of registry, data-intel, cases and events, and 0 `MemoryTableOverflowError` in OpenObserve's log. Still open: a positive query showing one trace tree per correlation id in OpenObserve. The agent holds no OpenObserve read credential, and that check is the Phase 18 item "Trace completeness check".
 - [x] 7. UI flows: none in this phase. The console's live SSE dashboard is FR-FE-02 (Phase 19). The SSE demo for this phase is the stream E2E through the public dev hostname.
 - [x] 8. Dev verification green on 02691d8 (pipeline 225). Prod promotion and prod smoke at the next release (§9.8). MB-29's prod steps (Infisical `/gateway/AMQP_URL`, topic grants) are open for that release.
 
@@ -111,7 +112,7 @@ registry integrationTest 36/36 · ingestion test:integration 37/37 · events dea
   - m-2 (a post-scan host list from ZAP's API): not done; the exclusion prevents contact and the report check detects it.
 
 ## Known gaps / follow-ups
-- Gate 6: OpenObserve `MemoryTableOverflowError` (owner/platform; Phase 18).
+- Gate 6: OpenObserve `MemoryTableOverflowError`: limit raised to 4 Gi by the owner (2026-12-17), export failures gone; the positive trace query is in Phase 18.
 - Prod: release promotion and prod smoke; MB-29 prod steps.
 - The 6 OPEN `intel.facts.q` dead letters on dev can be replayed now that the fix is deployed (next pipeline).
 - Old `events.archive.q` dead letters on dev (18, from the 2026-12-07 registry outage) are still OPEN; unrelated to this phase.

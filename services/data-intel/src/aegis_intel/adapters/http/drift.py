@@ -25,7 +25,7 @@ def drift_router(verifier: JwtVerifier, service: RunDriftChecksService) -> APIRo
     async def run_drift_checks(
         raw: Annotated[Any, Body()] = None, authorization: Annotated[str | None, Header()] = None
     ) -> dict[str, Any]:
-        principal = verifier.authorize_internal(authorization, ACTION)
+        principal = await verifier.authorize(authorization, ACTION)
         if not isinstance(principal, ServicePrincipal):
             raise ForbiddenError("FORBIDDEN", "drift checks are run by the scheduler only")
         parse_model(RunDriftChecksInput, raw if raw is not None else {})

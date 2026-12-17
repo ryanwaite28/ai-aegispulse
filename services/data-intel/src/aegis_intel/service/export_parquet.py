@@ -1,5 +1,6 @@
 """``dataIntel.exportParquet`` (FR-INTEL-06; spec FR-INTEL-02-06-rollups §export): one Parquet file per fact table and
-UTC day with every tenant's rows (tenant column retained). A table that fails is counted and the others continue."""
+UTC day with every tenant's rows (tenant column retained), streamed tenant by tenant. A table that fails is counted,
+its upload aborted, and the others continue."""
 
 import uuid
 from collections.abc import Callable
@@ -21,8 +22,18 @@ class FactReader(Protocol):
     async def rows(self, tenant: uuid.UUID, table: str, w: DayWindow) -> list[dict[str, Any]]: ...
 
 
+class ParquetFile(Protocol):
+    """One file being written: rows appended tenant by tenant, published only by ``close``."""
+
+    async def append(self, rows: list[dict[str, Any]]) -> None: ...
+
+    async def close(self) -> tuple[int, int, str]: ...  # rows, bytes, SHA-256
+
+    async def abort(self) -> None: ...
+
+
 class ParquetSink(Protocol):
-    async def write(self, table: str, key: str, rows: list[dict[str, Any]]) -> tuple[int, str]: ...
+    async def open(self, table: str, key: str) -> ParquetFile: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,16 +61,19 @@ class ExportParquetService:
         failed = 0
         for table in FACT_COLUMNS:
             key = object_key(table, w.day)
+            file: ParquetFile | None = None
             try:
-                rows: list[dict[str, Any]] = []
-                for tenant in tenants:
-                    rows.extend(await self._reader.rows(tenant, table, w))
-                size, digest = await self._sink.write(table, key, rows)
+                file = await self._sink.open(table, key)
+                for tenant in tenants:  # one tenant's rows in memory at a time (Phase 16 review m-4)
+                    await file.append(await self._reader.rows(tenant, table, w))
+                rows, size, digest = await file.close()
             except Exception as e:  # noqa: BLE001 — per-table fault isolation; counted and logged
                 failed += 1
                 log.error("intel.export.failed", table=table, day=w.day.isoformat(), err=describe_error(e))
+                if file is not None:
+                    await file.abort()
                 continue
-            files.append(ExportedFile(table, key, len(rows), size, digest))
-            log.info("intel.export.written", table=table, day=w.day.isoformat(), rows=len(rows), bytes=size,
+            files.append(ExportedFile(table, key, rows, size, digest))
+            log.info("intel.export.written", table=table, day=w.day.isoformat(), rows=rows, bytes=size,
                      sha256=digest, key=key)  # fmt: skip
         return ExportRun(w.day, files, failed, started, self._clock())

@@ -32,7 +32,7 @@ def eval_runs_router(verifier: JwtVerifier, service: EvalRunService) -> APIRoute
         raw: Annotated[Any, Body()] = None,
         authorization: Annotated[str | None, Header()] = None,
     ) -> dict[str, Any]:
-        actor = _allow(verifier.authorize_internal(authorization, "dataIntel.recordEvalRun"), RECORD_ROLES)
+        actor = _allow(await verifier.authorize(authorization, "dataIntel.recordEvalRun"), RECORD_ROLES)
         body = parse_model(EvalRunInput, raw)
         run = NewEvalRun(
             run_key=body.runKey,
@@ -53,7 +53,7 @@ def eval_runs_router(verifier: JwtVerifier, service: EvalRunService) -> APIRoute
         raw: Annotated[Any, Body()] = None,
         authorization: Annotated[str | None, Header()] = None,
     ) -> dict[str, Any]:
-        _allow(verifier.authorize_internal(authorization, "dataIntel.listEvalRuns"), LIST_ROLES)
+        _allow(await verifier.authorize(authorization, "dataIntel.listEvalRuns"), LIST_ROLES)
         body = parse_model(PageQuery, raw if raw is not None else {})
         page = await service.list(25 if body.limit is None else body.limit, body.cursor)
         return success(page.items, page.next_cursor)

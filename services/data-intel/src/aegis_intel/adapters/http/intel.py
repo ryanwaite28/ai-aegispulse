@@ -19,8 +19,10 @@ from aegis_platform.web import parse_model, success
 log = get_logger(__name__)
 
 
-def _query(verifier: JwtVerifier, action: str, raw: Any, authorization: str | None, header: str | None) -> ReadQuery:
-    principal = verifier.authorize_internal(authorization, f"dataIntel.{action}")
+async def _query(
+    verifier: JwtVerifier, action: str, raw: Any, authorization: str | None, header: str | None
+) -> ReadQuery:
+    principal = await verifier.authorize(authorization, f"dataIntel.{action}")
     body = parse_model(IntelQuery, raw if raw is not None else {})
     field = None if body.tenantId is None else str(body.tenantId.root)
     if header is not None and field is not None and header.lower() != field:
@@ -50,7 +52,7 @@ def intel_router(verifier: JwtVerifier, service: IntelQueryService) -> APIRouter
             authorization: Annotated[str | None, Header()] = None,
             x_aegis_tenant: Annotated[str | None, Header()] = None,
         ) -> dict[str, Any]:
-            page = await run(_query(verifier, action, raw, authorization, x_aegis_tenant))
+            page = await run(await _query(verifier, action, raw, authorization, x_aegis_tenant))
             return success(page.items, page.next_cursor)
 
     page_route("getDrift", service.drift)
@@ -63,7 +65,9 @@ def intel_router(verifier: JwtVerifier, service: IntelQueryService) -> APIRouter
         authorization: Annotated[str | None, Header()] = None,
         x_aegis_tenant: Annotated[str | None, Header()] = None,
     ) -> dict[str, Any]:
-        return success(await service.summary(_query(verifier, "getIntelSummary", raw, authorization, x_aegis_tenant)))
+        return success(
+            await service.summary(await _query(verifier, "getIntelSummary", raw, authorization, x_aegis_tenant))
+        )
 
     @router.post("/internal/v1/getPrecision")
     async def get_precision(
@@ -71,6 +75,8 @@ def intel_router(verifier: JwtVerifier, service: IntelQueryService) -> APIRouter
         authorization: Annotated[str | None, Header()] = None,
         x_aegis_tenant: Annotated[str | None, Header()] = None,
     ) -> dict[str, Any]:
-        return success(await service.precision(_query(verifier, "getPrecision", raw, authorization, x_aegis_tenant)))
+        return success(
+            await service.precision(await _query(verifier, "getPrecision", raw, authorization, x_aegis_tenant))
+        )
 
     return router

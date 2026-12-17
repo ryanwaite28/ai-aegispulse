@@ -25,7 +25,7 @@ def rollups_router(verifier: JwtVerifier, service: RunRollupsService) -> APIRout
     async def run_rollups(
         raw: Annotated[Any, Body()] = None, authorization: Annotated[str | None, Header()] = None
     ) -> dict[str, Any]:
-        principal = verifier.authorize_internal(authorization, ACTION)
+        principal = await verifier.authorize(authorization, ACTION)
         if not isinstance(principal, ServicePrincipal):
             raise ForbiddenError("FORBIDDEN", "rollups are run by the scheduler only")
         body = parse_model(RunRollupsInput, raw)

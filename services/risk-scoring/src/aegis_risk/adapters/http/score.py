@@ -23,7 +23,7 @@ def score_router(verifier: JwtVerifier, service: ScoringService) -> APIRouter:
     async def score(
         raw: Annotated[Any, Body()] = None, authorization: Annotated[str | None, Header()] = None
     ) -> dict[str, Any]:
-        principal = verifier.authorize_internal(authorization, ACTION)
+        principal = await verifier.authorize(authorization, ACTION)
         if not isinstance(principal, ServicePrincipal):
             raise ForbiddenError("FORBIDDEN", "scoring is called by services only")
         body = parse_model(ScoreRequest, raw)

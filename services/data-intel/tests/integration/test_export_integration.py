@@ -16,22 +16,38 @@ from aegis_intel.db.export import PostgresFactReader
 from aegis_intel.db.facts import PostgresFactStore
 from aegis_intel.service.export_parquet import ExportParquetService
 from aegis_intel.service.record_fact import RecordFactService
-from aegis_intel.storage.parquet_export import to_parquet
+from aegis_intel.storage.parquet_export import ParquetParts
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio(loop_scope="session")]
 Pool = AsyncConnectionPool[AsyncConnection]
 DAY = datetime(2026, 10, 5, tzinfo=UTC)
 
 
+class _MemoryFile:
+    def __init__(self, files: dict[str, bytes], table: str, key: str) -> None:
+        self._files, self._key, self._parts = files, key, ParquetParts(table, part_bytes=1024)
+        self._out: list[bytes] = []
+
+    async def append(self, rows: list[dict[str, Any]]) -> None:
+        self._out += self._parts.append(rows)
+
+    async def close(self) -> tuple[int, int, str]:
+        self._out.append(self._parts.finish())
+        self._files[self._key] = b"".join(self._out)
+        return self._parts.rows, self._parts.size, self._parts.sha256
+
+    async def abort(self) -> None:
+        return None
+
+
 class _FileSink:
-    """The real Parquet writer; the bytes stay in memory (the PutObject path is exercised on the compose stack)."""
+    """The real streamed Parquet writer; the parts stay in memory (the multipart upload runs on the compose stack)."""
 
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {}
 
-    async def write(self, table: str, key: str, rows: list[dict[str, Any]]) -> tuple[int, str]:
-        self.files[key] = to_parquet(table, rows)
-        return len(self.files[key]), "0" * 64
+    async def open(self, table: str, key: str) -> _MemoryFile:
+        return _MemoryFile(self.files, table, key)
 
 
 async def test_fr_intel_06_every_tenant_of_the_day_in_one_file_per_table(pool: Pool) -> None:

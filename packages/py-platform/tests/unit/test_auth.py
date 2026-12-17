@@ -1,5 +1,6 @@
 """FR-AUTH-01/04/05, FR-TEN-07: token typ rules, audiences, leeway, act[]."""
 
+import asyncio
 import time
 from typing import Any
 
@@ -131,3 +132,40 @@ def test_tenant_access_refuses_service_principals() -> None:
     service = ServicePrincipal("svc-scheduler-trigger", ("dataIntel.getDrift",))
     with pytest.raises(ForbiddenError):
         tenant_access(service, None, READ)
+
+
+def test_fr_auth_05_a_slow_jwks_fetch_does_not_stall_the_event_loop() -> None:
+    """Phase 16 review m-3: a key fetch that blocks (a slow registry) runs off the loop; other work keeps going."""
+
+    def slow_key(_token: str) -> Any:
+        time.sleep(0.3)  # a blocking JWKS fetch
+        return KEY.public_key()
+
+    slow = JwtVerifier(issuer=ISS, audience="aegispulse", key_resolver=slow_key)
+
+    async def scenario() -> tuple[object, int]:
+        ticks = 0
+
+        async def ticker() -> None:
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.01)
+                ticks += 1
+
+        task = asyncio.create_task(ticker())
+        principal = await slow.authorize(f"Bearer {sign(USER)}", "dataIntel.getDrift")
+        task.cancel()
+        return principal, ticks
+
+    principal, ticks = asyncio.run(scenario())
+    assert isinstance(principal, UserPrincipal)
+    assert ticks >= 10  # the loop ran during the 0.3 s fetch (0 if it had blocked)
+
+
+def test_fr_auth_05_async_authorize_keeps_the_same_decisions() -> None:
+    svc = sign({"typ": "service", "act": ["dataIntel.getDrift"]}, aud="aegispulse-internal")
+    assert isinstance(asyncio.run(VERIFIER.authorize(f"Bearer {svc}", "dataIntel.getDrift")), ServicePrincipal)
+    with pytest.raises(ForbiddenError):
+        asyncio.run(VERIFIER.authorize(f"Bearer {svc}", "dataIntel.runRollups"))
+    with pytest.raises(UnauthorizedError):
+        asyncio.run(VERIFIER.authorize(None, "dataIntel.getDrift"))

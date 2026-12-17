@@ -25,7 +25,7 @@ def export_router(verifier: JwtVerifier, service: ExportParquetService) -> APIRo
     async def export_parquet(
         raw: Annotated[Any, Body()] = None, authorization: Annotated[str | None, Header()] = None
     ) -> dict[str, Any]:
-        principal = verifier.authorize_internal(authorization, ACTION)
+        principal = await verifier.authorize(authorization, ACTION)
         if not isinstance(principal, ServicePrincipal):
             raise ForbiddenError("FORBIDDEN", "exports are run by the scheduler only")
         body = parse_model(ExportParquetInput, raw if raw is not None else {})

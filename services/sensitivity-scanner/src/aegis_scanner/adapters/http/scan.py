@@ -29,7 +29,7 @@ def scan_router(verifier: JwtVerifier, service: ScanService) -> APIRouter:
     async def scan(
         raw: Annotated[Any, Body()] = None, authorization: Annotated[str | None, Header()] = None
     ) -> dict[str, Any]:
-        principal = verifier.authorize_internal(authorization, ACTION)
+        principal = await verifier.authorize(authorization, ACTION)
         if not isinstance(principal, ServicePrincipal):
             raise ForbiddenError("FORBIDDEN", "scans are requested by services only")
         body = parse_model(ScanRequest, raw)

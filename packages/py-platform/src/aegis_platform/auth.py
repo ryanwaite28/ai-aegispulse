@@ -165,6 +165,12 @@ class JwtVerifier:
             raise ForbiddenError("FORBIDDEN", f"service {service.client_id} may not call {action}")
         return service
 
+    async def authorize(self, authorization: str | None, action: str) -> Principal:
+        """``authorize_internal`` for async handlers. Verification may fetch the JWKS (a rotated-in key, an expired
+        cache: up to the 5 s timeout), a blocking call: it runs in a worker thread so the event loop keeps serving
+        other requests and consumers while the registry is slow (Phase 16 security review m-3)."""
+        return await asyncio.to_thread(self.authorize_internal, authorization, action)
+
 
 def has_role(principal: Principal, *roles: str) -> bool:
     return not isinstance(principal, ServicePrincipal) and any(r in principal.roles for r in roles)
