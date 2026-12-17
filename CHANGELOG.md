@@ -13,7 +13,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Status
-- **Phase 17 exit evidence: [docs/evidence/phase-17.md](docs/evidence/phase-17.md).** Every §11 item is checked and dev-verified (pipeline 225), and the clean compose start passed (E2E 485 passed, 0 failed).
+- **Phase 17 exit evidence: [docs/evidence/phase-17.md](docs/evidence/phase-17.md).** Every §11 item is checked and dev-verified (pipeline 225), and the clean compose start passed (E2E 485 passed, 0 failed). The review-fix commit 624fca7 passed pipeline 226; its ZAP scan, the first with the global exclusion of other hosts, imported 89 URLs, all on the dev host, and found 0 High.
   - Open: gate 6 on dev. OpenObserve answers 503 `MemoryTableOverflowError` to span exports, at 839 Mi of its 1 Gi limit. It is platform infrastructure, so this is an owner decision.
   - Prod comes at the next release, together with the MB-29 prod steps.
 - **Fuzz run 8 on dev is green (pipeline 225, job 5624):** 79 operations, 0 failures, with the `uniqueItems` and edge-TRACE fixes. The §11 item "Schemathesis fuzz run green" is checked. Pipeline 225 passed every job.

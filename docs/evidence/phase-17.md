@@ -23,7 +23,7 @@
 | ZAP API scan clean | same, "ZAP scope guard" | `ci/lib/test_zap_openapi.py` (13) | pipeline 224: 0 High, dev host only |
 
 ## Runtime Completion Gate (PROJECT.md §11.0)
-- [x] 1. Source pushed to `feature/project`; pipeline 225 green on 02691d8. `make contracts`: `contract: OK`, no diff in `packages/contracts` (2026-12-17). The review-fix commit runs its own pipeline.
+- [x] 1. Source pushed to `feature/project`; pipeline 225 green on 02691d8. `make contracts`: `contract: OK`, no diff in `packages/contracts` (2026-12-17). The review-fix commit 624fca7: pipeline 226 green (every job, including deploy, smoke, ZAP and netpol; the manual fuzz and rollback drill were not run).
 - [x] 2. Clean state on compose: `make reset` (volumes removed), `make up`, `make migrate` (Flyway, migrate-mongo, topology, broker grants). Every runtime `/readyz` 200 from inside the compose network (gateway, ingestion, files, events, registry, cases, risk-scoring, sensitivity-scanner, doc-extraction, data-intel, orchestrator). Two local findings: `make migrate`'s final wait timed out only because files had no host port in this session's override (port 8082 is held by an editor helper). clamd was OOM-killed in the Docker VM during the image rebuild (`OOMKilled=true`) while its healthcheck still said healthy; files answered 503 until clamav was restarted, then 200 within 20 s. Dev: every pod Running on 02691d88, `verify:dev:smoke` green.
 - [x] 3. Real dependencies: integration suites against real services: registry 36/36 (PostgreSQL, RabbitMQ), ingestion 37/37, events dead letters 15/15 (Mongo, RabbitMQ), data-intel facts 5/5 (PostgreSQL). E2E on the clean compose stack: 485 passed, 2 skipped (opt-in fuzz; dev-only SSRF fixture), 0 failed.
 - [x] 4. Async: the gateway's SSE feed is a per-pod exclusive auto-delete queue (`gateway.sse.aegispulse-gateway-6b4547755d-jbw2f`, exclusive, auto-delete, 1 consumer, 0 messages on dev). It acks on receipt and has no side effects, so redelivery cannot duplicate anything (FR-SSE-01 spec). Retry → DLQ seen on dev: 6 `classification.finalized` facts dead-lettered with `INTERNAL_ERROR` (`NumericValueOutOfRange`) during fuzz runs 7 and 8, recorded in `dead_letters` with the failure. That was a real defect, fixed: see "Defects found and fixed". Phase 17 adds no other consumer.
@@ -57,6 +57,12 @@ zap: OpenAPI document pinned to https://aegispulse-api.rmwhs-dev.space (66 paths
 Number of Imported URLs: 89            (pipeline 223, unpinned: 178 = dev + prod)
 FAIL-NEW: 0  WARN-NEW: 3  PASS: 117
 zap: alerts by risk: Info 10, Low 8, Medium 1
+
+verify:dev:zap, pipeline 226 (job 5684, 624fca7: hardened pin + ZAP global exclusion + fail-closed check):
+zap: OpenAPI document pinned to https://aegispulse-api.rmwhs-dev.space (66 paths)
+Number of Imported URLs: 89
+FAIL-NEW: 0  WARN-NEW: 3  PASS: 117
+zap: alerts by risk: Info 10, Low 8, Medium 1       (report check: no out-of-scope site; job success)
 
 verify:dev:fuzz, run 8 (pipeline 225, job 5624): junit-20261217T010632Z.xml
 tests="79" failures="0" errors="0" time="817.6"
