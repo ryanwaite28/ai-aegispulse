@@ -231,7 +231,8 @@ class ServiceTokenProvider:
     Renewal starts ``refresh_skew`` seconds before expiry (capped at half the lifetime) and runs in the
     background: callers keep getting the current token while it is valid, so a slow or busy registry does not
     fail their requests. Only a caller with no usable token waits for the registry and sees its error. Same
-    behaviour as the TypeScript kit.
+    behaviour as the TypeScript kit, wall clock included: ``time.monotonic`` stops while the host is suspended and
+    would keep an expired token in use.
     """
 
     MIN_VALIDITY = 10.0
@@ -242,7 +243,7 @@ class ServiceTokenProvider:
         issue: Callable[[], Awaitable[AccessToken]],
         *,
         refresh_skew: float = 180,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self._issue = issue
         self._skew = refresh_skew

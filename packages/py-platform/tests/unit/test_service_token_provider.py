@@ -1,6 +1,8 @@
 """FR-TEN-07: SERVICE token caching and background renewal."""
 
 import asyncio
+import inspect
+import time
 
 import pytest
 
@@ -71,3 +73,9 @@ async def test_fr_ten_07_renewal_window_is_at_most_half_the_lifetime() -> None:
     await provider.token()
     await settle()
     assert registry.calls == 1
+
+
+def test_fr_ten_07_expiry_follows_the_wall_clock_not_the_paused_monotonic_one() -> None:
+    # A token expires at a wall-clock time. time.monotonic() stands still while the host is suspended, so a token that
+    # expired during the sleep would still be sent afterwards, and every call would be answered 401.
+    assert inspect.signature(ServiceTokenProvider).parameters["clock"].default is time.time
