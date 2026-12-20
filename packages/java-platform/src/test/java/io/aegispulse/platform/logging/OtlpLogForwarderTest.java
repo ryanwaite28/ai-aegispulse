@@ -75,4 +75,51 @@ class OtlpLogForwarderTest {
     forwarder.doAppend(event(Level.INFO, "not started"));
     assertThat(exporter.getFinishedLogRecordItems()).isEmpty();
   }
+
+  @Test
+  void mapsEveryLevelToItsSeverity() {
+    assertThat(OtlpLogForwarder.severity(Level.ERROR)).isEqualTo(Severity.ERROR);
+    assertThat(OtlpLogForwarder.severity(Level.WARN)).isEqualTo(Severity.WARN);
+    assertThat(OtlpLogForwarder.severity(Level.INFO)).isEqualTo(Severity.INFO);
+    assertThat(OtlpLogForwarder.severity(Level.DEBUG)).isEqualTo(Severity.DEBUG);
+    assertThat(OtlpLogForwarder.severity(Level.TRACE)).isEqualTo(Severity.TRACE);
+    assertThat(OtlpLogForwarder.severity(Level.OFF)).isEqualTo(Severity.UNDEFINED_SEVERITY_NUMBER);
+  }
+
+  @Test
+  void aFailingBridgeNeverBreaksLogging() {
+    io.opentelemetry.api.logs.LoggerProvider failing =
+        name -> {
+          throw new IllegalStateException("bridge down");
+        };
+    OtlpLogForwarder broken =
+        new OtlpLogForwarder(new AegisJsonFormatter(new MockEnvironment()), failing);
+    broken.setContext(new LoggerContext());
+    broken.start();
+    broken.doAppend(event(Level.WARN, "still logged"));
+    assertThat(broken.isStarted()).isTrue();
+  }
+
+  @Test
+  void attachesToTheRootLoggerOnceAndDetaches() {
+    ch.qos.logback.classic.Logger root =
+        ((LoggerContext) org.slf4j.LoggerFactory.getILoggerFactory())
+            .getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+    OtlpLogForwarder first = forwarder.attach();
+    OtlpLogForwarder second =
+        new OtlpLogForwarder(new AegisJsonFormatter(new MockEnvironment()), provider).attach();
+    try {
+      assertThat(root.getAppender(OtlpLogForwarder.APPENDER_NAME)).isSameAs(second);
+      assertThat(first).isSameAs(forwarder);
+      org.slf4j.LoggerFactory.getLogger("io.aegispulse.test").info("through the root logger");
+      assertThat(exporter.getFinishedLogRecordItems())
+          .anySatisfy(
+              r -> assertThat(r.getBodyValue().asString()).isEqualTo("through the root logger"));
+    } finally {
+      second.detach();
+      forwarder.stop();
+    }
+    assertThat(root.getAppender(OtlpLogForwarder.APPENDER_NAME)).isNull();
+    assertThat(second.isStarted()).isFalse();
+  }
 }

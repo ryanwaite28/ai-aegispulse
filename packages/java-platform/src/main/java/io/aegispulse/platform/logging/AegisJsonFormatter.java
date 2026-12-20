@@ -104,6 +104,20 @@ public final class AegisJsonFormatter implements StructuredLogFormatter<ILogging
     line.put("version", version);
     line.put("env", env);
     Map<String, String> mdc = event.getMDCPropertyMap();
+    putMdcFields(line, mdc);
+    line.put("logger", event.getLoggerName());
+    line.put("msg", event.getFormattedMessage());
+    putExtraMdc(line, mdc);
+    putKeyValuePairs(line, event.getKeyValuePairs());
+    IThrowableProxy error = event.getThrowableProxy();
+    if (error != null) {
+      line.put("err", error.getClassName() + ": " + error.getMessage());
+    }
+    return line;
+  }
+
+  /** The well-known MDC fields under their line names (first present alias wins). */
+  private static void putMdcFields(Map<String, @Nullable Object> line, Map<String, String> mdc) {
     for (String[] field : MDC_FIELDS) {
       for (int i = 1; i < field.length; i++) {
         String value = mdc.get(field[i]);
@@ -113,25 +127,25 @@ public final class AegisJsonFormatter implements StructuredLogFormatter<ILogging
         }
       }
     }
-    line.put("logger", event.getLoggerName());
-    line.put("msg", event.getFormattedMessage());
+  }
+
+  private static void putExtraMdc(Map<String, @Nullable Object> line, Map<String, String> mdc) {
     for (Map.Entry<String, String> e : mdc.entrySet()) {
       if (!RESERVED_MDC.contains(e.getKey()) && !line.containsKey(e.getKey())) {
         line.put(e.getKey(), isSensitive(e.getKey()) ? REDACTED : e.getValue());
       }
     }
-    List<KeyValuePair> pairs = event.getKeyValuePairs();
-    if (pairs != null) {
-      for (KeyValuePair kv : pairs) {
-        if (!line.containsKey(kv.key)) {
-          line.put(kv.key, isSensitive(kv.key) ? REDACTED : String.valueOf(kv.value));
-        }
+  }
+
+  private static void putKeyValuePairs(
+      Map<String, @Nullable Object> line, @Nullable List<KeyValuePair> pairs) {
+    if (pairs == null) {
+      return;
+    }
+    for (KeyValuePair kv : pairs) {
+      if (!line.containsKey(kv.key)) {
+        line.put(kv.key, isSensitive(kv.key) ? REDACTED : String.valueOf(kv.value));
       }
     }
-    IThrowableProxy error = event.getThrowableProxy();
-    if (error != null) {
-      line.put("err", error.getClassName() + ": " + error.getMessage());
-    }
-    return line;
   }
 }

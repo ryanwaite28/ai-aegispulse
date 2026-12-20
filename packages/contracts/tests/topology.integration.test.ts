@@ -75,25 +75,29 @@ describe("topology-assert against RabbitMQ 4 (FR-MSG-01, ADR-0003)", () => {
     await assertTopology(url, false);
     const conn = await amqp.connect(url);
     let ch = await conn.createConfirmChannel();
-    // Simulate a broker declared before ADR-0018: retry as a direct exchange, with a message parked in a retry queue.
+    // Simulate a broker declared before ADR-0018: retry as a direct exchange, with a message parked behind it.
+    // The parking queue has no TTL: a real retry queue (at most 30 s) let the message expire on a slow runner
+    // before the check (pipeline 241, the test took 36 s), which says nothing about the exchange swap.
+    const parking = "topology-test.parked";
     await ch.deleteExchange("aegispulse.retry");
     await ch.assertExchange("aegispulse.retry", "direct", { durable: true });
-    await ch.bindQueue("orchestrator.txn.q.retry.30s", "aegispulse.retry", "orchestrator.txn.q.retry.30s");
-    ch.publish("aegispulse.retry", "orchestrator.txn.q.retry.30s", Buffer.from("{}"), { persistent: true });
+    await ch.assertQueue(parking, { durable: true });
+    await ch.bindQueue(parking, "aegispulse.retry", parking);
+    ch.publish("aegispulse.retry", parking, Buffer.from("{}"), { persistent: true });
     await ch.waitForConfirms();
     await ch.close();
 
     await assertTopology(url, false);
 
     ch = await conn.createConfirmChannel();
-    const parked = await ch.checkQueue("orchestrator.txn.q.retry.30s");
+    const parked = await ch.checkQueue(parking);
     expect(parked.messageCount).toBe(1); // the queue and its message survived the exchange swap
+    await ch.deleteQueue(parking);
     // Topic now: exact-word keys still route to exactly one retry queue.
     ch.publish("aegispulse.retry", "orchestrator.txn.q.retry.1s", Buffer.from("{}"), { persistent: true });
     await ch.waitForConfirms();
     expect((await ch.checkQueue("orchestrator.txn.q.retry.1s")).messageCount).toBe(1);
     await ch.purgeQueue("orchestrator.txn.q.retry.1s");
-    await ch.purgeQueue("orchestrator.txn.q.retry.30s");
     await conn.close();
   });
 

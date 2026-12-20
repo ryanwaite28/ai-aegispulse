@@ -25,7 +25,7 @@ import org.slf4j.LoggerFactory;
  * OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED=false}): it would read unredacted events.
  */
 public final class OtlpLogForwarder extends AppenderBase<ILoggingEvent> {
-  static final String NAME = "aegis-otlp-forwarder";
+  static final String APPENDER_NAME = "aegis-otlp-forwarder";
   private static final Set<String> NOT_ATTRIBUTES = Set.of("ts", "level", "msg");
 
   private final AegisJsonFormatter formatter;
@@ -34,7 +34,7 @@ public final class OtlpLogForwarder extends AppenderBase<ILoggingEvent> {
   public OtlpLogForwarder(AegisJsonFormatter formatter, LoggerProvider logs) {
     this.formatter = formatter;
     this.logs = logs;
-    setName(NAME);
+    setName(APPENDER_NAME);
   }
 
   public static OtlpLogForwarder withGlobalBridge(AegisJsonFormatter formatter) {
@@ -45,7 +45,7 @@ public final class OtlpLogForwarder extends AppenderBase<ILoggingEvent> {
   public OtlpLogForwarder attach() {
     LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
     Logger root = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
-    root.detachAppender(NAME);
+    root.detachAppender(APPENDER_NAME);
     setContext(context);
     start();
     root.addAppender(this);
@@ -70,7 +70,7 @@ public final class OtlpLogForwarder extends AppenderBase<ILoggingEvent> {
         }
       }
       Object msg = fields.get("msg");
-      LogRecordBuilder record =
+      LogRecordBuilder builder =
           logs.get("io.aegispulse.platform")
               .logRecordBuilder()
               .setTimestamp(Instant.ofEpochMilli(event.getTimeStamp()))
@@ -78,7 +78,7 @@ public final class OtlpLogForwarder extends AppenderBase<ILoggingEvent> {
               .setSeverityText(event.getLevel().toString())
               .setBody(msg == null ? "" : msg.toString())
               .setAllAttributes(attributes.build());
-      record.emit();
+      builder.emit();
     } catch (RuntimeException e) {
       // A forwarding failure must never break the service or its stdout log.
       addWarn("log forwarding failed: " + e.getClass().getSimpleName());

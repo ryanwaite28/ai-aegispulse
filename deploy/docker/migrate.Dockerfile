@@ -13,6 +13,7 @@ RUN rm -f /flyway/lib/flyway/flyway-database-nc-*.jar
 
 FROM eclipse-temurin:25-jre-noble
 # OS security fixes released after the base tag was built (pipeline 190: glibc CVE-2026-136270), as the other images do.
+# Pipeline 241: shadow (login, passwd) CVE-2026-150246 fixed upstream after the last build (this line rebuilds it).
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 COPY --from=flyway /flyway/flyway /flyway/README.txt /flyway/
 COPY --from=flyway /flyway/conf/ /flyway/conf/

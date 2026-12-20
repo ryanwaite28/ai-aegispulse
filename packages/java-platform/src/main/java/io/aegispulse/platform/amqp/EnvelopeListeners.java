@@ -67,7 +67,7 @@ public final class EnvelopeListeners {
     try (Connection connection = connectionFactory.createConnection();
         com.rabbitmq.client.Channel channel = connection.createChannel(false)) {
       return channel.queueDeclarePassive(queue).getMessageCount();
-    } catch (Exception e) {
+    } catch (Exception _) {
       return Double.NaN;
     }
   }

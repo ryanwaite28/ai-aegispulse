@@ -3,6 +3,7 @@
 # Phase 1e serves a placeholder; Phase 19 adds a node build stage for the Vite app.
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24
 # scan:images (pipeline 112): fixable Alpine findings in the base image (openssl, libxml2, curl, musl, ...).
+# Pipeline 241: busybox CVE-2026-124747 / CVE-2026-38754 fixed upstream after the last build (this line rebuilds it).
 USER root
 RUN apk upgrade --no-cache
 USER 101

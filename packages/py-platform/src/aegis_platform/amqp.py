@@ -170,7 +170,8 @@ class AmqpClient:
         """Passive declares (message counts) of the consumed queues every BACKLOG_POLL_S; a failed read keeps no
         stale value."""
         while True:
-            for amqp_queue, _ in list(self._consumers):
+            # A copy: consume() may append while this loop awaits the broker.
+            for amqp_queue, _ in self._consumers.copy():
                 try:
                     declared = await amqp_queue.declare()
                 except Exception:  # noqa: BLE001

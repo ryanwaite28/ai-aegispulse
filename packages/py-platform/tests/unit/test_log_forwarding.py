@@ -66,3 +66,47 @@ def test_nfr_07_maps_an_event_to_an_otlp_record() -> None:
     assert record.severity_number == SeverityNumber.ERROR
     assert record.timestamp_ns == 1_797_501_600_000_000_000
     assert record.attributes == {"service": "data-intel", "env": "dev", "count": 2, "ok": False, "nested": '{"a": 1}'}
+
+
+def test_nfr_07_emitter_sends_the_event_as_an_otlp_record_and_shutdown_stops_forwarding() -> None:
+    from collections.abc import Sequence
+
+    from opentelemetry.sdk._logs import LoggerProvider, ReadableLogRecord
+    from opentelemetry.sdk._logs.export import LogRecordExporter, LogRecordExportResult, SimpleLogRecordProcessor
+
+    from aegis_platform import logging as aegis_logging
+    from aegis_platform.telemetry import TelemetryHandle, _emitter
+
+    class Collect(LogRecordExporter):
+        def __init__(self) -> None:
+            self.records: list[ReadableLogRecord] = []
+
+        def export(self, batch: Sequence[ReadableLogRecord]) -> LogRecordExportResult:
+            self.records.extend(batch)
+            return LogRecordExportResult.SUCCESS
+
+        def shutdown(self) -> None:
+            return None
+
+        def force_flush(self, timeout_millis: int = 30_000) -> bool:
+            return True
+
+    exporter = Collect()
+    provider = LoggerProvider()
+    provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+    emit = _emitter(provider.get_logger("test"))
+    set_log_forwarder(emit)
+    emit({"ts": "2026-12-17T10:00:00+00:00", "level": "error", "msg": "audit.chain.broken", "env": "dev", "seq": 7})
+
+    finished = exporter.records
+    assert len(finished) == 1
+    record = finished[0].log_record
+    assert record.body == "audit.chain.broken"
+    assert record.severity_number == SeverityNumber.ERROR
+    assert record.severity_text == "ERROR"
+    assert record.attributes is not None
+    assert record.attributes["env"] == "dev"
+    assert "msg" not in record.attributes
+
+    TelemetryHandle(tracer_provider=None, meter_provider=None, logger_provider=provider).shutdown()
+    assert aegis_logging._Forwarding.sink is None
