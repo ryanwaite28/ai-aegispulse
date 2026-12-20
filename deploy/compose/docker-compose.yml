@@ -466,7 +466,12 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://openobserve:5080/api/default
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       OTEL_SERVICE_NAME: aegispulse-registry
-      OTEL_LOGS_EXPORTER: none
+      # Logs go over OTLP through the kit's forwarder (redacted lines); the agent's raw Logback capture stays off.
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: "false"
+      # Micrometer meters (aegispulse_*) go out through the agent; the environment label matches the other kits.
+      OTEL_INSTRUMENTATION_MICROMETER_ENABLED: "true"
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=local
       PG_HOST: postgres
       PG_PORT: "5432"
       PG_DATABASE: aegispulse
@@ -517,7 +522,12 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://openobserve:5080/api/default
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       OTEL_SERVICE_NAME: aegispulse-cases
-      OTEL_LOGS_EXPORTER: none
+      # Logs go over OTLP through the kit's forwarder (redacted lines); the agent's raw Logback capture stays off.
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: "false"
+      # Micrometer meters (aegispulse_*) go out through the agent; the environment label matches the other kits.
+      OTEL_INSTRUMENTATION_MICROMETER_ENABLED: "true"
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=local
       PG_HOST: postgres
       PG_PORT: "5432"
       PG_DATABASE: aegispulse

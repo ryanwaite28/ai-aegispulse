@@ -25,7 +25,11 @@ metadata:
     aegispulse.io/runtime: java
     aegispulse.io/tier: stateless
 data:
-  OTEL_LOGS_EXPORTER: none
+  # Logs go over OTLP through the kit's forwarder (redacted lines); the agent's raw Logback capture stays off.
+  OTEL_INSTRUMENTATION_LOGBACK_APPENDER_ENABLED: "false"
+  # Micrometer meters (aegispulse_*) go out through the agent (NFR-07).
+  OTEL_INSTRUMENTATION_MICROMETER_ENABLED: "true"
+  OTEL_LOGS_EXPORTER: otlp
   OTEL_SERVICE_NAME: aegispulse-registry
   PG_DATABASE: aegispulse
   PG_HOST: aegispulse-postgres
@@ -88,6 +92,9 @@ spec:
             - configMapRef:
                 name: aegispulse-registry-config
           env:
+            # Same environment label as the TS and Python kits; $(AEGIS_ENV) comes from aegispulse-env-config.
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: deployment.environment.name=$(AEGIS_ENV)
             - name: AMQP_URL
               valueFrom:
                 secretKeyRef:

@@ -124,6 +124,7 @@ class PlatformIntegrationTest {
   @Autowired OutboxRelay relay;
   @Autowired TenantScope tenantScope;
   @Autowired SimpleMessageListenerContainer auditIngestListener;
+  @Autowired io.micrometer.core.instrument.MeterRegistry meters;
 
   private static Connection admin;
   private static Channel adminCh;
@@ -726,5 +727,35 @@ class PlatformIntegrationTest {
         .as("message left on the queue after graceful stop")
         .isNull();
     assertThat(adminCh.queueDeclarePassive(QUEUE).getConsumerCount()).isZero();
+  }
+
+  @Test
+  @Order(100)
+  void backlogGaugeReportsTheMessagesWaitingInTheConsumedQueue_NFR_07() throws Exception {
+    // Runs after the listener was stopped (order 99): nothing drains the queue now.
+    var gauge =
+        java.util.Objects.requireNonNull(
+            meters.find("aegispulse_consumer_lag_messages").tag("queue", QUEUE).gauge());
+    adminCh.queuePurge(QUEUE);
+    assertThat(gauge.value()).isZero();
+    for (int i = 0; i < 3; i++) {
+      publish(envelope("registry.tenant.created"), Map.of());
+    }
+    await(() -> gauge.value() == 3.0, Duration.ofSeconds(10));
+    adminCh.queuePurge(QUEUE);
+  }
+
+  @Test
+  @Order(101)
+  void onlyPlatformMetersAreRecordedSoTheAgentExportsNoBootDuplicates_NFR_07() {
+    // Boot's own meters (JVM, Hikari, Spring Security, Rabbit) duplicate the agent's metrics.
+    var boot = meters.counter("jvm_probe_total");
+    boot.increment();
+    assertThat(boot.count()).isZero();
+    assertThat(meters.find("jvm.memory.used").meters()).isEmpty();
+    assertThat(meters.find("hikaricp.connections").meters()).isEmpty();
+    var platform = meters.counter("aegispulse_probe_total");
+    platform.increment();
+    assertThat(platform.count()).isEqualTo(1.0);
   }
 }

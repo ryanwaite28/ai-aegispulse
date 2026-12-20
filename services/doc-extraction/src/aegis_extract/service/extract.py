@@ -13,6 +13,7 @@ from aegis_extract.domain.entities import Mention, Resolution
 from aegis_extract.domain.event_type import EventGuess, LinearModel
 from aegis_extract.domain.result import Extracted, ResolvedMention, entities_confidence
 from aegis_extract.service.cpu import CpuPort, ThreadCpu
+from aegis_platform.telemetry import timed_inference
 
 
 class NerPort(Protocol):
@@ -60,7 +61,8 @@ class ExtractionService:
         found = sorted([*named, *tickers], key=lambda r: (r.mention.start, r.mention.end))
         # The rule scans read the whole text (up to 8 MiB: seconds of CPU) in the CPU worker, so /livez answers while
         # they run (dev, pipeline 212: a blocked loop failed the liveness probe and the pod was killed).
-        event, red_flags = await self._cpu.run(scan, text, self._model)
+        with timed_inference(self.classifier_version or "rules-only"):
+            event, red_flags = await self._cpu.run(scan, text, self._model)
         return Extracted(
             mentions=tuple(found),
             truncated=cut or len(text) > len(analysed) or len(candidates) == entities.MAX_TICKER_CANDIDATES,

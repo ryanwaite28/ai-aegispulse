@@ -2,7 +2,7 @@
   "name": "@aegispulse/events",
   "version": "0.1.0",
   "private": true,
-  "description": "Events Service — archive, classification, replay, dead letters (§2.9–§2.11, §2.15). Phase 1e: skeleton (config, logs, traces, probes).",
+  "description": "Events Service \u2014 archive, classification, replay, dead letters (\u00a72.9\u2013\u00a72.11, \u00a72.15). Phase 1e: skeleton (config, logs, traces, probes).",
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -24,6 +24,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/sdk-metrics": "3.1.1",
     "@types/amqplib": "0.10.8",
     "@types/node": "26.6.6",
     "amqplib": "2.4.0",

@@ -4,7 +4,8 @@
 // secret, service-account secret, access tokens). Then every place telemetry is read from is searched for them:
 //   - the stdout/stderr of every compose runtime since the test started: what the cluster's collector ships to
 //     OpenObserve as logs (local stack only: E2E_LOG_SOURCE=docker, the default against a loopback BASE_URL);
-//   - the local OpenObserve trace stream, when OPENOBSERVE_LOCAL_PASSWORD is set (scripts/dev/test-e2e.sh).
+//   - the local OpenObserve trace and log streams (the services' own OTLP logs, slice 18g), when
+//     OPENOBSERVE_LOCAL_PASSWORD is set (scripts/dev/test-e2e.sh).
 // A hit fails the test and names the runtime (or the span) and the kind of value, never the value itself.
 import { execFile } from "node:child_process";
 import { createHash, createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
@@ -77,13 +78,13 @@ async function composeLogs(since: Date): Promise<Map<string, string>> {
   return out;
 }
 
-/** Every span the local OpenObserve received in the window, page by page (the trace stream of org "default"). */
-async function openObserveSpans(since: Date): Promise<string[]> {
+/** Every record the local OpenObserve received in the window, page by page (stream "default" of org "default"). */
+async function openObserveRecords(type: "traces" | "logs", since: Date): Promise<string[]> {
   const auth = `Basic ${Buffer.from(`${OO_USER}:${OO_PASSWORD}`).toString("base64")}`;
   const pages: string[] = [];
   const size = 1000;
   for (let from = 0; from < 100_000; from += size) {
-    const res = await fetch(`${OO_URL}/api/default/_search?type=traces`, {
+    const res = await fetch(`${OO_URL}/api/default/_search?type=${type}`, {
       method: "POST",
       headers: { authorization: auth, "content-type": "application/json" },
       body: JSON.stringify({
@@ -96,7 +97,7 @@ async function openObserveSpans(since: Date): Promise<string[]> {
         },
       }),
     });
-    expect(res.status, "OpenObserve trace search").toBe(200);
+    expect(res.status, `OpenObserve ${type} search`).toBe(200);
     const body = (await res.json()) as { hits?: unknown[] };
     const page = body.hits ?? [];
     pages.push(...page.map((h) => JSON.stringify(h)));
@@ -228,8 +229,22 @@ describe("NFR-07 log redaction: seeded secrets and PII never reach the logs or t
         expect.arrayContaining(["ingestion", "events"]) as unknown,
       );
       let spanCount = 0;
+      let logCount = 0;
       if (OO_PASSWORD !== "") {
-        const spans = await openObserveSpans(since);
+        // Positive control as above: the flow's own log records arrive (batched exports), then all are searched.
+        const records = await poll(async () => {
+          const found = await openObserveRecords("logs", since);
+          lastSeen = String(found.length);
+          return found.some((r) => r.includes(correlationId)) ? found : undefined;
+        }, "a log record of the webhook's flow in OpenObserve");
+        logCount = records.length;
+        for (const record of records) {
+          const found = hits(record, canaries);
+          if (found.length === 0) continue;
+          const r = JSON.parse(record) as Record<string, unknown>;
+          for (const kind of found) leaks.push(`log record ${String(r["service_name"])}: ${kind}`);
+        }
+        const spans = await openObserveRecords("traces", since);
         spanCount = spans.length;
         expect(
           spans.some((s) => s.includes(correlationId)),
@@ -245,7 +260,7 @@ describe("NFR-07 log redaction: seeded secrets and PII never reach the logs or t
       }
       await annotate(
         `NFR-07 redaction: ${String(logs.size)} runtimes' output searched (${carrying.length} carry the flow), ` +
-          `${OO_PASSWORD === "" ? "OpenObserve not searched (no OPENOBSERVE_LOCAL_PASSWORD)" : `${String(spanCount)} OpenObserve spans`}, ` +
+          `${OO_PASSWORD === "" ? "OpenObserve not searched (no OPENOBSERVE_LOCAL_PASSWORD)" : `${String(spanCount)} OpenObserve spans, ${String(logCount)} log records`}, ` +
           `${String(canaries.length)} values`,
       );
       expect([...new Set(leaks)].sort()).toEqual([]);

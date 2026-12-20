@@ -12,6 +12,7 @@ from typing import Any
 import spacy
 
 from aegis_extract.domain.entities import Mention
+from aegis_platform.telemetry import timed_inference
 
 MODEL = "en_core_web_sm"
 # Measured in the image on 160,000 characters: 5,000-character pieces in batches of 4 peak at 196 MB and take 1.5 s;
@@ -57,4 +58,5 @@ class SpacyNer:
 
     async def mentions(self, text: str) -> list[Mention]:
         async with self._one_at_a_time:
-            return await asyncio.to_thread(self._read, text)
+            with timed_inference(self.model_version):
+                return await asyncio.to_thread(self._read, text)

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from aegis_platform.errors import ErrorDetail, ValidationFailedError
 from aegis_platform.logging import get_logger
+from aegis_platform.telemetry import timed_inference
 from aegis_scanner.domain import adjudication, classifier
 from aegis_scanner.domain.classifier import SensitivityModel
 from aegis_scanner.domain.lexicon import Scan
@@ -46,7 +47,8 @@ class ScanService:
 
     async def scan(self, request: ScanInput) -> ScanOutput:
         self._check(request.fields)
-        result = classifier.scan(request.fields, self._model)
+        with timed_inference(self._model.version):
+            result = classifier.scan(request.fields, self._model)
         version = self._model.version
         adjudication_outcome = "not_needed"
         if adjudication.needs_second_opinion(result):
@@ -78,7 +80,8 @@ class ScanService:
         if not self._budget.reserve(reserved):
             return (*unchanged, "budget_exhausted")
         try:
-            opinion = await adjudicator.adjudicate(text, proposed)
+            with timed_inference(adjudicator.version):
+                opinion = await adjudicator.adjudicate(text, proposed)
         except AdjudicatorUnavailableError as e:
             # The reservation stays: a question that timed out may still have been billed.
             get_logger("scanner").warning("scan.adjudicator_unavailable", reason=str(e))

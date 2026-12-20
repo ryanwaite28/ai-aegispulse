@@ -1,0 +1,321 @@
+{
+  "$comment": "PROJECT.md \u00a79.7 dashboard as code (NFR-07), OpenObserve v5 dashboard format (checked against OpenObserve v1.1.2). Loaded with scripts/observability/load_dashboards.py; the env, vhost and namespace variables select the environment.",
+  "version": 5,
+  "title": "AegisPulse \u2014 Pipeline Overview",
+  "description": "Ingress rate, latency and rejections (\u00a79.7)",
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Default",
+      "panels": [
+        {
+          "id": "Panel_ID1",
+          "type": "line",
+          "title": "Gateway requests/s by route",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (http_route) (rate(http_server_request_duration_count{service_name=\"aegispulse-gateway\",deployment_environment_name=\"$env\"}[5m]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "http_route",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{http_route}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 9,
+            "i": 1
+          }
+        },
+        {
+          "id": "Panel_ID2",
+          "type": "line",
+          "title": "Gateway p95 by route (s)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "seconds"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_bucket{service_name=\"aegispulse-gateway\",deployment_environment_name=\"$env\",http_route!=\"/v1/stream\"}[5m])))",
+              "customQuery": true,
+              "fields": {
+                "stream": "http_route",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{http_route}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 9,
+            "i": 2
+          }
+        },
+        {
+          "id": "Panel_ID3",
+          "type": "line",
+          "title": "Gateway responses/s by status",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (http_response_status_code) (rate(http_server_request_duration_count{service_name=\"aegispulse-gateway\",deployment_environment_name=\"$env\"}[5m]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "http_response_status_code",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{http_response_status_code}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 9,
+            "w": 12,
+            "h": 9,
+            "i": 3
+          }
+        },
+        {
+          "id": "Panel_ID4",
+          "type": "line",
+          "title": "Webhook rejections by reason and source (10 min)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (reason, source) (increase(aegispulse_webhook_rejected_total{deployment_environment_name=\"$env\"}[10m]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_webhook_rejected_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{reason} {source}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 9,
+            "w": 12,
+            "h": 9,
+            "i": 4
+          }
+        },
+        {
+          "id": "Panel_ID5",
+          "type": "line",
+          "title": "Archive writes/s by outcome",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (outcome) (rate(aegispulse_archive_writes_total{deployment_environment_name=\"$env\"}[5m]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_archive_writes_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{outcome}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 18,
+            "w": 12,
+            "h": 9,
+            "i": 5
+          }
+        },
+        {
+          "id": "Panel_ID6",
+          "type": "line",
+          "title": "File upload p95 by mode (s)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "seconds"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "histogram_quantile(0.95, sum by (le, mode) (rate(aegispulse_file_upload_duration_bucket{deployment_environment_name=\"$env\"}[15m])))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_file_upload_duration_bucket",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{mode}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 18,
+            "w": 12,
+            "h": 9,
+            "i": 6
+          }
+        }
+      ]
+    }
+  ],
+  "variables": {
+    "list": [
+      {
+        "type": "custom",
+        "name": "env",
+        "label": "Environment",
+        "value": "dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "dev",
+            "value": "dev",
+            "selected": true
+          },
+          {
+            "label": "prod",
+            "value": "prod"
+          },
+          {
+            "label": "local",
+            "value": "local"
+          }
+        ]
+      },
+      {
+        "type": "custom",
+        "name": "vhost",
+        "label": "RabbitMQ vhost",
+        "value": "aegispulse-dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "aegispulse-dev",
+            "value": "aegispulse-dev",
+            "selected": true
+          },
+          {
+            "label": "aegispulse-prod",
+            "value": "aegispulse-prod"
+          },
+          {
+            "label": "aegispulse-local",
+            "value": "aegispulse-local"
+          }
+        ]
+      },
+      {
+        "type": "custom",
+        "name": "namespace",
+        "label": "Namespace",
+        "value": "aegispulse-dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "aegispulse-dev",
+            "value": "aegispulse-dev",
+            "selected": true
+          },
+          {
+            "label": "aegispulse",
+            "value": "aegispulse"
+          }
+        ]
+      }
+    ],
+    "showDynamicFilters": false
+  }
+}

@@ -17,6 +17,7 @@ import { expireAt } from "../domain/retention.js";
 import type { ArchivedEvent, ArchiveRepository } from "../db/archive.repository.js";
 import type { MongoOutboxRepository } from "../db/outbox.repository.js";
 import { classificationOverridden } from "./events.js";
+import { classificationStages } from "./metrics.js";
 import { rolesFor } from "./roles.js";
 import type { TieredEvent } from "./event-query.service.js";
 import type { IdempotentActions } from "./idempotent-actions.js";
@@ -45,6 +46,7 @@ export interface OverrideDeps {
 
 export class OverrideService {
   private readonly now: () => Date;
+  private readonly stages = classificationStages();
 
   constructor(private readonly deps: OverrideDeps) {
     this.now = deps.now ?? ((): Date => new Date());
@@ -165,6 +167,7 @@ export class OverrideService {
         }),
       );
       if (applied) {
+        this.stages.add(1, { stage: "ANALYST", source: "ANALYST" });
         this.deps.logger.info(
           { tenantId: access.tenantId, eventId: input.eventId, before, after, actor: access.actor, moved: restricted },
           "event.classification.overridden",

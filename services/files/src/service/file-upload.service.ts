@@ -9,6 +9,7 @@ import type { IdempotencyRepository } from "@aegispulse/ts-platform/idempotency"
 import { sha256Hex } from "@aegispulse/ts-platform/idempotency";
 import type { Logger } from "@aegispulse/ts-platform/logging";
 import { getContext } from "@aegispulse/ts-platform/logging";
+import { getMeter } from "@aegispulse/ts-platform/telemetry";
 import { withTenantTransaction, type OutboxRepository, type SqlPool } from "@aegispulse/ts-platform/outbox";
 import {
   checkContentType,
@@ -138,6 +139,10 @@ export interface FileUploadDeps {
 
 export class FileUploadService {
   private readonly now: () => Date;
+  private readonly uploadSeconds = getMeter().createHistogram("aegispulse_file_upload_duration", {
+    description: "Seconds from initUpload to a completed upload, by upload mode (NFR-07)",
+    unit: "s",
+  });
 
   constructor(private readonly deps: FileUploadDeps) {
     this.now = deps.now ?? ((): Date => new Date());
@@ -315,6 +320,10 @@ export class FileUploadService {
     if (result.changed) {
       await this.deps.sessions.delete(result.file.id);
       await this.deps.statusCache.invalidate(result.file.id);
+      const seconds = (this.now().getTime() - Date.parse(result.file.createdAt)) / 1000;
+      this.uploadSeconds.record(Math.max(0, seconds), {
+        mode: result.file.multipartUploadId === null ? "single" : "multipart",
+      });
       this.deps.logger.info({ tenantId: result.file.tenantId, fileId: result.file.id }, "file.upload.completed");
     }
     return result.file;

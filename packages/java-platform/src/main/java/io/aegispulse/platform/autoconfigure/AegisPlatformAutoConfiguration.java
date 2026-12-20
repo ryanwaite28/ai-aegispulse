@@ -8,6 +8,8 @@ import io.aegispulse.platform.config.AegisPlatformProperties;
 import io.aegispulse.platform.config.RequiredEnvironmentCheck;
 import io.aegispulse.platform.db.TenantScope;
 import io.aegispulse.platform.health.FlywaySchemaVersionHealthIndicator;
+import io.aegispulse.platform.logging.AegisJsonFormatter;
+import io.aegispulse.platform.logging.OtlpLogForwarder;
 import io.aegispulse.platform.outbox.OutboxRelay;
 import io.aegispulse.platform.outbox.OutboxRepository;
 import io.aegispulse.platform.security.AegisJwt;
@@ -17,6 +19,7 @@ import io.aegispulse.platform.web.ErrorEnvelopeAdvice;
 import io.aegispulse.platform.web.ErrorEnvelopes;
 import io.aegispulse.platform.web.StrictJsonCoercion;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.config.MeterFilter;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -56,12 +59,31 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableConfigurationProperties(AegisPlatformProperties.class)
 public class AegisPlatformAutoConfiguration {
 
+  static final String PLATFORM_METER_PREFIX = "aegispulse_";
+
   static final List<String> PROBE_PATHS = List.of("/livez", "/readyz", "/healthz");
 
   /** Fail-fast on blank required variables before any bean exists (§6.9, NFR-11; Phase 9b). */
   @Bean
   static RequiredEnvironmentCheck aegisRequiredEnvironmentCheck(Environment environment) {
     return new RequiredEnvironmentCheck(environment);
+  }
+
+  /**
+   * NFR-07: only the platform's own meters ({@code aegispulse_*}) are recorded. The agent's
+   * Micrometer bridge would otherwise export every Spring Boot meter (about 130 streams per
+   * service, most of them duplicates of the agent's own JVM and HTTP metrics, some sharing the
+   * broker's {@code rabbitmq_} prefix).
+   */
+  @Bean
+  MeterFilter aegisPlatformMetersOnly() {
+    return MeterFilter.denyUnless(id -> id.getName().startsWith(PLATFORM_METER_PREFIX));
+  }
+
+  /** NFR-07: the redacted stdout lines also go over OTLP (the agent's logs bridge). */
+  @Bean(destroyMethod = "detach")
+  OtlpLogForwarder aegisOtlpLogForwarder(Environment environment) {
+    return OtlpLogForwarder.withGlobalBridge(new AegisJsonFormatter(environment)).attach();
   }
 
   @Bean

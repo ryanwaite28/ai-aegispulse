@@ -1,0 +1,321 @@
+{
+  "$comment": "PROJECT.md \u00a79.7 dashboard as code (NFR-07), OpenObserve v5 dashboard format (checked against OpenObserve v1.1.2). Loaded with scripts/observability/load_dashboards.py; the env, vhost and namespace variables select the environment.",
+  "version": 5,
+  "title": "AegisPulse \u2014 Cases",
+  "description": "Opened, escalated, cleared and resolved cases; policy outcomes (\u00a79.7)",
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Default",
+      "panels": [
+        {
+          "id": "Panel_ID1",
+          "type": "line",
+          "title": "Case transitions by target status (1 h)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (to) (increase(aegispulse_case_transitions_total{deployment_environment_name=\"$env\"}[1h]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_case_transitions_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{to}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 9,
+            "i": 1
+          }
+        },
+        {
+          "id": "Panel_ID2",
+          "type": "line",
+          "title": "Cases opened (1 d)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum(increase(aegispulse_case_transitions_total{deployment_environment_name=\"$env\",to=\"OPEN\"}[1d]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_case_transitions_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "opened"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 9,
+            "i": 2
+          }
+        },
+        {
+          "id": "Panel_ID3",
+          "type": "line",
+          "title": "Policy outcomes: escalated vs cleared (1 d)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (to) (increase(aegispulse_case_transitions_total{deployment_environment_name=\"$env\",to=~\"ESCALATED|CLEARED\"}[1d]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_case_transitions_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{to}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 9,
+            "w": 12,
+            "h": 9,
+            "i": 3
+          }
+        },
+        {
+          "id": "Panel_ID4",
+          "type": "line",
+          "title": "Risk scoring p95 by model (s)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "seconds"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "histogram_quantile(0.95, sum by (le, model) (rate(aegispulse_inference_duration_bucket{deployment_environment_name=\"$env\",service_name=\"aegispulse-risk-scoring\"}[15m])))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_inference_duration_bucket",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{model}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 9,
+            "w": 12,
+            "h": 9,
+            "i": 4
+          }
+        },
+        {
+          "id": "Panel_ID5",
+          "type": "line",
+          "title": "Notifications by outcome (1 h)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (outcome) (increase(aegispulse_notifications_total{deployment_environment_name=\"$env\"}[1h]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_notifications_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{outcome}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 18,
+            "w": 12,
+            "h": 9,
+            "i": 5
+          }
+        },
+        {
+          "id": "Panel_ID6",
+          "type": "line",
+          "title": "Cases service p95 by route (s)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "seconds"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_bucket{service_name=\"aegispulse-cases\",deployment_environment_name=\"$env\"}[5m])))",
+              "customQuery": true,
+              "fields": {
+                "stream": "http_route",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{http_route}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 18,
+            "w": 12,
+            "h": 9,
+            "i": 6
+          }
+        }
+      ]
+    }
+  ],
+  "variables": {
+    "list": [
+      {
+        "type": "custom",
+        "name": "env",
+        "label": "Environment",
+        "value": "dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "dev",
+            "value": "dev",
+            "selected": true
+          },
+          {
+            "label": "prod",
+            "value": "prod"
+          },
+          {
+            "label": "local",
+            "value": "local"
+          }
+        ]
+      },
+      {
+        "type": "custom",
+        "name": "vhost",
+        "label": "RabbitMQ vhost",
+        "value": "aegispulse-dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "aegispulse-dev",
+            "value": "aegispulse-dev",
+            "selected": true
+          },
+          {
+            "label": "aegispulse-prod",
+            "value": "aegispulse-prod"
+          },
+          {
+            "label": "aegispulse-local",
+            "value": "aegispulse-local"
+          }
+        ]
+      },
+      {
+        "type": "custom",
+        "name": "namespace",
+        "label": "Namespace",
+        "value": "aegispulse-dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "aegispulse-dev",
+            "value": "aegispulse-dev",
+            "selected": true
+          },
+          {
+            "label": "aegispulse",
+            "value": "aegispulse"
+          }
+        ]
+      }
+    ],
+    "showDynamicFilters": false
+  }
+}

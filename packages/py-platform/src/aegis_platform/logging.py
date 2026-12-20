@@ -1,9 +1,13 @@
 """Structured JSON logs (NFR-07): ts, level, service, version, env, traceId, spanId, correlationId, tenantId, eventId,
-msg. Context is carried in contextvars; sensitive keys are censored by name at any depth."""
+msg. Context is carried in contextvars; sensitive keys are censored by name at any depth. Each event, after
+redaction, is also handed to the log forwarder when telemetry installed one (OTLP logs to OpenObserve); stdout stays
+the primary sink."""
 
+import contextlib
+import json
 import logging
 import sys
-from collections.abc import Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -37,6 +41,38 @@ SENSITIVE_KEYS = frozenset(
     }
 )
 _CONTEXT_KEYS = ("correlationId", "tenantId", "eventId", "requestId")
+
+LogForwarder = Callable[[Mapping[str, Any]], None]
+
+
+class _Forwarding:
+    """One process-wide sink, like the stdout logger factory it sits beside."""
+
+    sink: LogForwarder | None = None
+
+
+def set_log_forwarder(forwarder: LogForwarder | None) -> None:
+    """Installed by ``start_telemetry``; ``None`` stops forwarding."""
+    _Forwarding.sink = forwarder
+
+
+def log_attributes(event: Mapping[str, Any]) -> dict[str, str | int | float | bool]:
+    """Fields an OTLP record carries as attributes: all but ts, level and msg; nested values as JSON text."""
+    attributes: dict[str, str | int | float | bool] = {}
+    for key, value in event.items():
+        if key in ("ts", "level", "msg") or value is None:
+            continue
+        attributes[key] = value if isinstance(value, str | int | float | bool) else json.dumps(value, default=str)
+    return attributes
+
+
+def _forward_processor(_: Any, __: str, event: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
+    forward = _Forwarding.sink
+    if forward is not None:
+        # A forwarding failure must never break the service or its stdout log.
+        with contextlib.suppress(Exception):
+            forward(dict(event))
+    return event
 
 
 def _redact(value: Any) -> Any:
@@ -80,6 +116,7 @@ def configure_logging(*, service: str, version: str, env: str, level: str = "inf
             _static,
             _redact_processor,
             structlog.processors.format_exc_info,
+            _forward_processor,
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelNamesMapping()[level.upper()]),

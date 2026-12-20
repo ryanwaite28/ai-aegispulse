@@ -1,0 +1,321 @@
+{
+  "$comment": "PROJECT.md \u00a79.7 dashboard as code (NFR-07), OpenObserve v5 dashboard format (checked against OpenObserve v1.1.2). Loaded with scripts/observability/load_dashboards.py; the env, vhost and namespace variables select the environment.",
+  "version": 5,
+  "title": "AegisPulse \u2014 Platform",
+  "description": "CPU and memory per pod against limits, OOM kills, restarts (\u00a79.7). The kube_* and k8s_* panels need the cluster's pod metrics in this org (MB-10).",
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Default",
+      "panels": [
+        {
+          "id": "Panel_ID1",
+          "type": "line",
+          "title": "Pod CPU use / limit",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "percentunit"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "max by (k8s_pod_name) (k8s_pod_cpu_limit_utilization{k8s_namespace_name=\"$namespace\"})",
+              "customQuery": true,
+              "fields": {
+                "stream": "k8s_pod_cpu_limit_utilization",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{k8s_pod_name}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 9,
+            "i": 1
+          }
+        },
+        {
+          "id": "Panel_ID2",
+          "type": "line",
+          "title": "Pod memory use / limit",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "percentunit"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "max by (k8s_pod_name) (k8s_pod_memory_limit_utilization{k8s_namespace_name=\"$namespace\"})",
+              "customQuery": true,
+              "fields": {
+                "stream": "k8s_pod_memory_limit_utilization",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{k8s_pod_name}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 9,
+            "i": 2
+          }
+        },
+        {
+          "id": "Panel_ID3",
+          "type": "line",
+          "title": "Container restarts (15 min)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (pod) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[15m]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "kube_pod_container_status_restarts_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{pod}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 9,
+            "w": 12,
+            "h": 9,
+            "i": 3
+          }
+        },
+        {
+          "id": "Panel_ID4",
+          "type": "line",
+          "title": "Containers last terminated by OOM kill",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (pod) (kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\",reason=\"OOMKilled\"})",
+              "customQuery": true,
+              "fields": {
+                "stream": "kube_pod_container_status_last_terminated_reason",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{pod}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 9,
+            "w": 12,
+            "h": 9,
+            "i": 4
+          }
+        },
+        {
+          "id": "Panel_ID5",
+          "type": "line",
+          "title": "JVM heap used / limit",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "percentunit"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (service_name) (jvm_memory_used{deployment_environment_name=\"$env\",jvm_memory_type=\"heap\"}) / sum by (service_name) (jvm_memory_limit{deployment_environment_name=\"$env\",jvm_memory_type=\"heap\"})",
+              "customQuery": true,
+              "fields": {
+                "stream": "jvm_memory_used",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{service_name}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 18,
+            "w": 12,
+            "h": 9,
+            "i": 5
+          }
+        },
+        {
+          "id": "Panel_ID6",
+          "type": "line",
+          "title": "HTTP requests in flight by service",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (service_name) (http_server_active_requests{deployment_environment_name=\"$env\"})",
+              "customQuery": true,
+              "fields": {
+                "stream": "http_server_active_requests",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{service_name}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 18,
+            "w": 12,
+            "h": 9,
+            "i": 6
+          }
+        }
+      ]
+    }
+  ],
+  "variables": {
+    "list": [
+      {
+        "type": "custom",
+        "name": "env",
+        "label": "Environment",
+        "value": "dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "dev",
+            "value": "dev",
+            "selected": true
+          },
+          {
+            "label": "prod",
+            "value": "prod"
+          },
+          {
+            "label": "local",
+            "value": "local"
+          }
+        ]
+      },
+      {
+        "type": "custom",
+        "name": "vhost",
+        "label": "RabbitMQ vhost",
+        "value": "aegispulse-dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "aegispulse-dev",
+            "value": "aegispulse-dev",
+            "selected": true
+          },
+          {
+            "label": "aegispulse-prod",
+            "value": "aegispulse-prod"
+          },
+          {
+            "label": "aegispulse-local",
+            "value": "aegispulse-local"
+          }
+        ]
+      },
+      {
+        "type": "custom",
+        "name": "namespace",
+        "label": "Namespace",
+        "value": "aegispulse-dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "aegispulse-dev",
+            "value": "aegispulse-dev",
+            "selected": true
+          },
+          {
+            "label": "aegispulse",
+            "value": "aegispulse"
+          }
+        ]
+      }
+    ],
+    "showDynamicFilters": false
+  }
+}

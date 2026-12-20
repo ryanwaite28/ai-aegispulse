@@ -1,11 +1,13 @@
-// OpenTelemetry bootstrap and propagation helpers (NFR-07): traces and metrics over OTLP/HTTP to OpenObserve,
+// OpenTelemetry bootstrap and propagation helpers (NFR-07): traces, metrics and logs over OTLP/HTTP to OpenObserve,
 // W3C traceparent across HTTP (auto-instrumented) and AMQP (headers, via the helpers below).
 // Exporter endpoint and headers come from the standard OTEL_EXPORTER_OTLP_* variables (§10.4).
 import {
   context,
+  logs,
   metrics,
   propagation,
   trace,
+  SeverityNumber,
   SpanKind,
   SpanStatusCode,
   type Attributes,
@@ -16,15 +18,18 @@ import {
 } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
+import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { UndiciInstrumentation } from "@opentelemetry/instrumentation-undici";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { registerInstrumentations } from "@opentelemetry/instrumentation";
+import { BatchLogRecordProcessor, LoggerProvider } from "@opentelemetry/sdk-logs";
 import { MeterProvider, PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from "@opentelemetry/semantic-conventions";
+import { logAttributes, setLogForwarder, type LogLine } from "../logging/index.js";
 
 export interface TelemetryOptions {
   readonly serviceName: string;
@@ -79,6 +84,13 @@ export function startTelemetry(options: TelemetryOptions): TelemetryHandle {
     ],
   });
   metrics.setGlobalMeterProvider(meterProvider);
+  const loggerProvider = new LoggerProvider({
+    resource,
+    processors: [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter() })],
+  });
+  logs.setGlobalLoggerProvider(loggerProvider);
+  const otelLogger = loggerProvider.getLogger(INSTRUMENTATION_SCOPE);
+  setLogForwarder((line) => otelLogger.emit(logRecord(line)));
   const disableInstrumentations = registerInstrumentations({
     instrumentations: [
       new HttpInstrumentation({
@@ -91,8 +103,37 @@ export function startTelemetry(options: TelemetryOptions): TelemetryHandle {
   return {
     shutdown: async () => {
       disableInstrumentations();
-      await Promise.allSettled([tracerProvider.shutdown(), meterProvider.shutdown()]);
+      setLogForwarder(undefined);
+      await Promise.allSettled([tracerProvider.shutdown(), meterProvider.shutdown(), loggerProvider.shutdown()]);
     },
+  };
+}
+
+const SEVERITY: Readonly<Record<string, SeverityNumber>> = {
+  trace: SeverityNumber.TRACE,
+  debug: SeverityNumber.DEBUG,
+  info: SeverityNumber.INFO,
+  warn: SeverityNumber.WARN,
+  error: SeverityNumber.ERROR,
+  fatal: SeverityNumber.FATAL,
+};
+
+/** A redacted log line as an OTLP log record: msg is the body, the other fields are attributes (NFR-07). */
+export function logRecord(line: LogLine): {
+  body: string;
+  severityText: string;
+  severityNumber: SeverityNumber;
+  timestamp: Date;
+  attributes: Record<string, string | number | boolean>;
+} {
+  const level = typeof line["level"] === "string" ? line["level"] : "info";
+  const ts = typeof line["ts"] === "string" ? new Date(line["ts"]) : new Date();
+  return {
+    body: typeof line["msg"] === "string" ? line["msg"] : "",
+    severityText: level.toUpperCase(),
+    severityNumber: SEVERITY[level] ?? SeverityNumber.UNSPECIFIED,
+    timestamp: Number.isNaN(ts.getTime()) ? new Date() : ts,
+    attributes: logAttributes(line),
   };
 }
 

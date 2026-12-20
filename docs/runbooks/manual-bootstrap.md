@@ -47,6 +47,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-29 | Gateway broker access for SSE (Phase 17 slice 17a, FR-SSE-01): write `/gateway/AMQP_URL` with the seeder's `--references` run, and re-run MB-09 `topic` for the new `svc_gateway` read limits (ADR-0018 L-3) | the 17a dev deploy: without `AMQP_URL` the gateway does not start | Infisical admin, RabbitMQ admin (owner) | **DONE for dev** 2026-12-14: step 1 by the owner (seeder `--references`); verified read-only: `AMQP_URL` is a key of `aegispulse-gateway-secrets`. Step 2 applied by the agent with the owner's go-ahead, admin login from Infisical `/rabbitmq/RABBITMQ_ADMIN_*`: "26 topic permissions applied"; `rabbitmqctl list_topic_permissions -p aegispulse-dev` shows the two `svc_gateway-dev` lines of the generated table. Prod: both steps open |
 | MB-30 | CI capacity on `optiplex-tower` (ADR-0015 addendum 2026-12-15): upgrade `gitlab-runner-build` to `concurrent: 5`, and lower the CPU requests of midpoint, DefectDojo uwsgi, Dependency-Track API and Nextcloud | moving the unit-test jobs to the `aegis-build` runner (pipelines 213–215 failed on the saturated worker) | cluster admin (Helm) | **PARTIAL** 2026-12-15, verified read-only. Done: runner `concurrent = 5`; Dependency-Track API 100m; Nextcloud 25m (owner's value). Not in effect: midpoint revision 12 **failed**, because the upgrade also set limits 1 CPU / 1 Gi, below its 2560 Mi memory request, so revision 11 (500m) still runs. DefectDojo moved to chart 1.9.77 (app 3.6.100) with uwsgi still at 200m. Tower requests are 3760m at rest, enough to proceed; the unit-test jobs are tagged. Pipeline 217: unit-test jobs on the tower, 132–269 s (were 1076–2847 s); a fifth CI pod waits up to about 3 min for CPU until midpoint and DefectDojo are lowered |
 | MB-31 | Build runner helper CPU request 50m (ADR-0015 addendum 2026-12-15, verification) | each `aegis-build` job pod reserved 1000m, not 500m: the helper's request defaulted to its 500m limit; pipeline 221 had two scan pods unschedulable for 10 minutes | cluster admin (Helm) | **DONE** 2026-12-15 (owner; Helm revision 6). Verified read-only: the runner's config map has `helper_cpu_request = "50m"`, and the new runner pod rolled out. The first job pod afterwards had `build req=500m`, `helper req=50m`; pipeline 222 was green on the first try with no `FailedScheduling` |
+| MB-32 | Pod metrics in the AegisPulse OpenObserve org: kubelet pod/container stats and kube-state-metrics restart/termination series for namespaces `aegispulse-dev` and `aegispulse`, shipped to org `aegispulse` (today they reach only the `default` org, or nowhere) | §9.7 alert `aegispulse-pod-restarts` and the Platform dashboard's pod panels (Phase 18 slice 18h) | cluster admin, OpenObserve admin | **OPEN** |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -84,8 +85,11 @@ Follow PROJECT.md §9.3 steps 6–9. The agent prepares the scripts, manifests a
 ### MB-10 alerts: `scripts/observability/load_alerts.py`
 Loads every alert in `deploy/observability/alerts/*.json` once per environment into the shared org `aegispulse` (API identifier `3Mr4ZiEbyNruC13fsaryZw6QUSm`, which is the script's default `--org`):
 - each copy is named `<alert>-<env>`;
-- its PromQL is scoped to that environment: service metrics by `deployment_environment_name` (from `AEGIS_ENV`), broker metrics by `vhost`;
+- its PromQL is scoped to that environment: service metrics (`aegispulse_*`, `http_*`) by `deployment_environment_name` (from `AEGIS_ENV`), broker metrics by `vhost`, pod metrics (`kube_*`) by `namespace`;
+- a log alert (audit chain) is scoped by the records' `env` field, in the logs stream given by `--logs-stream` (default `default`: the services' OTLP logs land there unless the OTLP headers name a stream);
 - alerts go to destination `aegispulse-ntfy-<env>`, which posts to that environment's ntfy topic.
+
+The same run upserts the five dashboards of `deploy/observability/dashboards/` (once for the org, by title); their `env`, `vhost` and `namespace` variables select the environment in the UI.
 
 The UI importer cannot read these files: they hold a list of alerts, and OpenObserve imports one alert at a time.
 
@@ -96,7 +100,7 @@ uv run python -I scripts/observability/load_alerts.py --env dev --ntfy-url https
 ```
 - **Prerequisite:** ntfy, installed in Phase 18 if absent. OpenObserve's SSRF guard resolves the destination host, so it must be publicly resolvable.
 - **Optional:** set `NTFY_TOKEN` in the same shell to add the `Authorization` header.
-- **Exit 3:** an alert whose metric stream has no data yet (for example, before the first deploy) is skipped. Rerun the script later; it is idempotent.
+- **Exit 3:** an alert whose stream has no data yet (for example, before the first deploy, or `aegispulse-pod-restarts` before MB-32) is skipped. Rerun the script later; it is idempotent.
 
 ### MB-11: `scripts/cloudflare/edge.py`
 Use a scoped API token with three permissions:
@@ -209,6 +213,21 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 **Report back:** the seeder's summary line and "MB-29 topic done for dev". Never a value.
 
 **Verify** (agent, read-only): `/gateway/AMQP_URL` exists in AegisPulse Dev (name only); `rabbitmqctl list_topic_permissions -p aegispulse-dev` shows the two `svc_gateway-dev` lines of `packages/contracts/generated/broker/topic-permissions.txt`.
+
+## MB-32 — Pod metrics in the AegisPulse OpenObserve org (Phase 18 slice 18h)
+**Why:** the alert `aegispulse-pod-restarts` and the Platform dashboard read pod metrics from org `aegispulse` (identifier `3Mr4ZiEbyNruC13fsaryZw6QUSm`). Found 2026-12-17, read-only: the cluster collector `openobserve-collector/openobserve-collector-agent` (DaemonSet) sends kubelet stats and pod logs to org `default` only, and kube-state-metrics (`kube-system/kube-state-metrics:8080`) is not shipped to OpenObserve. The services' own logs and metrics already reach org `aegispulse` (slices 18f, 18g).
+
+**What is needed in org `aegispulse`**, only for namespaces `aegispulse-dev` and `aegispulse`:
+- kubelet stats `k8s_pod_cpu_limit_utilization` and `k8s_pod_memory_limit_utilization`, with `k8s_namespace_name` and `k8s_pod_name`;
+- kube-state-metrics `kube_pod_container_status_restarts_total` and `kube_pod_container_status_last_terminated_reason`, with `namespace` and `pod`.
+
+**Suggested way** (your platform, your choice):
+1. Kubelet stats: in the agent collector, a second metrics pipeline with the same `kubeletstats` receiver, a filter that keeps only `k8s.namespace.name` matching `^aegispulse(-dev)?$`, and an `otlphttp` exporter to `http://openobserve-openobserve-standalone.openobserve.svc.cluster.local:5080/api/3Mr4ZiEbyNruC13fsaryZw6QUSm/` with an ingestion credential of org `aegispulse`.
+2. kube-state-metrics: scrape it **once** (one collector replica, not the DaemonSet, or every node would send the same series), keep the two metric names and the two namespaces, and export to the same org.
+
+**Report back:** "MB-32 done", and the metric names as they appear in org `aegispulse` if they differ from the list above. Never a credential.
+
+**After it:** the operator reruns `load_alerts.py` for each environment; it exits 0 instead of 3 once `kube_pod_container_status_restarts_total` has data.
 
 ## MB-28 — ntfy topic and token for notifications (Phase 14; done after Phase 18 installs ntfy)
 **Owner decision, 2026-12-11:** ntfy is self-hosted in the cluster (not the public ntfy.sh server). Phase 18 deploys it with access control on (unknown users denied). This step cannot be done before that deployment exists.

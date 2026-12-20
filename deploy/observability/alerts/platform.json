@@ -1,0 +1,137 @@
+{
+  "$comment": "PROJECT.md §9.7 OpenObserve alerts as code (NFR-07), beside dlq-spike.json. OpenObserve v2 alert definitions, loaded per environment by scripts/observability/load_alerts.py (MB-10), which scopes every metric selector to the environment and points the alert at that environment's ntfy destination. Thresholds and windows are those of §9.7. Local evaluation: make check-alerts.",
+  "alerts": [
+    {
+      "name": "aegispulse-outbox-lag",
+      "description": "Outbox lag: a runtime's oldest unpublished outbox row has been older than 60 s for 5 min. Runbook: docs/runbooks/alerts.md#outbox-lag",
+      "stream_type": "metrics",
+      "stream_name": "aegispulse_outbox_lag_seconds",
+      "is_real_time": false,
+      "query_condition": {
+        "type": "promql",
+        "promql": "max by (service_name) (min_over_time(aegispulse_outbox_lag_seconds[5m]))",
+        "promql_condition": { "column": "value", "operator": ">", "value": 60 }
+      },
+      "trigger_condition": {
+        "period": 5,
+        "operator": ">=",
+        "threshold": 1,
+        "frequency": 1,
+        "frequency_type": "minutes",
+        "silence": 15
+      },
+      "destinations": ["aegispulse-ntfy"],
+      "enabled": true
+    },
+    {
+      "name": "aegispulse-consumer-errors",
+      "description": "Consumer error rate: more than 5% of a queue's deliveries in 5 min went to retry, to the dead-letter queue or back to the queue. Runbook: docs/runbooks/alerts.md#consumer-errors",
+      "stream_type": "metrics",
+      "stream_name": "aegispulse_consumer_processed_total",
+      "is_real_time": false,
+      "query_condition": {
+        "type": "promql",
+        "promql": "sum by (queue) (increase(aegispulse_consumer_processed_total{outcome=~\"retry|dead_letter|requeue\"}[5m])) / sum by (queue) (increase(aegispulse_consumer_processed_total[5m]))",
+        "promql_condition": { "column": "value", "operator": ">", "value": 0.05 }
+      },
+      "trigger_condition": {
+        "period": 5,
+        "operator": ">=",
+        "threshold": 1,
+        "frequency": 1,
+        "frequency_type": "minutes",
+        "silence": 15
+      },
+      "destinations": ["aegispulse-ntfy"],
+      "enabled": true
+    },
+    {
+      "name": "aegispulse-webhook-rejections",
+      "description": "Webhook rejection rate: more than 20% of webhook deliveries in 10 min were rejected (signature, skew, replay, schema, source). Runbook: docs/runbooks/alerts.md#webhook-rejections",
+      "stream_type": "metrics",
+      "stream_name": "aegispulse_webhook_rejected_total",
+      "is_real_time": false,
+      "query_condition": {
+        "type": "promql",
+        "promql": "sum(increase(aegispulse_webhook_rejected_total[10m])) / sum(increase(http_server_request_duration_count{service_name=\"aegispulse-gateway\",http_route=\"/v1/webhooks/:sourceKey\"}[10m]))",
+        "promql_condition": { "column": "value", "operator": ">", "value": 0.2 }
+      },
+      "trigger_condition": {
+        "period": 10,
+        "operator": ">=",
+        "threshold": 1,
+        "frequency": 5,
+        "frequency_type": "minutes",
+        "silence": 30
+      },
+      "destinations": ["aegispulse-ntfy"],
+      "enabled": true
+    },
+    {
+      "name": "aegispulse-api-latency",
+      "description": "API latency: the gateway's p95 over 10 min is above 500 ms (the SSE stream, open for minutes by design, is left out). Runbook: docs/runbooks/alerts.md#api-latency",
+      "stream_type": "metrics",
+      "stream_name": "http_server_request_duration_bucket",
+      "is_real_time": false,
+      "query_condition": {
+        "type": "promql",
+        "promql": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_bucket{service_name=\"aegispulse-gateway\",http_route!=\"/v1/stream\"}[10m])))",
+        "promql_condition": { "column": "value", "operator": ">", "value": 0.5 }
+      },
+      "trigger_condition": {
+        "period": 10,
+        "operator": ">=",
+        "threshold": 1,
+        "frequency": 5,
+        "frequency_type": "minutes",
+        "silence": 30
+      },
+      "destinations": ["aegispulse-ntfy"],
+      "enabled": true
+    },
+    {
+      "name": "aegispulse-archive-failures",
+      "description": "Archive write failures: at least one routed event failed to be archived in 5 min (it is retried, then dead-lettered). Runbook: docs/runbooks/alerts.md#archive-failures",
+      "stream_type": "metrics",
+      "stream_name": "aegispulse_archive_writes_total",
+      "is_real_time": false,
+      "query_condition": {
+        "type": "promql",
+        "promql": "sum(increase(aegispulse_archive_writes_total{outcome=\"failed\"}[5m]))",
+        "promql_condition": { "column": "value", "operator": ">", "value": 0 }
+      },
+      "trigger_condition": {
+        "period": 5,
+        "operator": ">=",
+        "threshold": 1,
+        "frequency": 1,
+        "frequency_type": "minutes",
+        "silence": 15
+      },
+      "destinations": ["aegispulse-ntfy"],
+      "enabled": true
+    },
+    {
+      "name": "aegispulse-pod-restarts",
+      "description": "Pod restarts: a pod's containers restarted more than 3 times in 15 min. Needs kube-state-metrics in this OpenObserve org (MB step in docs/runbooks/manual-bootstrap.md, MB-10). Runbook: docs/runbooks/alerts.md#pod-restarts",
+      "stream_type": "metrics",
+      "stream_name": "kube_pod_container_status_restarts_total",
+      "is_real_time": false,
+      "query_condition": {
+        "type": "promql",
+        "promql": "sum by (pod) (increase(kube_pod_container_status_restarts_total[15m]))",
+        "promql_condition": { "column": "value", "operator": ">", "value": 3 }
+      },
+      "trigger_condition": {
+        "period": 15,
+        "operator": ">=",
+        "threshold": 1,
+        "frequency": 5,
+        "frequency_type": "minutes",
+        "silence": 30
+      },
+      "destinations": ["aegispulse-ntfy"],
+      "enabled": true
+    }
+  ]
+}

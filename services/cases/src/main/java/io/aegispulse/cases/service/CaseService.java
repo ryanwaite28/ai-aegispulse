@@ -7,6 +7,8 @@ import io.aegispulse.cases.domain.CaseStateMachine;
 import io.aegispulse.cases.domain.CaseStatus;
 import io.aegispulse.platform.errors.DomainException;
 import io.aegispulse.platform.ids.UuidV7;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,9 +22,12 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Case lifecycle core (FR-CASE-01/02/03/07). Runs inside the caller's tenant transaction:
@@ -36,6 +41,9 @@ import org.springframework.transaction.annotation.Transactional;
  *       CASE_CONFLICT); transition row + audit entry + case.* outbox events in the same
  *       transaction.
  * </ul>
+ *
+ * <p>Every recorded status (OPEN included) counts {@code aegispulse_case_transitions_total{to}}
+ * once its transaction commits (NFR-07).
  */
 @Service
 public class CaseService {
@@ -47,12 +55,39 @@ public class CaseService {
   private final AuditService audit;
   private final CaseEvents events;
   private final Clock clock;
+  private final @Nullable MeterRegistry meters;
 
-  public CaseService(CaseRepository cases, AuditService audit, CaseEvents events, Clock clock) {
+  public CaseService(
+      CaseRepository cases,
+      AuditService audit,
+      CaseEvents events,
+      Clock clock,
+      ObjectProvider<MeterRegistry> meters) {
     this.cases = cases;
     this.audit = audit;
     this.events = events;
     this.clock = clock;
+    this.meters = meters.getIfAvailable();
+  }
+
+  /** Counts the transition when the surrounding transaction commits (a rollback counts nothing). */
+  private void countAfterCommit(CaseStatus to) {
+    MeterRegistry registry = meters;
+    if (registry == null) {
+      return;
+    }
+    Counter counter =
+        Counter.builder("aegispulse_case_transitions_total")
+            .description("Case status transitions by target status")
+            .tag("to", to.name())
+            .register(registry);
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            counter.increment();
+          }
+        });
   }
 
   public record Opened(CaseRecord caseRow, boolean created) {}
@@ -109,6 +144,7 @@ public class CaseService {
         actor.triggerType(),
         actor.id(),
         opened.version());
+    countAfterCommit(CaseStatus.OPEN);
     audit.append(entry(opened, actor, "CASE_OPENED", null, state(opened), n.modelVersion()));
     events.caseChanged(opened, null);
     CaseRecord enriching =
@@ -193,6 +229,7 @@ public class CaseService {
         throw new DomainException.Conflict(
             "CASE_CONFLICT", "transition already applied concurrently");
       }
+      countAfterCommit(to);
       audit.append(entry(next, actor, "CASE_TRANSITION", state(current), state(next), null));
       events.caseChanged(next, current.status());
       return next;

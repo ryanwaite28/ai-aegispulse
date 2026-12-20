@@ -25,6 +25,7 @@ import { expireAt } from "../domain/retention.js";
 import type { ArchivedEvent, ArchiveRepository, Tier } from "../db/archive.repository.js";
 import type { MongoOutboxRepository } from "../db/outbox.repository.js";
 import { classificationFinalized, restrictedOrCriticalNotice, scanRequested } from "./events.js";
+import { classificationStages } from "./metrics.js";
 
 export interface ScanRequest {
   readonly tenantId: string;
@@ -69,6 +70,7 @@ export class AiScanService {
   private readonly outcomes = getMeter().createCounter("aegispulse_ai_scans_total", {
     description: "Stage 2 scan requests by outcome",
   });
+  private readonly stages = classificationStages();
 
   constructor(private readonly deps: AiScanDeps) {
     this.now = deps.now ?? ((): Date => new Date());
@@ -176,6 +178,8 @@ export class AiScanService {
       }),
     );
     if (!done) return "skipped"; // another result or an override got there first
+    if (scan !== undefined)
+      this.stages.add(1, { stage: "AI_SCANNER", source: next.classification.classification_source });
     this.deps.logger.info(
       {
         tenantId: next.tenantId,

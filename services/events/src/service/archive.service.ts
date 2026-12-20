@@ -19,6 +19,7 @@ import { expireAt } from "../domain/retention.js";
 import { isDuplicateKey, type ArchiveRepository, type ArchivedEvent, type Tier } from "../db/archive.repository.js";
 import type { MongoOutboxRepository } from "../db/outbox.repository.js";
 import { classificationFinalized, scanRequested } from "./events.js";
+import { classificationStages } from "./metrics.js";
 
 export interface TenantRetentionPort {
   /** retentionDays from the registry (kit cache); the default (400) for tenantless envelopes. */
@@ -58,12 +59,27 @@ export class ArchiveService {
     description: "Stage 1 rule classification time per event (FR-CLS-01 budget p95 ≤ 5 ms)",
     unit: "s",
   });
+  private readonly writes = getMeter().createCounter("aegispulse_archive_writes_total", {
+    description: "Archive deliveries by outcome: archived, duplicate, replay, failed (NFR-07)",
+  });
+  private readonly stages = classificationStages();
 
   constructor(private readonly deps: ArchiveDeps) {
     this.now = deps.now ?? ((): Date => new Date());
   }
 
   async archiveEvent(envelope: CanonicalEnvelope, delivery: DeliveryMeta): Promise<ArchiveOutcome> {
+    try {
+      const outcome = await this.archive(envelope, delivery);
+      this.writes.add(1, { outcome });
+      return outcome;
+    } catch (error: unknown) {
+      this.writes.add(1, { outcome: "failed" });
+      throw error;
+    }
+  }
+
+  private async archive(envelope: CanonicalEnvelope, delivery: DeliveryMeta): Promise<ArchiveOutcome> {
     const archivedAt = this.now();
     if (delivery.replayJob !== undefined) {
       const found = await this.deps.archive.recordReplay(
@@ -166,6 +182,7 @@ export class ArchiveService {
       throw error;
     });
     if (!inserted) return "duplicate";
+    this.stages.add(1, { stage: "RULES", source: doc.classification.classification_source });
     this.deps.logger.info(
       {
         eventId: doc.eventId,

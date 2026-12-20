@@ -246,7 +246,26 @@ export function createAmqpClient(options: AmqpClientOptions): AegisAmqpClient {
     },
   });
   IDENTITY.set(client, connectionUser(options.url));
+  if (consumes.length > 0) observeBacklog(client, consumes);
   return client;
+}
+
+/**
+ * NFR-07 `aegispulse_consumer_lag_messages{queue}`: messages waiting in each consumed queue (not yet delivered), read
+ * with a passive queue check on every metric collection. Nothing is observed while the client is not ready.
+ */
+function observeBacklog(client: AegisAmqpClient, queues: readonly WorkQueueName[]): void {
+  const gauge = getMeter().createObservableGauge("aegispulse_consumer_lag_messages", {
+    description: "Messages ready in a consumed queue, waiting for this runtime",
+  });
+  gauge.addCallback(async (result) => {
+    const channel = client.state === "ready" ? client.getChannel() : null;
+    if (channel === null) return;
+    for (const queue of queues) {
+      const ok = await channel.checkQueue(queue).catch(() => undefined);
+      if (ok !== undefined) result.observe(ok.messageCount, { queue });
+    }
+  });
 }
 
 /** Readiness check (NFR-11 d): connected, channels open, topology verified, consumers attached. */

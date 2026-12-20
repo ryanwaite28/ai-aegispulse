@@ -15,6 +15,7 @@ from typing import Protocol
 
 from aegis_platform.errors import ErrorDetail, ValidationFailedError
 from aegis_platform.logging import get_logger
+from aegis_platform.telemetry import timed_inference
 from aegis_risk.domain import iforest_v1
 from aegis_risk.domain.fx import FxTable
 from aegis_risk.domain.heuristic_v1 import MODEL_VERSION, Inputs, Score, counterparty_seen_within_30d, score
@@ -97,11 +98,11 @@ class ScoringService:
             demo_mode=i.demo_mode,
             demo_scenario=i.demo_scenario,
         )
-        result = score(inputs)
-        model_version = MODEL_VERSION
-        if self._anomaly_model is not None:
-            result = iforest_v1.combine(result, inputs, self._anomaly_model)
-            model_version = self._anomaly_model.version
+        model_version = MODEL_VERSION if self._anomaly_model is None else self._anomaly_model.version
+        with timed_inference(model_version):
+            result = score(inputs)
+            if self._anomaly_model is not None:
+                result = iforest_v1.combine(result, inputs, self._anomaly_model)
         self._log.info(
             "transaction.scored",
             tenantId=i.tenant_id,

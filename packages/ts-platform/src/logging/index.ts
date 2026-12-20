@@ -1,6 +1,8 @@
 // Structured JSON logger (NFR-07): pino on stdout with the mandatory fields
 // ts, level, service, version, env, traceId, spanId, correlationId, tenantId, eventId, msg,
 // plus a redaction list so secrets, raw bodies, file contents and credentials never reach the log.
+// Each line, as written after redaction, is also handed to the log forwarder when telemetry installed one (OTLP logs
+// to OpenObserve, NFR-07); stdout stays the primary sink.
 import { trace } from "@opentelemetry/api";
 import { pino, type DestinationStream, type Logger as PinoLogger } from "pino";
 import { getContext } from "./context.js";
@@ -58,6 +60,41 @@ export const DEFAULT_REDACT_PATHS: readonly string[] = [
 
 export const REDACTED = "[REDACTED]";
 
+/** A redacted log line, parsed. */
+export type LogLine = Readonly<Record<string, unknown>>;
+
+let forwarder: ((line: LogLine) => void) | undefined;
+
+/** Installed by startTelemetry; `undefined` stops forwarding. */
+export function setLogForwarder(next: ((line: LogLine) => void) | undefined): void {
+  forwarder = next;
+}
+
+const forwardStream: DestinationStream = {
+  write(line: string): void {
+    const forward = forwarder;
+    if (forward === undefined) return;
+    try {
+      forward(JSON.parse(line) as LogLine);
+    } catch {
+      // A forwarding failure must never break the service or its stdout log.
+    }
+  },
+};
+
+/** Fields every record carries as OTLP attributes: all but ts, level and msg; nested values as JSON text. */
+export function logAttributes(line: LogLine): Record<string, string | number | boolean> {
+  const attributes: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(line)) {
+    if (key === "ts" || key === "level" || key === "msg" || value === null || value === undefined) continue;
+    attributes[key] =
+      typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+        ? value
+        : JSON.stringify(value);
+  }
+  return attributes;
+}
+
 export function createLogger(options: LoggerOptions): Logger {
   return pino(
     {
@@ -82,7 +119,10 @@ export function createLogger(options: LoggerOptions): Logger {
         return fields;
       },
     },
-    options.destination,
+    pino.multistream([
+      { level: "trace", stream: options.destination ?? pino.destination(1) },
+      { level: "trace", stream: forwardStream },
+    ]),
   );
 }
 

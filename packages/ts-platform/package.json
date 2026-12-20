@@ -2,7 +2,7 @@
   "name": "@aegispulse/ts-platform",
   "version": "0.1.0",
   "private": true,
-  "description": "Node shared platform kit (PROJECT.md §6.1): config, logging, telemetry, errors, http-client, auth, amqp, outbox, health, idempotency. No business logic.",
+  "description": "Node shared platform kit (PROJECT.md \u00a76.1): config, logging, telemetry, errors, http-client, auth, amqp, outbox, health, idempotency. No business logic.",
   "type": "module",
   "exports": {
     "./config": {
@@ -84,12 +84,14 @@
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/context-async-hooks": "3.1.1",
     "@opentelemetry/core": "3.1.1",
+    "@opentelemetry/exporter-logs-otlp-http": "0.301.2",
     "@opentelemetry/exporter-metrics-otlp-http": "0.301.2",
     "@opentelemetry/exporter-trace-otlp-http": "0.301.2",
     "@opentelemetry/instrumentation": "0.301.2",
     "@opentelemetry/instrumentation-http": "0.301.2",
     "@opentelemetry/instrumentation-undici": "0.35.1",
     "@opentelemetry/resources": "3.1.1",
+    "@opentelemetry/sdk-logs": "3.1.1",
     "@opentelemetry/sdk-metrics": "3.1.1",
     "@opentelemetry/sdk-trace": "3.1.1",
     "@opentelemetry/semantic-conventions": "1.45.0",

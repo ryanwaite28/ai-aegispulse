@@ -12,6 +12,8 @@ import io.aegispulse.cases.service.AuditService;
 import io.aegispulse.cases.service.CaseService;
 import io.aegispulse.platform.db.TenantScope;
 import io.aegispulse.platform.errors.DomainException;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -123,6 +125,7 @@ class CasesIT {
   @Autowired PlatformTransactionManager tx;
   @Autowired TenantScope scope;
   @Autowired CaseService cases;
+  @Autowired MeterRegistry meters;
   @Autowired AuditService audit;
   @Autowired AuditRepository auditRepo;
   @Autowired io.aegispulse.cases.service.AuditLogService auditLog;
@@ -206,6 +209,11 @@ class CasesIT {
                 throw e instanceof RuntimeException re ? re : new IllegalStateException(e);
               }
             }));
+  }
+
+  double transitionsTo(String status) {
+    Counter counter = meters.find("aegispulse_case_transitions_total").tag("to", status).counter();
+    return counter == null ? 0 : counter.count();
   }
 
   long count(UUID tenant, String sql, Object... params) {
@@ -475,6 +483,17 @@ class CasesIT {
                         tenant, caseId, CaseStatus.POLICY_EVALUATED, "bad", Actor.SYSTEM, null)))
         .isInstanceOfSatisfying(
             DomainException.class, e -> assertThat(e.code()).isEqualTo("CASE_INVALID_TRANSITION"));
+    // NFR-07: aegispulse_case_transitions_total{to} counts a transition once its transaction
+    // commits: a rolled-back one and a duplicate key count nothing.
+    double enrichingBefore = transitionsTo("ENRICHING");
+    new TransactionTemplate(tx)
+        .executeWithoutResult(s -> {
+          scope.apply(tenant);
+          cases.transition(
+              tenant, caseId, CaseStatus.ENRICHING, "reeval:rolled-back", Actor.SYSTEM, null);
+          s.setRollbackOnly();
+        });
+    assertThat(transitionsTo("ENRICHING")).isEqualTo(enrichingBefore);
     var reopened =
         inTenant(
             tenant,
@@ -488,6 +507,8 @@ class CasesIT {
                 cases.transition(
                     tenant, caseId, CaseStatus.ENRICHING, "reeval:1", Actor.SYSTEM, null));
     assertThat(again.version()).isEqualTo(reopened.version()).isEqualTo(4);
+    assertThat(transitionsTo("ENRICHING")).isEqualTo(enrichingBefore + 1);
+    assertThat(transitionsTo("OPEN")).isPositive();
     assertThat(count(tenant, "SELECT count(*) FROM cases.audit_log WHERE tenant_id = ?", tenant))
         .isEqualTo(6);
     assertChainValid(tenant);

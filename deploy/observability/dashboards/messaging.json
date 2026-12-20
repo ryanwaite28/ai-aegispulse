@@ -1,0 +1,321 @@
+{
+  "$comment": "PROJECT.md \u00a79.7 dashboard as code (NFR-07), OpenObserve v5 dashboard format (checked against OpenObserve v1.1.2). Loaded with scripts/observability/load_dashboards.py; the env, vhost and namespace variables select the environment.",
+  "version": 5,
+  "title": "AegisPulse \u2014 Messaging",
+  "description": "Queue depth, consumer lag, retries and dead letters (\u00a79.7)",
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Default",
+      "panels": [
+        {
+          "id": "Panel_ID1",
+          "type": "line",
+          "title": "Consumer lag by queue (messages ready)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "max by (queue) (aegispulse_consumer_lag_messages{deployment_environment_name=\"$env\"})",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_consumer_lag_messages",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{queue}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 9,
+            "i": 1
+          }
+        },
+        {
+          "id": "Panel_ID2",
+          "type": "line",
+          "title": "Deliveries/s by queue and outcome",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (queue, outcome) (rate(aegispulse_consumer_processed_total{deployment_environment_name=\"$env\"}[5m]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_consumer_processed_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{queue} {outcome}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 9,
+            "i": 2
+          }
+        },
+        {
+          "id": "Panel_ID3",
+          "type": "line",
+          "title": "Retries and dead letters by queue (5 min)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (queue, outcome) (increase(aegispulse_consumer_processed_total{deployment_environment_name=\"$env\",outcome=~\"retry|dead_letter|requeue\"}[5m]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_consumer_processed_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{queue} {outcome}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 9,
+            "w": 12,
+            "h": 9,
+            "i": 3
+          }
+        },
+        {
+          "id": "Panel_ID4",
+          "type": "line",
+          "title": "Dead letters recorded (1 h)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum(increase(aegispulse_dead_letters_recorded_total{deployment_environment_name=\"$env\"}[1h]))",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_dead_letters_recorded_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "dead letters"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 9,
+            "w": 12,
+            "h": 9,
+            "i": 4
+          }
+        },
+        {
+          "id": "Panel_ID5",
+          "type": "line",
+          "title": "Outbox lag by runtime (s)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "seconds"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "max by (service_name) (aegispulse_outbox_lag_seconds{deployment_environment_name=\"$env\"})",
+              "customQuery": true,
+              "fields": {
+                "stream": "aegispulse_outbox_lag_seconds",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{service_name}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 18,
+            "w": 12,
+            "h": 9,
+            "i": 5
+          }
+        },
+        {
+          "id": "Panel_ID6",
+          "type": "line",
+          "title": "Queue depth by queue (broker)",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "decimals": 2,
+            "unit": "default"
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "max by (queue) (rabbitmq_queue_messages_ready{vhost=\"$vhost\"})",
+              "customQuery": true,
+              "fields": {
+                "stream": "rabbitmq_queue_messages_ready",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{queue}"
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 18,
+            "w": 12,
+            "h": 9,
+            "i": 6
+          }
+        }
+      ]
+    }
+  ],
+  "variables": {
+    "list": [
+      {
+        "type": "custom",
+        "name": "env",
+        "label": "Environment",
+        "value": "dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "dev",
+            "value": "dev",
+            "selected": true
+          },
+          {
+            "label": "prod",
+            "value": "prod"
+          },
+          {
+            "label": "local",
+            "value": "local"
+          }
+        ]
+      },
+      {
+        "type": "custom",
+        "name": "vhost",
+        "label": "RabbitMQ vhost",
+        "value": "aegispulse-dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "aegispulse-dev",
+            "value": "aegispulse-dev",
+            "selected": true
+          },
+          {
+            "label": "aegispulse-prod",
+            "value": "aegispulse-prod"
+          },
+          {
+            "label": "aegispulse-local",
+            "value": "aegispulse-local"
+          }
+        ]
+      },
+      {
+        "type": "custom",
+        "name": "namespace",
+        "label": "Namespace",
+        "value": "aegispulse-dev",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "aegispulse-dev",
+            "value": "aegispulse-dev",
+            "selected": true
+          },
+          {
+            "label": "aegispulse",
+            "value": "aegispulse"
+          }
+        ]
+      }
+    ],
+    "showDynamicFilters": false
+  }
+}

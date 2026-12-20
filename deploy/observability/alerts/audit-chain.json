@@ -1,0 +1,26 @@
+{
+  "$comment": "PROJECT.md §9.7 'audit chain failure (log match)', FR-AUD-03. A SQL alert over the services' OTLP logs (NFR-07): cases logs 'audit.chain.broken' (ERROR) when a chain does not verify. load_alerts.py fills {env} and {logs_stream}; a log alert without the env filter is refused. Local evaluation: make check-alerts.",
+  "alerts": [
+    {
+      "name": "aegispulse-audit-chain",
+      "description": "Audit chain failure: cases logged audit.chain.broken (a tenant's keyed audit chain did not verify). Possible tampering. Runbook: docs/runbooks/alerts.md#audit-chain",
+      "stream_type": "logs",
+      "stream_name": "{logs_stream}",
+      "is_real_time": false,
+      "query_condition": {
+        "type": "sql",
+        "sql": "SELECT _timestamp, service_name, tenantid FROM \"{logs_stream}\" WHERE env = '{env}' AND service_name = 'aegispulse-cases' AND body = 'audit.chain.broken'"
+      },
+      "trigger_condition": {
+        "period": 15,
+        "operator": ">=",
+        "threshold": 1,
+        "frequency": 5,
+        "frequency_type": "minutes",
+        "silence": 60
+      },
+      "destinations": ["aegispulse-ntfy"],
+      "enabled": true
+    }
+  ]
+}

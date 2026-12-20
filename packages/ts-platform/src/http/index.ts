@@ -8,7 +8,8 @@ import { HttpRateLimitedError, HttpStatusError } from "../http-client/index.js";
 import { DomainError, PermanentError, PoisonMessageError, TransientError, describeError } from "../errors/index.js";
 import type { HealthRegistry } from "../health/index.js";
 import { getContext, runWithContext, type Logger, type RequestTrace } from "../logging/index.js";
-import { trace } from "@opentelemetry/api";
+import { context, trace } from "@opentelemetry/api";
+import { getRPCMetadata, RPCType } from "@opentelemetry/core";
 
 const CORRELATION = /^corr-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
@@ -155,6 +156,10 @@ export function createHttpServer(options: HttpServerOptions): HttpServer {
 
   const traces = new WeakMap<object, RequestTrace>();
   app.addHook("onRequest", (request, reply, done) => {
+    // NFR-07: the route template (not the path) becomes http.route on the server span and on http_server_duration.
+    const rpc = getRPCMetadata(context.active());
+    const route = request.routeOptions.url;
+    if (rpc?.type === RPCType.HTTP && route !== undefined) rpc.route = route;
     const inbound = request.headers["x-correlation-id"];
     const correlationId = typeof inbound === "string" && CORRELATION.test(inbound) ? inbound : `corr-${randomUUID()}`;
     void reply.header("x-correlation-id", correlationId).header("x-request-id", request.id);

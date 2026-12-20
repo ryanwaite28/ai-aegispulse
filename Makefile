@@ -126,7 +126,7 @@ eval-suites: ## FR-EVAL-04 adversarial + idempotency suites against the compose 
 	scripts/dev/test-e2e.sh security/webhooks-golden.spec.ts e2e/idempotency.e2e.test.ts --reporter=default --reporter=json --outputFile.json=$(CURDIR)/eval/reports/suites.json
 
 # ---------------------------------------------------------------- runtime helpers
-.PHONY: dev images demo demo-webhook demo-upload demo-dlq demo-mvp check-dlq-alert chaos trigger k3d-up k3d-smoke k3d-down env-sleep env-wake env-reset
+.PHONY: dev images demo demo-webhook demo-upload demo-dlq demo-mvp check-dlq-alert check-alerts chaos trigger k3d-up k3d-smoke k3d-down env-sleep env-wake env-reset
 dev: ## Run one service natively with hot reload against the compose stack (SERVICE=name; Ctrl-C restores the container)
 	@test -n "$(SERVICE)" || { echo "usage: make dev SERVICE=<name>" >&2; exit 2; }
 	@scripts/dev/dev-service.sh $(SERVICE)
@@ -141,6 +141,9 @@ demo-mvp: ## Phase 8 exit demo: transaction burst → ESCALATED case → audit v
 demo-dlq: ## Phase 7 demo: ClamAV stopped → retries 1s/5s/30s → DLQ registry → restart → replay → VALIDATED (make seed first)
 	@scripts/demo/dlq-demo.sh
 check-dlq-alert: ## FR-MSG-04 local equivalent: evaluate the dlq-spike alerts against local OpenObserve + broker (exit 1 = firing)
+	@uv run python scripts/dev/dlq_alert_check.py --only aegispulse-dlq-
+
+check-alerts: ## §9.7 local equivalent: evaluate every alert in deploy/observability/alerts (exit 1 = firing, 2 = a query failed)
 	@uv run python scripts/dev/dlq_alert_check.py
 demo-webhook: ## Phase 4 demo: signed webhook → 202 → event on aegispulse.ingress (make up + make seed first)
 	@scripts/demo/webhook-demo.sh

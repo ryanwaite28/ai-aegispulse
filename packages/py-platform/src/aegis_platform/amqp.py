@@ -20,6 +20,7 @@ from typing import Any
 import aio_pika
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractQueue, AbstractRobustConnection
 from opentelemetry import trace
+from opentelemetry.metrics import CallbackOptions, Observation
 
 from aegis_contracts.envelope.canonical_envelope_v1_schema import CanonicalEnvelope
 from aegis_contracts.topology import (
@@ -52,6 +53,9 @@ from aegis_platform.producers import (
 from aegis_platform.telemetry import extract_trace_context, inject_trace_headers, meter, tracer
 
 log = get_logger(__name__)
+
+#: How often a consuming client reads its queues' backlog for ``aegispulse_consumer_lag_messages`` (NFR-07).
+BACKLOG_POLL_S = 15.0
 
 RETRY_COUNT = "x-retry-count"
 TENANT = "x-aegis-tenant"
@@ -150,6 +154,35 @@ class AmqpClient:
         self._processed = meter().create_counter(
             "aegispulse_consumer_processed_total", description="Consumer deliveries by queue and outcome"
         )
+        self._backlog: dict[str, int] = {}
+        self._backlog_task: asyncio.Task[None] | None = None
+        if self._consumes:
+            meter().create_observable_gauge(
+                "aegispulse_consumer_lag_messages",
+                callbacks=[self._observe_backlog],
+                description="Messages ready in a consumed queue, waiting for this runtime",
+            )
+
+    def _observe_backlog(self, _options: CallbackOptions) -> list[Observation]:
+        return [Observation(count, {"queue": queue}) for queue, count in self._backlog.items()]
+
+    async def _poll_backlog(self) -> None:
+        """Passive declares (message counts) of the consumed queues every BACKLOG_POLL_S; a failed read keeps no
+        stale value."""
+        while True:
+            for amqp_queue, _ in list(self._consumers):
+                try:
+                    declared = await amqp_queue.declare()
+                except Exception:  # noqa: BLE001
+                    # A missing sample is the honest result while the broker cannot answer.
+                    self._backlog.pop(amqp_queue.name, None)
+                    continue
+                count = declared.message_count
+                if count is None:
+                    self._backlog.pop(amqp_queue.name, None)
+                else:
+                    self._backlog[amqp_queue.name] = count
+            await asyncio.sleep(BACKLOG_POLL_S)
 
     @property
     def is_ready(self) -> bool:
@@ -252,6 +285,8 @@ class AmqpClient:
 
         tag = await amqp_queue.consume(on_message, no_ack=False)
         self._consumers.append((amqp_queue, tag))
+        if self._backlog_task is None:
+            self._backlog_task = asyncio.create_task(self._poll_backlog())
 
     async def _handle(
         self, queue_policy: QueuePolicy, handler: EnvelopeHandler, message: AbstractIncomingMessage
@@ -381,6 +416,9 @@ class AmqpClient:
         self._processed.add(1, {"queue": queue.value, "outcome": outcome})
 
     async def stop_consuming(self) -> None:
+        if self._backlog_task is not None:
+            self._backlog_task.cancel()
+            self._backlog_task = None
         for amqp_queue, tag in self._consumers:
             with contextlib.suppress(Exception):
                 await amqp_queue.cancel(tag)

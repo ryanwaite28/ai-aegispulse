@@ -92,6 +92,11 @@ public final class AegisJsonFormatter implements StructuredLogFormatter<ILogging
 
   @Override
   public String format(ILoggingEvent event) {
+    return writer.writeToString(fields(event)) + "\n";
+  }
+
+  /** The line's fields, already redacted: what stdout gets and what is forwarded over OTLP. */
+  public Map<String, @Nullable Object> fields(ILoggingEvent event) {
     Map<String, @Nullable Object> line = new LinkedHashMap<>();
     line.put("ts", Instant.ofEpochMilli(event.getTimeStamp()).toString());
     line.put("level", event.getLevel().toString().toLowerCase(Locale.ROOT));
@@ -127,6 +132,6 @@ public final class AegisJsonFormatter implements StructuredLogFormatter<ILogging
     if (error != null) {
       line.put("err", error.getClassName() + ": " + error.getMessage());
     }
-    return writer.writeToString(line) + "\n";
+    return line;
   }
 }
