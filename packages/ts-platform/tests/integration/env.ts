@@ -271,12 +271,16 @@ export async function startMongo(): Promise<MongoEnv> {
   const container = await new MongoDBContainer("mongo:8.0.38").withStartupTimeout(120_000).start();
   // The module initiates the replica set through a Docker health check. The CI container runtime does not run
   // health checks, so initiate it here as well; on Docker this finds the set already initiated.
-  const init = await container.exec([
-    "mongosh",
-    "--quiet",
-    "--eval",
-    "try { rs.status(); } catch (e) { rs.initiate(); } while (!db.hello().isWritablePrimary) { sleep(100); }",
-  ]);
+  // Without health checks the container also counts as started before mongod listens (pipeline 242: ECONNREFUSED),
+  // so a refused connection is retried for up to 60 s; any other failure is final.
+  const script =
+    "try { rs.status(); } catch (e) { rs.initiate(); } while (!db.hello().isWritablePrimary) { sleep(100); }";
+  const deadline = Date.now() + 60_000;
+  let init = await container.exec(["mongosh", "--quiet", "--eval", script]);
+  while (init.exitCode !== 0 && init.output.includes("ECONNREFUSED") && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    init = await container.exec(["mongosh", "--quiet", "--eval", script]);
+  }
   if (init.exitCode !== 0) throw new Error(`mongo replica set init failed: ${init.output}`);
   const base = container.getConnectionString();
   return {

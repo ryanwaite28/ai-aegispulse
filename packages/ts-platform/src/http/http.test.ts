@@ -122,7 +122,8 @@ describe("FR-AUTH-06 actingAs trace", () => {
       route: "/v1/things/:id",
       status: 200,
     });
-    expect(JSON.stringify(acting[0])).not.toContain("abc"); // the route template, not the URL
+    // The route template, not the URL (a bare "abc" also matched random hex ids, pipeline 242).
+    expect(JSON.stringify(acting[0])).not.toContain("/v1/things/abc");
   });
 
   it("FR-AUTH-06 a tenant role on its own tenant leaves no actingAs line", async () => {
