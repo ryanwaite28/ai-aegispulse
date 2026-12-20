@@ -27,6 +27,11 @@ max_min="${ZAP_MAX_SCAN_MIN:-12}"
 # responses with 503 pages and reported injection on whatever it was testing (pipelines 155-159). The scan now stays
 # under the limit (ZAP network add-on rate-limit rule; option names verified against the pinned image).
 max_rps="${ZAP_MAX_RPS:-16}"
+# JVM heap, fixed below the job's memory limit (aegis-build runner: 4 GiB). zap.sh sizes the heap at 1/4 of memory but
+# reads only the cgroup v1 limit; on the cgroup v2 nodes (Ubuntu 26.04) it took the host's ~31 GiB and set -Xmx ~7.8 GiB,
+# so the heap could outgrow the pod and the active scan was OOM-killed (pipeline 243, exit 137). zap.sh takes an
+# -Xmx argument as an override; the packaged scans pass -z tokens through to it.
+heap="-Xmx${ZAP_HEAP_MB:-2560}m"
 wrk=/zap/wrk # the packaged scans read the rules file from, and write reports to, this directory
 mkdir -p "$wrk" ci-out/zap
 cp ci/zap-rules.tsv "$wrk/rules.tsv"
@@ -43,7 +48,7 @@ scan() { # scan <label> <script> <args...>: ZAP exits 0 clean, 1 FAIL rule, 2 WA
   if [[ $code -gt 2 ]]; then echo "zap: $label scan error (exit $code)" >&2; exit 1; fi
 }
 echo "zap [$env]: passive baseline of $console"
-scan baseline /zap/zap-baseline.py -t "$console" -c rules.tsv -J baseline.json -x baseline.xml -I -m 3
+scan baseline /zap/zap-baseline.py -t "$console" -c rules.tsv -J baseline.json -x baseline.xml -I -m 3 -z "$heap"
 reports=(baseline)
 if [[ "$env" == dev ]]; then
   reports+=(api)
@@ -64,7 +69,7 @@ if [[ "$env" == dev ]]; then
   echo "zap [$env]: authenticated API scan of $api (OpenAPI, active, max ${max_min} min, max ${max_rps} requests/s)"
   ZAP_AUTH_HEADER=Authorization ZAP_AUTH_HEADER_VALUE="Bearer $(cat "$token_file")" ZAP_AUTH_HEADER_SITE="${api#https://}" \
     scan api /zap/zap-api-scan.py -t openapi.json -f openapi -c rules.tsv -J api.json -x api.xml -I \
-    -z "-config scanner.maxScanDurationInMins=$max_min $rate_limit"
+    -z "$heap -config scanner.maxScanDurationInMins=$max_min $rate_limit"
 fi
 json=()
 for r in "${reports[@]}"; do cp "$wrk/$r.json" "$wrk/$r.xml" ci-out/zap/; json+=("ci-out/zap/$r.json"); done
