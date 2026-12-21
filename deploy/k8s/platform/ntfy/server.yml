@@ -13,6 +13,8 @@ enable-reservations: false
 attachment-cache-dir: "" # attachments off: alerts carry ids, severities and console links only (FR-NOTIF-01)
 web-root: "/"
 log-format: "json"
+# Keep the default INFO level. DEBUG logs every request path with its query string, and the web app sends its login
+# token as ?auth= on WebSocket subscriptions (seen 2026-12-21): a debug log holds live access tokens.
 # iOS instant delivery (owner's phone is an iPhone, MB-28 2026-12-21): for each message ntfy sends ntfy.sh a poll
 # request keyed by the SHA-256 of the topic URL, with no message content; the app then fetches the message from this
 # server with the owner's login. Needs egress to 443 (network policy).
