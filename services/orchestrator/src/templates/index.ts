@@ -20,7 +20,9 @@ export const TEMPLATES: Readonly<Record<TemplateId, Template>> = {
     vars: ["caseId", "caseNumber", "type", "entityName", "policyScore"],
   },
   "N-02": {
-    title: "Event classified RESTRICTED/CRITICAL",
+    // Fixed titles carry no values; it fires on either condition, so the title says "or" (owner report 2026-12-21:
+    // "RESTRICTED/CRITICAL" over a CONFIDENTIAL/CRITICAL body read as restricted data).
+    title: "Event classified RESTRICTED or CRITICAL",
     body: "Event {eventType} from {source} classified {sensitivity}/{finalSeverity}. {consoleUrl}/events/{eventId}",
     vars: ["eventId", "eventType", "source", "sensitivity", "finalSeverity"],
   },

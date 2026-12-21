@@ -54,7 +54,7 @@ describe("notification templates (FR-NOTIF-02)", () => {
     expect(TEMPLATE_IDS.map((id) => TEMPLATES[id].title)).toMatchInlineSnapshot(`
       [
         "Critical case escalated",
-        "Event classified RESTRICTED/CRITICAL",
+        "Event classified RESTRICTED or CRITICAL",
         "File quarantined",
         "Dead-letter spike",
         "Connector auto-paused",

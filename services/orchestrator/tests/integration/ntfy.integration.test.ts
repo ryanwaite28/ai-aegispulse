@@ -84,7 +84,7 @@ describe("notification dispatch against ntfy (FR-NOTIF-01)", () => {
     expect(await messages("it-single")).toEqual([
       expect.objectContaining({
         topic: "it-single",
-        title: "Event classified RESTRICTED/CRITICAL",
+        title: "Event classified RESTRICTED or CRITICAL",
         message:
           "Event external.regulatory.published from connector:sec-press classified CONFIDENTIAL/CRITICAL. https://console.example.org/events/0b9f6c1e-aaaa-4bbb-8ccc-ddddeeeeffff",
         priority: 5,
