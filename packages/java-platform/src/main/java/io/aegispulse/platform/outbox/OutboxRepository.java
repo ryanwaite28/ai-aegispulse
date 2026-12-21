@@ -3,9 +3,11 @@ package io.aegispulse.platform.outbox;
 import io.aegispulse.contracts.envelope.CanonicalEnvelope;
 import io.aegispulse.platform.db.SqlIdentifiers;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -17,9 +19,24 @@ public final class OutboxRepository {
   public static final int MAX_ATTEMPTS = 20;
   public static final int MAX_BACKOFF_SECONDS = 300;
 
-  /** A claimed PENDING row. */
+  private static final TypeReference<Map<String, String>> TRACE_CONTEXT = new TypeReference<>() {};
+
+  /**
+   * A claimed PENDING row; {@code traceContext} is the enqueuing transaction's W3C trace context
+   * (NFR-07), null for rows written before it was stored or by untraced callers.
+   */
   public record Row(
-      UUID id, UUID eventId, @Nullable UUID tenantId, OutboxMessage message, int attempts) {}
+      UUID id,
+      UUID eventId,
+      @Nullable UUID tenantId,
+      OutboxMessage message,
+      int attempts,
+      @Nullable Map<String, String> traceContext) {
+    public Row(
+        UUID id, UUID eventId, @Nullable UUID tenantId, OutboxMessage message, int attempts) {
+      this(id, eventId, tenantId, message, attempts, null);
+    }
+  }
 
   private final JdbcClient jdbc;
   private final JsonMapper json;
@@ -45,21 +62,24 @@ public final class OutboxRepository {
         jdbc.sql(
                 "INSERT INTO "
                     + table
-                    + " (tenant_id, event_id, exchange, routing_key, envelope)"
-                    + " VALUES (:tenant::uuid, :event::uuid, :exchange, :routingKey, :envelope::jsonb)"
+                    + " (tenant_id, event_id, exchange, routing_key, envelope, trace_context)"
+                    + " VALUES (:tenant::uuid, :event::uuid, :exchange, :routingKey, :envelope::jsonb,"
+                    + " :traceContext::jsonb)"
                     + " ON CONFLICT (event_id) DO NOTHING")
             .param("tenant", e.tenantId())
             .param("event", e.eventId())
             .param("exchange", message.exchange())
             .param("routingKey", message.routingKey())
             .param("envelope", json.writeValueAsString(e))
+            .param("traceContext", traceContextJson())
             .update();
     return rows == 1;
   }
 
   public List<Row> claimBatch(int limit) {
     return jdbc.sql(
-            "SELECT id, event_id, tenant_id, exchange, routing_key, envelope::text AS envelope, attempts FROM "
+            "SELECT id, event_id, tenant_id, exchange, routing_key, envelope::text AS envelope, attempts,"
+                + " trace_context::text AS trace_context FROM "
                 + table
                 + " WHERE status = 'PENDING' AND available_at <= now() ORDER BY available_at LIMIT ?"
                 + " FOR UPDATE SKIP LOCKED")
@@ -73,8 +93,18 @@ public final class OutboxRepository {
                     rs.getString("exchange"),
                     rs.getString("routing_key"),
                     json.readValue(rs.getString("envelope"), CanonicalEnvelope.class)),
-                rs.getInt("attempts")))
+                rs.getInt("attempts"),
+                traceContext(rs.getString("trace_context"))))
         .list();
+  }
+
+  private @Nullable String traceContextJson() {
+    Map<String, String> captured = OutboxTrace.capture();
+    return captured == null ? null : json.writeValueAsString(captured);
+  }
+
+  private @Nullable Map<String, String> traceContext(@Nullable String raw) {
+    return raw == null ? null : json.readValue(raw, TRACE_CONTEXT);
   }
 
   public void markSent(List<UUID> ids) {

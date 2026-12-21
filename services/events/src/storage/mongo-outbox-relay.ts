@@ -1,7 +1,8 @@
 // Publishes the Mongo outbox (ADR-0004) with publisher confirms through the kit's EnvelopePublisher. One entry at a
 // time via an atomic claim with a lease, so several replicas can run it; failures back off exponentially (≤ 60 s).
-// Delivery is at-least-once: consumers dedupe by eventId (NFR-02).
-import type { EnvelopePublisher } from "@aegispulse/ts-platform/outbox";
+// Delivery is at-least-once: consumers dedupe by eventId (NFR-02). Each entry is published in a PRODUCER span that
+// continues the trace of the transaction that enqueued it (NFR-07).
+import { publishInTrace, type EnvelopePublisher } from "@aegispulse/ts-platform/outbox";
 import { describeError } from "@aegispulse/ts-platform/errors";
 import type { Logger } from "@aegispulse/ts-platform/logging";
 import { getMeter } from "@aegispulse/ts-platform/telemetry";
@@ -50,11 +51,15 @@ export class MongoOutboxRelay {
       const doc = await this.o.repository.claim(now(), this.o.leaseMs ?? 30_000);
       if (doc === null) break;
       try {
-        await this.o.publisher.publishEnvelope({
-          exchange: doc.exchange,
-          routingKey: doc.routingKey,
-          envelope: doc.envelope,
-        });
+        await publishInTrace(
+          { routingKey: doc.routingKey, eventId: doc.eventId, traceContext: doc.traceContext ?? null },
+          () =>
+            this.o.publisher.publishEnvelope({
+              exchange: doc.exchange,
+              routingKey: doc.routingKey,
+              envelope: doc.envelope,
+            }),
+        );
         await this.o.repository.markSent(doc.eventId, now());
         sent += 1;
       } catch (error: unknown) {

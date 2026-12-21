@@ -76,7 +76,11 @@ public final class OutboxRelay implements SmartLifecycle {
             List<UUID> sent = new ArrayList<>();
             for (OutboxRepository.Row row : rows) {
               try {
-                publisher.publish(row.message());
+                OutboxTrace.publishInTrace(
+                    row.message().routingKey(),
+                    row.eventId().toString(),
+                    row.traceContext(),
+                    () -> publisher.publish(row.message()));
                 sent.add(row.id());
               } catch (RuntimeException e) {
                 String reason = ConsumerFailure.describe(e);
@@ -111,7 +115,8 @@ public final class OutboxRelay implements SmartLifecycle {
   /**
    * Polls run under a valid but unsampled parent, so the agent's parent-based sampler drops the
    * JDBC/AMQP spans of idle polling (4 polls/s per service would otherwise flood the trace store).
-   * Real request traces are unaffected.
+   * Real request traces are unaffected: a row that stored its enqueuing trace context is published
+   * in a PRODUCER span continuing that trace (NFR-07, {@link OutboxTrace}).
    */
   static Context quietContext() {
     ThreadLocalRandom random = ThreadLocalRandom.current();

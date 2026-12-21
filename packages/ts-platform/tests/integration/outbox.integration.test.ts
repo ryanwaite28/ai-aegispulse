@@ -181,6 +181,7 @@ describe("OutboxRepository + OutboxRelay (PROJECT.md §6.6)", () => {
           routingKey: "file.uploaded",
           envelope,
           attempts: 19,
+          traceContext: null,
         },
         "x",
       ),

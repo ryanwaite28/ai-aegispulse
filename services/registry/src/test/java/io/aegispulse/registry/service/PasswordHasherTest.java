@@ -23,6 +23,21 @@ class PasswordHasherTest {
   }
 
   @Test
+  void FR_TEN_04_hashesWrittenByPassword4jStillVerify() {
+    // Written by password4j 1.8.4 (the hasher before 2026-12-21) with the same parameters.
+    String legacy =
+        "$argon2id$v=19$m=65536,t=3,p=1$Z7j6z1x2+w1u77gPi0VNqw$"
+            + "jKOykmbHtkGfUz8c8q1TSCrLv8BRl2DkKH4at2gSspY";
+    assertThat(hasher.verify("violet-Harbor-71-quartz!", legacy)).isTrue();
+    assertThat(hasher.verify("violet-Harbor-71-quartz?", legacy)).isFalse();
+  }
+
+  @Test
+  void FR_TEN_04_malformedStoredHashDoesNotVerify() {
+    assertThat(hasher.verify("violet-Harbor-71-quartz!", "not-a-phc-string")).isFalse();
+  }
+
+  @Test
   void FR_TEN_04_concurrentHashingIsBoundedSoBurstsCannotExhaustTheHeap() throws Exception {
     AtomicInteger running = new AtomicInteger();
     AtomicInteger peak = new AtomicInteger();

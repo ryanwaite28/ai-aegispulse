@@ -12,7 +12,8 @@ val otelAgent: Configuration by configurations.creating { isTransitive = false }
 dependencies {
     implementation(project(":java-platform"))
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
-    implementation(libs.password4j) // Argon2id (FR-TEN-04, §6.8)
+    implementation("org.springframework.security:spring-security-crypto") // Argon2PasswordEncoder (FR-TEN-04, §6.8)
+    implementation(libs.bcprov) // its Argon2id generator
     implementation(libs.nbvcxz) // zxcvbn-equivalent password strength (FR-TEN-04)
     otelAgent(libs.otel.javaagent)
 

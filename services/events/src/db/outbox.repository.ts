@@ -2,7 +2,7 @@
 // change and published by MongoOutboxRelay. Unique {eventId}; TTL on sentAt (7 d).
 import type { ClientSession, Collection, Db } from "mongodb";
 import type { ExchangeName } from "@aegispulse/contracts/generated/ts/topology.ts";
-import type { OutboxMessage } from "@aegispulse/ts-platform/outbox";
+import { captureTraceContext, type OutboxMessage, type TraceContext } from "@aegispulse/ts-platform/outbox";
 
 export interface OutboxDoc {
   eventId: string;
@@ -15,6 +15,8 @@ export interface OutboxDoc {
   claimedUntil: Date | null;
   sentAt: Date | null;
   lastError: string | null;
+  /** NFR-07: traceparent/tracestate of the enqueuing transaction; absent on entries written before it existed. */
+  traceContext?: TraceContext | null;
 }
 
 export class MongoOutboxRepository {
@@ -37,6 +39,7 @@ export class MongoOutboxRepository {
         claimedUntil: null,
         sentAt: null,
         lastError: null,
+        traceContext: captureTraceContext(),
       },
       { session },
     );

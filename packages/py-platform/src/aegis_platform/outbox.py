@@ -2,6 +2,9 @@
 
 ``enqueue`` joins the caller's transaction; the relay claims due rows with FOR UPDATE SKIP LOCKED, publishes with
 confirms, and marks SENT or backs off (2^n s, cap 5 min, FAILED after 20 attempts).
+
+NFR-07: ``enqueue`` stores the W3C trace context of the enqueuing transaction (``trace_context``); the relay publishes
+each row inside a PRODUCER span with that parent, so consumers continue the request's trace.
 """
 
 import asyncio
@@ -12,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from opentelemetry.metrics import Observation
+from opentelemetry.trace import SpanKind
 from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
@@ -20,7 +24,7 @@ from aegis_platform.db import qualified, transaction
 from aegis_platform.envelope import encode_envelope, event_id, uuid_str
 from aegis_platform.errors import describe_error
 from aegis_platform.logging import get_logger
-from aegis_platform.telemetry import meter
+from aegis_platform.telemetry import extract_trace_context, inject_trace_headers, meter, tracer
 
 MAX_ATTEMPTS = 20
 MAX_BACKOFF_S = 300
@@ -44,6 +48,14 @@ class OutboxRow:
     event_id: uuid.UUID
     message: OutboxMessage
     attempts: int
+    trace_context: dict[str, str] | None = None
+
+
+def capture_trace_context() -> dict[str, str] | None:
+    """The current trace context as stored headers, or None when there is none to continue."""
+    headers: dict[str, str] = {}
+    inject_trace_headers(headers)
+    return headers if "traceparent" in headers else None
 
 
 def backoff_seconds(attempts: int) -> int:
@@ -61,17 +73,24 @@ class OutboxRepository:
         e = message.envelope
         cur = await conn.execute(
             sql.SQL(
-                "INSERT INTO {} (tenant_id, event_id, exchange, routing_key, envelope) "
-                "VALUES (%s, %s, %s, %s, %s::jsonb) ON CONFLICT (event_id) DO NOTHING"
+                "INSERT INTO {} (tenant_id, event_id, exchange, routing_key, envelope, trace_context) "
+                "VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb) ON CONFLICT (event_id) DO NOTHING"
             ).format(self._table),
-            (uuid_str(e.tenantId), event_id(e), message.exchange, message.routing_key, encode_envelope(e).decode()),
+            (
+                uuid_str(e.tenantId),
+                event_id(e),
+                message.exchange,
+                message.routing_key,
+                encode_envelope(e).decode(),
+                _json_or_none(capture_trace_context()),
+            ),
         )
         return cur.rowcount == 1
 
     async def claim_batch(self, conn: AsyncConnection, limit: int = 100) -> list[OutboxRow]:
         cur = await conn.execute(
             sql.SQL(
-                "SELECT id, event_id, exchange, routing_key, envelope::text, attempts FROM {} "
+                "SELECT id, event_id, exchange, routing_key, envelope::text, attempts, trace_context::text FROM {} "
                 "WHERE status = 'PENDING' AND available_at <= now() "
                 "ORDER BY available_at LIMIT %s FOR UPDATE SKIP LOCKED"
             ).format(self._table),
@@ -79,7 +98,13 @@ class OutboxRepository:
         )
         rows = await cur.fetchall()
         return [
-            OutboxRow(r[0], r[1], OutboxMessage(r[2], r[3], CanonicalEnvelope.model_validate(json.loads(r[4]))), r[5])
+            OutboxRow(
+                r[0],
+                r[1],
+                OutboxMessage(r[2], r[3], CanonicalEnvelope.model_validate(json.loads(r[4]))),
+                r[5],
+                _trace_context(r[6]),
+            )
             for r in rows
         ]
 
@@ -123,6 +148,31 @@ class OutboxRepository:
         return max(0.0, row[0]) if row is not None and row[0] is not None else 0.0
 
 
+def _json_or_none(value: dict[str, str] | None) -> str | None:
+    return None if value is None else json.dumps(value)
+
+
+def _trace_context(raw: str | None) -> dict[str, str] | None:
+    if raw is None:
+        return None
+    loaded = json.loads(raw)
+    if not isinstance(loaded, dict):
+        return None
+    return {str(k): v for k, v in loaded.items() if isinstance(v, str)}
+
+
+async def publish_in_trace(row: OutboxRow, publish: Publisher) -> None:
+    """Publish one row in a PRODUCER span continuing the enqueuing transaction's trace (none stored: a new trace)."""
+    parent = None if row.trace_context is None else extract_trace_context(row.trace_context)
+    with tracer().start_as_current_span(
+        f"{row.message.routing_key} publish",
+        context=parent,
+        kind=SpanKind.PRODUCER,
+        attributes={"messaging.system": "rabbitmq", "messaging.message.id": str(row.event_id)},
+    ):
+        await publish(row.message)
+
+
 class OutboxRelay:
     """Polls every ``interval_s``; ``stop()`` finishes the in-flight batch (NFR-11).
 
@@ -161,7 +211,7 @@ class OutboxRelay:
     async def run_once(self) -> int:
         async with self._lock, transaction(self._pool) as conn:
             rows = await self._repo.claim_batch(conn, self._batch)
-            results = await asyncio.gather(*(self._publish(r.message) for r in rows), return_exceptions=True)
+            results = await asyncio.gather(*(publish_in_trace(r, self._publish) for r in rows), return_exceptions=True)
             sent: list[uuid.UUID] = []
             for row, result in zip(rows, results, strict=True):
                 if not isinstance(result, BaseException):

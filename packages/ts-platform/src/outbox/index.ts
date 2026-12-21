@@ -3,11 +3,14 @@
 // - The relay polls every 250 ms: SELECT … FOR UPDATE SKIP LOCKED LIMIT 100 of due PENDING rows, publishes each with
 //   publisher confirms, marks SENT; failures back off (available_at = now() + 2^attempts s, cap 5 min) and become
 //   FAILED after 20 attempts. SENT rows are purged after 7 days. aegispulse_outbox_lag_seconds = age of oldest PENDING.
+// - NFR-07: enqueue() stores the W3C trace context of the enqueuing transaction (trace_context); the relay publishes
+//   each row inside a PRODUCER span whose parent is that context, so the consumers continue the request's trace
+//   instead of starting one per relay poll.
 import type { CanonicalEnvelope } from "@aegispulse/contracts/generated/ts/envelope.ts";
 import type { ExchangeName } from "@aegispulse/contracts/generated/ts/topology.ts";
 import { describeError } from "../errors/index.js";
 import type { Logger } from "../logging/index.js";
-import { getMeter } from "../telemetry/index.js";
+import { extractTraceContext, getMeter, injectTraceHeaders, SpanKind, withSpan } from "../telemetry/index.js";
 import { quoteSchema, withTransaction, type SqlExecutor, type SqlPool } from "./sql.js";
 
 export * from "./sql.js";
@@ -30,6 +33,20 @@ export interface OutboxRow {
   readonly routingKey: string;
   readonly envelope: CanonicalEnvelope;
   readonly attempts: number;
+  /** traceparent/tracestate of the enqueuing transaction; null for rows written before V-trace_context or untraced. */
+  readonly traceContext: TraceContext | null;
+}
+
+/** The W3C trace context headers stored with an outbox row (NFR-07). */
+export type TraceContext = Readonly<Record<string, string>>;
+
+/** The active trace context as stored headers, or null when there is none to continue. */
+export function captureTraceContext(): TraceContext | null {
+  const headers: Record<string, unknown> = {};
+  injectTraceHeaders(headers);
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) if (typeof value === "string") out[key] = value;
+  return out["traceparent"] === undefined ? null : out;
 }
 
 interface OutboxDbRow {
@@ -40,6 +57,7 @@ interface OutboxDbRow {
   routing_key: string;
   envelope: CanonicalEnvelope;
   attempts: number;
+  trace_context: TraceContext | null;
 }
 
 /** Backoff after a failed attempt (attempts counts the failure just recorded). */
@@ -60,8 +78,8 @@ export class OutboxRepository {
       throw new TypeError(`routing key ${message.routingKey} must equal eventType ${message.envelope.eventType}`);
     }
     const res = await tx.query(
-      `INSERT INTO ${this.table} (tenant_id, event_id, exchange, routing_key, envelope)
-       VALUES ($1, $2, $3, $4, $5::jsonb)
+      `INSERT INTO ${this.table} (tenant_id, event_id, exchange, routing_key, envelope, trace_context)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)
        ON CONFLICT (event_id) DO NOTHING`,
       [
         message.envelope.tenantId,
@@ -69,6 +87,7 @@ export class OutboxRepository {
         message.exchange,
         message.routingKey,
         JSON.stringify(message.envelope),
+        nullableJson(captureTraceContext()),
       ],
     );
     return (res.rowCount ?? 0) === 1;
@@ -77,7 +96,7 @@ export class OutboxRepository {
   /** Locks up to `limit` due PENDING rows; other relay replicas skip them (SKIP LOCKED). */
   async claimBatch(tx: SqlExecutor, limit = 100): Promise<OutboxRow[]> {
     const res = await tx.query<OutboxDbRow>(
-      `SELECT id, event_id, tenant_id, exchange, routing_key, envelope, attempts
+      `SELECT id, event_id, tenant_id, exchange, routing_key, envelope, attempts, trace_context
          FROM ${this.table}
         WHERE status = 'PENDING' AND available_at <= now()
         ORDER BY available_at
@@ -93,6 +112,7 @@ export class OutboxRepository {
       routingKey: r.routing_key,
       envelope: r.envelope,
       attempts: r.attempts,
+      traceContext: r.trace_context,
     }));
   }
 
@@ -135,6 +155,29 @@ export class OutboxRepository {
     const lag = res.rows[0]?.lag;
     return lag === null || lag === undefined ? 0 : Math.max(0, Number(lag));
   }
+}
+
+function nullableJson(value: TraceContext | null): string | null {
+  return value === null ? null : JSON.stringify(value);
+}
+
+/**
+ * Publishes one row in a PRODUCER span that continues the enqueuing transaction's trace (NFR-07). A row without a
+ * stored context (older rows, untraced callers) is published in a span of its own, as before.
+ */
+export function publishInTrace<T>(
+  row: { readonly routingKey: string; readonly eventId: string; readonly traceContext: TraceContext | null },
+  publish: () => Promise<T>,
+): Promise<T> {
+  return withSpan(
+    `${row.routingKey} publish`,
+    {
+      kind: SpanKind.PRODUCER,
+      attributes: { "messaging.system": "rabbitmq", "messaging.message.id": row.eventId },
+      ...(row.traceContext === null ? {} : { parent: extractTraceContext(row.traceContext) }),
+    },
+    publish,
+  );
 }
 
 /** What the relay needs from the broker: a confirmed publish (amqp/ AmqpPublisher implements it). */
@@ -201,7 +244,9 @@ export class OutboxRelay {
       if (rows.length === 0) return 0;
       const results = await Promise.allSettled(
         rows.map((row) =>
-          publisher.publishEnvelope({ exchange: row.exchange, routingKey: row.routingKey, envelope: row.envelope }),
+          publishInTrace(row, () =>
+            publisher.publishEnvelope({ exchange: row.exchange, routingKey: row.routingKey, envelope: row.envelope }),
+          ),
         ),
       );
       const sent: string[] = [];
