@@ -101,6 +101,12 @@ spec:
                 secretKeyRef:
                   name: aegispulse-orchestrator-secrets
                   key: SERVICE_CLIENT_SECRET
+            - name: NTFY_TOKEN # FR-NOTIF-01 publisher token (MB-28); optional: without NTFY_URL nothing is sent
+              valueFrom:
+                secretKeyRef:
+                  name: aegispulse-orchestrator-secrets
+                  key: NTFY_TOKEN
+                  optional: true
           resources:
             requests:
               cpu: 50m

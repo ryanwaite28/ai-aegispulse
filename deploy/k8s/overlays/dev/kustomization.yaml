@@ -101,6 +101,15 @@ patches:
         value: aegispulse-objects.rmwhs-dev.space
   # Phase 9b: every InfisicalSecret reads environment `dev` into this namespace, authenticating with the
   # aegispulse-operator-dev Universal Auth credentials Secret that MB-08 writes into the namespace.
+  # FR-NOTIF-01 (ADR-0029, MB-28 done for dev 2026-12-21): the in-cluster ntfy and the dev topic.
+  - target: { kind: ConfigMap, name: aegispulse-orchestrator-config }
+    patch: |-
+      - op: add
+        path: /data/NTFY_URL
+        value: http://ntfy.ntfy.svc.cluster.local
+      - op: add
+        path: /data/NTFY_TOPIC
+        value: aegispulse-alerts-dev
   - target: { kind: InfisicalSecret }
     patch: |-
       - op: replace

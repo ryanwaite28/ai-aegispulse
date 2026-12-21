@@ -134,7 +134,7 @@ spec:
 ---
 # Who may reach ntfy: the ingress (the phone, through the Cloudflare Tunnel), the orchestrators of both environments
 # (FR-NOTIF-01), OpenObserve (alert destinations, §9.7) and Uptime Kuma (monitor notifications). ntfy itself calls
-# nothing but DNS (no upstream server, no attachments, no SMTP).
+# DNS and, for iOS instant delivery, the upstream ntfy.sh on 443 (no attachments, no SMTP).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -177,3 +177,17 @@ spec:
       ports:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+              - 0.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 443

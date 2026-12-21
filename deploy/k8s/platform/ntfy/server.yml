@@ -13,5 +13,7 @@ enable-reservations: false
 attachment-cache-dir: "" # attachments off: alerts carry ids, severities and console links only (FR-NOTIF-01)
 web-root: "/"
 log-format: "json"
-# upstream-base-url (iOS instant delivery through ntfy.sh) stays unset: it sends a hash of each topic to an external
-# service. Android receives instantly without it. Decide in MB-28 if the subscribed phone is an iPhone.
+# iOS instant delivery (owner's phone is an iPhone, MB-28 2026-12-21): for each message ntfy sends ntfy.sh a poll
+# request keyed by the SHA-256 of the topic URL, with no message content; the app then fetches the message from this
+# server with the owner's login. Needs egress to 443 (network policy).
+upstream-base-url: "https://ntfy.sh"

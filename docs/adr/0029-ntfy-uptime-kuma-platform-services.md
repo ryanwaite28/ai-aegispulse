@@ -13,11 +13,11 @@
 We will run ntfy and Uptime Kuma as **cluster platform services**, like OpenObserve and RabbitMQ: one instance each, shared by dev and prod and separated by topic and token, in their own namespaces `ntfy` and `uptime-kuma`.
 - Manifests live in `deploy/k8s/platform/{ntfy,uptime-kuma}/` (Kustomize, images pinned by digest). The operator installs them with `deploy/bootstrap/40-alerting-platform.sh` (MB-33), not the app pipeline, because they are not part of an environment.
 - Both keep SQLite on a `local-path` volume, so both are pinned to the storage node (ADR-0015) with `Recreate` rollouts. Pods run non-root with a read-only root filesystem, no capabilities, and the `restricted` Pod Security level on both namespaces.
-- **ntfy access control:** `auth-default-access: deny-all`, sign-up off, reservations off, attachments off. MB-28 creates one write-only publisher user and token per environment, limited to that environment's topic, and one owner subscriber login. `upstream-base-url` (iOS relay through ntfy.sh) stays unset unless the owner's phone needs it.
+- **ntfy access control:** `auth-default-access: deny-all`, sign-up off, reservations off, attachments off. MB-28 creates one write-only publisher user and token per environment, limited to that environment's topic, and one owner subscriber login. `upstream-base-url: https://ntfy.sh` is set, because the owner's phone is an iPhone (2026-12-21). For each message, ntfy.sh receives a poll request keyed by the SHA-256 of the topic URL, with no message content. ntfy's egress is DNS plus public 443 for that.
 - **Uptime Kuma access control:** its own admin login. The first-run setup is completed through a port-forward before the public route exists.
 - **Reachability:**
   - The public hostnames go through the same Cloudflare Tunnel and `nginx-external`. ntfy is public so the phone can subscribe, and Uptime Kuma so its UI can be reached.
-  - ntfy admits only the ingress, OpenObserve, Uptime Kuma and the orchestrator pods of `aegispulse-dev` and `aegispulse`, on 8080. Its only egress is DNS.
+  - ntfy admits only the ingress, OpenObserve, Uptime Kuma and the orchestrator pods of `aegispulse-dev` and `aegispulse`, on 8080. Its egress is DNS and public 443, the latter for the iOS upstream only.
   - Uptime Kuma's egress is limited to DNS, ntfy, the two AegisPulse namespaces (internal `/readyz` monitors) and public 443.
   - The orchestrator gains egress to ntfy and calls `http://ntfy.ntfy.svc.cluster.local` inside the cluster.
 - Uptime Kuma publishes no official Helm chart, so the §12 line "Uptime Kuma uses its official Helm chart" is replaced by plain manifests.
