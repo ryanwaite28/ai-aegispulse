@@ -41,11 +41,19 @@ public final class OutboxRepository {
   private final JdbcClient jdbc;
   private final JsonMapper json;
   private final String table;
+  private final String claimSql;
 
   public OutboxRepository(JdbcClient jdbc, JsonMapper json, String schema) {
     this.jdbc = jdbc;
     this.json = json;
     this.table = SqlIdentifiers.table(schema, "outbox_events");
+    // Built once from the validated identifier; nothing request-derived reaches the SQL text.
+    this.claimSql =
+        "SELECT id, event_id, tenant_id, exchange, routing_key, envelope::text AS envelope, attempts,"
+            + " trace_context::text AS trace_context FROM "
+            + table
+            + " WHERE status = 'PENDING' AND available_at <= now() ORDER BY available_at LIMIT ?"
+            + " FOR UPDATE SKIP LOCKED";
   }
 
   public static int backoffSeconds(int attempts) {
@@ -77,12 +85,7 @@ public final class OutboxRepository {
   }
 
   public List<Row> claimBatch(int limit) {
-    return jdbc.sql(
-            "SELECT id, event_id, tenant_id, exchange, routing_key, envelope::text AS envelope, attempts,"
-                + " trace_context::text AS trace_context FROM "
-                + table
-                + " WHERE status = 'PENDING' AND available_at <= now() ORDER BY available_at LIMIT ?"
-                + " FOR UPDATE SKIP LOCKED")
+    return jdbc.sql(claimSql)
         .param(limit)
         .query((rs, n) ->
             new Row(

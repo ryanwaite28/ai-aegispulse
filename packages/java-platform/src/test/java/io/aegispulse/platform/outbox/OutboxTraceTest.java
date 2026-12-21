@@ -67,7 +67,7 @@ class OutboxTraceTest {
     assertThat(OutboxTrace.capture(otel)).isNull();
     Span request = otel.getTracer("test").spanBuilder("request").startSpan();
     Map<String, String> captured;
-    try (Scope ignored = request.makeCurrent()) {
+    try (Scope _ = request.makeCurrent()) {
       captured = OutboxTrace.capture(otel);
     } finally {
       request.end();
@@ -80,7 +80,7 @@ class OutboxTraceTest {
   void publishesAStoredRowInAProducerSpanContinuingTheEnqueuingTrace_NFR_07() {
     Span request = otel.getTracer("test").spanBuilder("POST /v1/cases").startSpan();
     Map<String, String> stored;
-    try (Scope ignored = request.makeCurrent()) {
+    try (Scope _ = request.makeCurrent()) {
       stored = OutboxTrace.capture(otel);
     } finally {
       request.end();

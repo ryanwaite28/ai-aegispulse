@@ -90,7 +90,7 @@ final class OutboxTrace {
             .setAttribute("messaging.system", "rabbitmq")
             .setAttribute("messaging.message.id", eventId)
             .startSpan();
-    try (Scope ignored = span.makeCurrent()) {
+    try (Scope _ = span.makeCurrent()) {
       publish.run();
     } catch (RuntimeException e) {
       span.recordException(e);
