@@ -80,6 +80,25 @@ public class EntityRepository {
         .update();
   }
 
+  /**
+   * Id, name and type of one tenant's entities (FR-NOTIF-02); RLS applies and the tenant is also
+   * named.
+   */
+  public List<NameRow> namesByIds(UUID tenantId, List<UUID> ids) {
+    return jdbc.sql(
+            "SELECT id, name, entity_type FROM registry.entities"
+                + " WHERE tenant_id = ? AND id = ANY(?::uuid[]) ORDER BY id")
+        .params(tenantId, ids.stream().map(UUID::toString).toArray(String[]::new))
+        .query((rs, n) ->
+            new NameRow(
+                rs.getObject("id", UUID.class),
+                rs.getString("name"),
+                Entity.Type.valueOf(rs.getString("entity_type"))))
+        .list();
+  }
+
+  public record NameRow(UUID id, String name, Entity.Type type) {}
+
   public Optional<Entity> findById(UUID id) {
     return jdbc.sql(SELECT + " WHERE e.id = ?").param(id).query(EntityRepository::map).optional();
   }

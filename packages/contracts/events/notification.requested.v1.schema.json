@@ -44,7 +44,11 @@
         "properties": {
           "vars": {
             "type": "object",
-            "required": ["caseId", "caseNumber", "type", "entityName", "policyScore"],
+            "required": ["caseId", "caseNumber", "type", "policyScore"],
+            "anyOf": [
+              { "properties": { "entityId": true }, "required": ["entityId"] },
+              { "properties": { "entityName": true }, "required": ["entityName"] }
+            ],
             "additionalProperties": false,
             "properties": {
               "caseId": {
@@ -58,11 +62,15 @@
               "type": {
                 "$ref": "_shared.v1.schema.json#/$defs/caseType"
               },
+              "entityId": {
+                "$ref": "../envelope/canonical-envelope.v1.schema.json#/$defs/uuid",
+                "description": "The case's first primary entity. The dispatcher puts its display name in the push (registry.getEntityNames; never a person's name) and falls back to the id."
+              },
               "entityName": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "Tracked entity display name (organization, not a person's PII)."
+                "description": "Deprecated: producers send entityId. Accepted from producers that predate it; used only when no name can be looked up."
               },
               "policyScore": {
                 "type": "integer",

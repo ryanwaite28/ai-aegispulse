@@ -96,12 +96,7 @@ public class PolicyEvaluationService {
             "N-01",
             "CRITICAL",
             "case-escalated:" + caseId + ":" + revision,
-            Map.of(
-                "caseId", caseId.toString(),
-                "caseNumber", done.caseNumber(),
-                "type", done.caseType(),
-                "entityName", entities.isEmpty() ? "n/a" : entities.getFirst(),
-                "policyScore", r.score()));
+            n01Vars(caseId, done.caseNumber(), done.caseType(), entities, r.score()));
       }
     }
     log.atInfo()
@@ -113,5 +108,24 @@ public class PolicyEvaluationService {
         .addKeyValue("severity", r.severity())
         .log("case.policy.evaluated");
     return done;
+  }
+
+  /**
+   * N-01 variables (FR-NOTIF-02): the first primary entity's id; the dispatcher puts the entity's
+   * display name in the push. A case without an entity says so in {@code entityName}.
+   */
+  static Map<String, Object> n01Vars(
+      UUID caseId, String caseNumber, String caseType, List<String> entities, int policyScore) {
+    return Map.of(
+        "caseId",
+        caseId.toString(),
+        "caseNumber",
+        caseNumber,
+        "type",
+        caseType,
+        entities.isEmpty() ? "entityName" : "entityId",
+        entities.isEmpty() ? "no entity" : entities.getFirst(),
+        "policyScore",
+        policyScore);
   }
 }

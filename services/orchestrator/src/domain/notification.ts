@@ -29,6 +29,8 @@ export interface Push {
 
 export class InvalidNotificationError extends Error {}
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The payload as a request, or InvalidNotificationError naming what is wrong (never the values). */
@@ -52,6 +54,22 @@ export function requestOf(payload: unknown): NotificationRequest {
       throw new InvalidNotificationError(`vars.${name} is missing or not a scalar`);
     }
     flat[name] = value;
+  }
+  const lookup = TEMPLATES[templateId as TemplateId].lookup;
+  if (lookup !== undefined) {
+    const id = vars[lookup.from];
+    const name = vars[lookup.name];
+    if (id !== undefined && !(typeof id === "string" && UUID.test(id))) {
+      throw new InvalidNotificationError(`vars.${lookup.from} is not a uuid`);
+    }
+    if (name !== undefined && typeof name !== "string") {
+      throw new InvalidNotificationError(`vars.${lookup.name} is not a string`);
+    }
+    if (id === undefined && name === undefined) {
+      throw new InvalidNotificationError(`vars.${lookup.from} is missing`);
+    }
+    if (typeof id === "string") flat[lookup.from] = id;
+    if (typeof name === "string") flat[lookup.name] = name;
   }
   return {
     templateId: templateId as TemplateId,
@@ -78,11 +96,18 @@ function clean(value: string | number): string {
   return printable.replace(/ {2,}/g, " ").trim().slice(0, MAX_VALUE_LENGTH);
 }
 
-/** `consoleUrl` comes from configuration, never from the request: a link in a push always leads to the console. */
-export function render(request: NotificationRequest, consoleUrl: string): Push {
+/**
+ * `consoleUrl` comes from configuration, never from the request: a link in a push always leads to the console.
+ * `lookedUp` is the display name the dispatcher found for the template's lookup, if any.
+ */
+export function render(request: NotificationRequest, consoleUrl: string, lookedUp?: string): Push {
   const template = TEMPLATES[request.templateId];
   const values: Record<string, string> = { consoleUrl: consoleUrl.replace(/\/+$/, "") };
   for (const name of template.vars) values[name] = clean(request.vars[name] ?? "");
+  if (template.lookup !== undefined) {
+    const { name, from } = template.lookup;
+    values[name] = clean(lookedUp ?? request.vars[name] ?? request.vars[from] ?? "");
+  }
   // A single pass over the template: a value that itself looks like "{caseId}" is not expanded.
   const message = template.body.replace(/\{([A-Za-z]+)\}/g, (whole, name: string) => values[name] ?? whole);
   return {

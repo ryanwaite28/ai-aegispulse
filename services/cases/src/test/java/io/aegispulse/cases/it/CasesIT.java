@@ -407,6 +407,16 @@ class CasesIT {
                     + " AND envelope->'payload'->>'templateId' = 'N-01'",
                 tenant))
         .isEqualTo(1);
+    // FR-NOTIF-02: the entity goes as its id; the dispatcher looks up a name a push may carry.
+    assertThat(
+            count(
+                tenant,
+                "SELECT count(*) FROM cases.outbox_events WHERE tenant_id = ?"
+                    + " AND envelope->'payload'->>'templateId' = 'N-01'"
+                    + " AND jsonb_exists(envelope->'payload'->'vars', 'entityId')"
+                    + " AND NOT jsonb_exists(envelope->'payload'->'vars', 'entityName')",
+                tenant))
+        .isEqualTo(1);
     assertThat(again.data().get("severity")).isNull(); // the evaluation view, not a case view
     // A losing racer must not leave its own evidence behind: one RISK_EVALUATION row, and it points
     // at the

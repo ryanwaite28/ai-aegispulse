@@ -134,6 +134,74 @@ describe("notification dispatch (FR-NOTIF-01)", () => {
   });
 });
 
+describe("N-01 entity name lookup (FR-NOTIF-02)", () => {
+  const ENTITY = "5d2a8c1e-3f4b-4c6d-8e9f-0a1b2c3d4e5f";
+  const escalated = (vars: Record<string, string | number>): CanonicalEnvelope =>
+    envelope({
+      templateId: "N-01",
+      severity: "CRITICAL",
+      notificationKey: `case-escalated:${String(vars["caseId"])}:1`,
+      vars: { caseNumber: "AP-2026-000001", type: "TRANSACTION_RISK", policyScore: 85, ...vars },
+    });
+  function withNames(displayName: (tenantId: string, entityId: string) => Promise<string | undefined>): {
+    dispatch: NotificationDispatch;
+    sent: Push[];
+    asked: string[];
+  } {
+    const sent: Push[] = [];
+    const asked: string[] = [];
+    const dispatch = new NotificationDispatch({
+      push: { publish: (push) => (sent.push(push), Promise.resolve()) },
+      names: {
+        displayName: (tenantId, entityId) => {
+          asked.push(`${tenantId}/${entityId}`);
+          return displayName(tenantId, entityId);
+        },
+      },
+      consoleUrl: "https://console.example.org",
+      logger,
+    });
+    return { dispatch, sent, asked };
+  }
+
+  it("FR-NOTIF-02 the push names the entity the registry names, asked within the event's tenant", async () => {
+    const { dispatch, sent, asked } = withNames(() => Promise.resolve("Acme Holdings Inc"));
+    await dispatch.run(escalated({ caseId: "c1", entityId: ENTITY }));
+    expect(asked).toEqual([`t/${ENTITY}`]);
+    expect(sent[0]?.message).toBe(
+      "AegisPulse ⚠ CRITICAL case AP-2026-000001 (TRANSACTION_RISK) for Acme Holdings Inc — policy score 85. https://console.example.org/cases/c1",
+    );
+  });
+
+  it("FR-NOTIF-02 no name a push may carry (a person, a counterparty, unknown) or a failed lookup: the id, and the push still goes out", async () => {
+    for (const lookup of [() => Promise.resolve(undefined), () => Promise.reject(new Error("registry down"))]) {
+      const { dispatch, sent } = withNames(lookup);
+      await expect(dispatch.run(escalated({ caseId: "c2", entityId: ENTITY }))).resolves.toBe("pushed");
+      expect(sent[0]?.message).toContain(`for ${ENTITY} — policy score 85`);
+    }
+    expect(logged).not.toContain("registry down");
+  });
+
+  it("FR-NOTIF-02 a producer that predates the lookup still sends entityName; a duplicate is not looked up again", async () => {
+    const { dispatch, sent, asked } = withNames(() => Promise.resolve("never asked"));
+    await dispatch.run(escalated({ caseId: "c3", entityName: "Globex Clearing" }));
+    expect(asked).toEqual([]);
+    expect(sent[0]?.message).toContain("for Globex Clearing — policy score 85");
+    const again = withNames(() => Promise.resolve("Acme Holdings Inc"));
+    await again.dispatch.run(escalated({ caseId: "c4", entityId: ENTITY }));
+    await again.dispatch.run(escalated({ caseId: "c4", entityId: ENTITY }));
+    expect(again.asked).toHaveLength(1);
+  });
+
+  it("FR-NOTIF-02 neither entityId nor entityName, or an entityId that is not a uuid, is a poison message", async () => {
+    const { dispatch } = withNames(() => Promise.resolve("x"));
+    await expect(dispatch.run(escalated({ caseId: "c5" }))).rejects.toBeInstanceOf(PoisonMessageError);
+    await expect(dispatch.run(escalated({ caseId: "c6", entityId: "../admin" }))).rejects.toBeInstanceOf(
+      PoisonMessageError,
+    );
+  });
+});
+
 describe("ntfy client (FR-NOTIF-01)", () => {
   const push: Push = {
     id: messageId("k"),

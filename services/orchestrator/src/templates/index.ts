@@ -11,13 +11,20 @@ export interface Template {
   readonly body: string;
   /** The request's variables this template uses. All are required. */
   readonly vars: readonly string[];
+  /**
+   * A placeholder the dispatcher fills by a lookup: `{name}` gets the display name of the entity whose id is the
+   * request's `from` variable (registry.getEntityNames, which never returns a person's name). Without a name it is
+   * the request's own `name` variable (producers that predate the lookup) or, last, the id.
+   */
+  readonly lookup?: { readonly name: string; readonly from: string };
 }
 
 export const TEMPLATES: Readonly<Record<TemplateId, Template>> = {
   "N-01": {
     title: "Critical case escalated",
     body: "AegisPulse ⚠ CRITICAL case {caseNumber} ({type}) for {entityName} — policy score {policyScore}. {consoleUrl}/cases/{caseId}",
-    vars: ["caseId", "caseNumber", "type", "entityName", "policyScore"],
+    vars: ["caseId", "caseNumber", "type", "policyScore"],
+    lookup: { name: "entityName", from: "entityId" },
   },
   "N-02": {
     // Fixed titles carry no values; it fires on either condition, so the title says "or" (owner report 2026-12-21:

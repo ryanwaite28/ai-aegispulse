@@ -306,6 +306,34 @@ public class EntityService {
     return out;
   }
 
+  /**
+   * A name a push may carry (FR-NOTIF-02); null for a person, and for a counterparty, which may be
+   * one.
+   */
+  public record EntityName(UUID entityId, @Nullable String displayName) {}
+
+  /**
+   * FR-NOTIF-02 (SERVICE callers with registry.getEntityNames): names for notification text. Names
+   * of PERSON and COUNTERPARTY entities never leave for a push (FR-NOTIF-01: no PII); unknown ids
+   * and ids of other tenants are left out.
+   */
+  @Transactional(readOnly = true)
+  public List<EntityName> names(AegisPrincipal principal, Commands.GetEntityNames cmd) {
+    requireService(principal);
+    scope.apply(cmd.tenantId());
+    List<UUID> ids = cmd.entityIds().stream().distinct().toList();
+    return entities.namesByIds(cmd.tenantId(), ids).stream()
+        .map(row -> new EntityName(row.id(), pushable(row.type()) ? row.name() : null))
+        .toList();
+  }
+
+  static boolean pushable(Entity.Type type) {
+    return switch (type) {
+      case ORGANIZATION, TICKER, AGENCY -> true;
+      case PERSON, COUNTERPARTY -> false;
+    };
+  }
+
   static void requireService(AegisPrincipal principal) {
     if (!(principal instanceof AegisPrincipal.Service)) {
       throw new DomainException.Forbidden("FORBIDDEN", "internal action for SERVICE callers only");

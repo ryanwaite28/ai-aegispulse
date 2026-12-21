@@ -73,19 +73,33 @@ describe("notification templates (FR-NOTIF-02)", () => {
     ) as {
       allOf: {
         if: { properties: { templateId: { const: string } } };
-        then: { properties: { vars: { required: string[] } } };
+        then: { properties: { vars: { required: string[]; properties: Record<string, unknown> } } };
       }[];
     };
     const contract = Object.fromEntries(
       schema.allOf.map((rule) => [rule.if.properties.templateId.const, rule.then.properties.vars.required]),
+    );
+    const declared = Object.fromEntries(
+      schema.allOf.map((rule) => [
+        rule.if.properties.templateId.const,
+        Object.keys(rule.then.properties.vars.properties),
+      ]),
     );
     const forbidden =
       /mail|phone|password|secret|token|key$|body|text|payload|summary|title|firstname|lastname|username|ssn|iban|card|address/i;
     for (const id of TEMPLATE_IDS) {
       const template = TEMPLATES[id];
       const used = [...template.body.matchAll(/\{([A-Za-z]+)\}/g)].map((m) => m[1] ?? "");
-      // Every placeholder is a declared variable or the console link; every declared variable is used.
-      expect(used.filter((name) => name !== "consoleUrl").sort(), id).toEqual([...template.vars].sort());
+      // Every placeholder is a declared variable, the looked-up name or the console link; every declared one is used.
+      const lookedUp = template.lookup?.name;
+      expect(used.filter((name) => name !== "consoleUrl" && name !== lookedUp).sort(), id).toEqual(
+        [...template.vars].sort(),
+      );
+      if (template.lookup !== undefined) {
+        // The lookup's id and its legacy name variable are optional contract variables of this template.
+        expect(used, id).toContain(template.lookup.name);
+        expect(declared[id], id).toEqual(expect.arrayContaining([template.lookup.from, template.lookup.name]));
+      }
       // The declared variables are exactly the contract's required ones for this template.
       expect([...template.vars].sort(), id).toEqual([...(contract[id] ?? [])].sort());
       for (const name of [...used, ...template.vars]) {

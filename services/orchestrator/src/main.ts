@@ -103,6 +103,7 @@ async function main(): Promise<void> {
     logger,
     new NotificationDispatch({
       push: pushTo === undefined ? undefined : new NtfyClient(pushTo),
+      names: clients,
       consoleUrl: config.PUBLIC_CONSOLE_URL,
       logger,
     }),

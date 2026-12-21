@@ -36,6 +36,7 @@ export type ServiceAction =
   | { service: "registry"; action: "updateEntity"; payload: RegistryApi["schemas"]["UpdateEntityInput"] }
   | { service: "registry"; action: "archiveEntity"; payload: RegistryApi["schemas"]["ArchiveEntityInput"] }
   | { service: "registry"; action: "resolveEntities"; payload: RegistryApi["schemas"]["ResolveEntitiesInput"] }
+  | { service: "registry"; action: "getEntityNames"; payload: RegistryApi["schemas"]["GetEntityNamesInput"] }
   | { service: "registry"; action: "createWatchlist"; payload: RegistryApi["schemas"]["CreateWatchlistInput"] }
   | { service: "registry"; action: "listWatchlists"; payload: RegistryApi["schemas"]["ListWatchlistsQuery"] }
   | { service: "registry"; action: "updateWatchlist"; payload: RegistryApi["schemas"]["UpdateWatchlistInput"] }
@@ -158,6 +159,7 @@ export const SERVICE_ACTIONS = [
   { service: "registry", action: "updateEntity", transport: "http", method: "POST", path: "/internal/v1/updateEntity" },
   { service: "registry", action: "archiveEntity", transport: "http", method: "POST", path: "/internal/v1/archiveEntity" },
   { service: "registry", action: "resolveEntities", transport: "http", method: "POST", path: "/internal/v1/resolveEntities" },
+  { service: "registry", action: "getEntityNames", transport: "http", method: "POST", path: "/internal/v1/getEntityNames" },
   { service: "registry", action: "createWatchlist", transport: "http", method: "POST", path: "/internal/v1/createWatchlist" },
   { service: "registry", action: "listWatchlists", transport: "http", method: "POST", path: "/internal/v1/listWatchlists" },
   { service: "registry", action: "updateWatchlist", transport: "http", method: "POST", path: "/internal/v1/updateWatchlist" },

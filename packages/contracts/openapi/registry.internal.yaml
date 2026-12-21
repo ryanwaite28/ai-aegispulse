@@ -1383,6 +1383,62 @@ paths:
         - VALIDATION_ERROR
         - INTERNAL_ERROR
         - DEPENDENCY_UNAVAILABLE
+  /internal/v1/getEntityNames:
+    post:
+      operationId: getEntityNames
+      summary: Display names of tracked entities for notifications
+      description: |-
+        Pure read within the named tenant. One entry per requested id that exists in the tenant; unknown ids are left out. `displayName` is null for `PERSON` and `COUNTERPARTY` entities: a push may carry an organisation's name, never a person's (FR-NOTIF-01).
+
+        Internal action `registry.getEntityNames`. Requires a SERVICE token (aud=aegispulse-internal) whose `act[]` includes `getEntityNames`; user tokens are refused.
+      tags:
+        - registry
+      security:
+        - bearerJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GetEntityNamesInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    $ref: "#/components/schemas/EntityNamesResult"
+                  meta:
+                    $ref: ./components/common.yaml#/components/schemas/SuccessMeta
+        "400":
+          $ref: ./components/common.yaml#/components/responses/BadRequest
+        "401":
+          $ref: ./components/common.yaml#/components/responses/Unauthorized
+        "403":
+          $ref: ./components/common.yaml#/components/responses/Forbidden
+        "422":
+          $ref: ./components/common.yaml#/components/responses/ValidationError
+        "500":
+          $ref: ./components/common.yaml#/components/responses/InternalError
+        "503":
+          $ref: ./components/common.yaml#/components/responses/DependencyUnavailable
+      x-aegis-allowed-callers:
+        - orchestrator
+      x-aegis-fr:
+        - FR-NOTIF-02
+      x-aegis-error-codes:
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - BAD_REQUEST
+        - VALIDATION_ERROR
+        - INTERNAL_ERROR
+        - DEPENDENCY_UNAVAILABLE
   /internal/v1/createWatchlist:
     post:
       operationId: createWatchlist
@@ -2554,6 +2610,44 @@ components:
         - mention
         - entityId
       description: Unmatched mentions return entityId = null.
+    GetEntityNamesInput:
+      type: object
+      additionalProperties: false
+      properties:
+        tenantId:
+          $ref: ./components/common.yaml#/components/schemas/Uuid
+        entityIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: ./components/common.yaml#/components/schemas/Uuid
+      required:
+        - tenantId
+        - entityIds
+    EntityName:
+      type: object
+      properties:
+        entityId:
+          $ref: ./components/common.yaml#/components/schemas/Uuid
+        displayName:
+          oneOf:
+            - type: string
+            - type: "null"
+          description: The entity's name; null for PERSON and COUNTERPARTY entities (FR-NOTIF-01).
+      required:
+        - entityId
+        - displayName
+    EntityNamesResult:
+      type: object
+      properties:
+        names:
+          type: array
+          items:
+            $ref: "#/components/schemas/EntityName"
+      required:
+        - names
     EntityResolutionResult:
       type: object
       properties:

@@ -250,6 +250,28 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/getEntityNames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Display names of tracked entities for notifications
+         * @description Pure read within the named tenant. One entry per requested id that exists in the tenant; unknown ids are left out. `displayName` is null for `PERSON` and `COUNTERPARTY` entities: a push may carry an organisation's name, never a person's (FR-NOTIF-01).
+         *
+         *     Internal action `registry.getEntityNames`. Requires a SERVICE token (aud=aegispulse-internal) whose `act[]` includes `getEntityNames`; user tokens are refused.
+         */
+        post: operations["getEntityNames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/v1/getTenantSettings": {
         parameters: {
             query?: never;
@@ -736,6 +758,14 @@ export type components = {
         };
         /** @enum {string} */
         EntityMatchType: "TICKER_EXACT" | "ALIAS_EXACT" | "NAME_NORMALIZED" | "TRIGRAM";
+        EntityName: {
+            /** @description The entity's name; null for PERSON and COUNTERPARTY entities (FR-NOTIF-01). */
+            displayName: string | null;
+            entityId: components["schemas"]["Uuid"];
+        };
+        EntityNamesResult: {
+            names: components["schemas"]["EntityName"][];
+        };
         /** @description Unmatched mentions return entityId = null. */
         EntityResolution: {
             entityId: components["schemas"]["Uuid"] | null;
@@ -779,6 +809,10 @@ export type components = {
         GetCurrentPrincipalInput: Record<string, never>;
         GetEntityInput: {
             entityId: components["schemas"]["Uuid"];
+        };
+        GetEntityNamesInput: {
+            entityIds: components["schemas"]["Uuid"][];
+            tenantId: components["schemas"]["Uuid"];
         };
         GetTenantSettingsInput: {
             tenantId: components["schemas"]["Uuid"];
@@ -1556,6 +1590,39 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["DependencyUnavailable"];
+        };
+    };
+    getEntityNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GetEntityNamesInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["EntityNamesResult"];
+                        meta: components["schemas"]["SuccessMeta"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             422: components["responses"]["ValidationError"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["DependencyUnavailable"];

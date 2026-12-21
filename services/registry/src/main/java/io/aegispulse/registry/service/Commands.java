@@ -141,6 +141,10 @@ public final class Commands {
       @Nullable @Pattern(regexp = "^[A-Z]{2}$") String country,
       @Nullable @UniqueElements List<@NotNull @Size(min = 1, max = 200) String> aliases) {}
 
+  /** GetEntityNamesInput (FR-NOTIF-02): SERVICE callers, at most 50 distinct ids. */
+  public record GetEntityNames(
+      @NotNull UUID tenantId, @NotNull @Size(min = 1, max = 50) List<@NotNull UUID> entityIds) {}
+
   /** {entityId} for get / archive. */
   public record EntityRef(@NotNull UUID entityId) {}
 

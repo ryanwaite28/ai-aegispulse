@@ -117,6 +117,13 @@ class EntityController {
     return Success.of(entities.archive(p, Headers.actingTenant(acting), body.entityId()));
   }
 
+  @PostMapping("/getEntityNames")
+  Success<Map<String, List<EntityService.EntityName>>> names(
+      @Nullable Authentication auth, @Valid @RequestBody Commands.GetEntityNames body) {
+    AegisPrincipal p = authorizer.requireAction(auth, "registry.getEntityNames");
+    return Success.of(Map.of("names", entities.names(p, body)));
+  }
+
   @PostMapping("/resolveEntities")
   Success<Map<String, List<EntityService.Resolution>>> resolve(
       @Nullable Authentication auth, @Valid @RequestBody Commands.ResolveEntities body) {

@@ -10,7 +10,7 @@ INSERT INTO registry.service_accounts (client_id, name, kind, allowed_actions) V
   ('svc-orchestrator', 'orchestrator', 'SERVICE',
    ARRAY['registry.resolveEntities', 'registry.checkWatchlists', 'registry.getTenantSettings', 'riskScoring.score',
          'cases.recordRiskEvaluation', 'cases.reevaluateOpenCases', 'cases.openCase', 'cases.attachEvidence',
-         'events.searchEventsForEntities']),
+         'events.searchEventsForEntities', 'registry.getEntityNames']),  -- N-01 entity name (FR-NOTIF-02)
   ('svc-ingestion', 'ingestion', 'SERVICE', ARRAY['files.registerRemoteFile', 'registry.getTenantSettings']),
   ('svc-files', 'files', 'SERVICE', ARRAY['registry.getTenantSettings']),
   ('svc-events', 'events', 'SERVICE', ARRAY['scanner.scan', 'registry.getTenantSettings', 'registry.resolveEntities']),

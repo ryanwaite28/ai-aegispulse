@@ -19,6 +19,7 @@ import type {
   OpenReviewCase,
   OpenedCase,
 } from "../service/orchestrators/extraction-review.saga.js";
+import type { EntityNamesPort } from "../service/notification-dispatch.js";
 import type {
   RecordedEvaluation,
   ScoreResult,
@@ -28,7 +29,7 @@ import type {
 } from "../service/orchestrators/score-transaction.saga.js";
 
 export class SagaClients
-  implements ScoreTransactionPorts, ExtractionReviewPorts, CaseCorrelationPorts, ClassifiedSignalPorts
+  implements ScoreTransactionPorts, ExtractionReviewPorts, CaseCorrelationPorts, ClassifiedSignalPorts, EntityNamesPort
 {
   constructor(
     private readonly settings: TenantSettingsCache,
@@ -99,6 +100,15 @@ export class SagaClients
       { tenantId: input.tenantId, caseId: input.caseId, items: [...input.items] },
       { idempotent: true },
     );
+  }
+
+  /** FR-NOTIF-02: the name a push may carry (null from the registry for a person or counterparty). */
+  async displayName(tenantId: string, entityId: string): Promise<string | undefined> {
+    const r = await this.registry.invoke<
+      "getEntityNames",
+      { names: { entityId: string; displayName: string | null }[] }
+    >("getEntityNames", { tenantId, entityIds: [entityId] }, { idempotent: true });
+    return r.names.find((n) => n.entityId === entityId)?.displayName ?? undefined;
   }
 
   async resolveEntities(tenantId: string, mentions: readonly string[]): Promise<readonly string[]> {
