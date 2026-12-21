@@ -48,7 +48,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-30 | CI capacity on `optiplex-tower` (ADR-0015 addendum 2026-12-15): upgrade `gitlab-runner-build` to `concurrent: 5`, and lower the CPU requests of midpoint, DefectDojo uwsgi, Dependency-Track API and Nextcloud | moving the unit-test jobs to the `aegis-build` runner (pipelines 213–215 failed on the saturated worker) | cluster admin (Helm) | **PARTIAL** 2026-12-15, verified read-only. Done: runner `concurrent = 5`; Dependency-Track API 100m; Nextcloud 25m (owner's value). Not in effect: midpoint revision 12 **failed**, because the upgrade also set limits 1 CPU / 1 Gi, below its 2560 Mi memory request, so revision 11 (500m) still runs. DefectDojo moved to chart 1.9.77 (app 3.6.100) with uwsgi still at 200m. Tower requests are 3760m at rest, enough to proceed; the unit-test jobs are tagged. Pipeline 217: unit-test jobs on the tower, 132–269 s (were 1076–2847 s); a fifth CI pod waits up to about 3 min for CPU until midpoint and DefectDojo are lowered |
 | MB-31 | Build runner helper CPU request 50m (ADR-0015 addendum 2026-12-15, verification) | each `aegis-build` job pod reserved 1000m, not 500m: the helper's request defaulted to its 500m limit; pipeline 221 had two scan pods unschedulable for 10 minutes | cluster admin (Helm) | **DONE** 2026-12-15 (owner; Helm revision 6). Verified read-only: the runner's config map has `helper_cpu_request = "50m"`, and the new runner pod rolled out. The first job pod afterwards had `build req=500m`, `helper req=50m`; pipeline 222 was green on the first try with no `FailedScheduling` |
 | MB-32 | Pod metrics in the AegisPulse OpenObserve org: kubelet pod/container stats and kube-state-metrics restart/termination series for namespaces `aegispulse-dev` and `aegispulse`, shipped to org `aegispulse` (today they reach only the `default` org, or nowhere) | §9.7 alert `aegispulse-pod-restarts` and the Platform dashboard's pod panels (Phase 18 slice 18h) | cluster admin, OpenObserve admin | **OPEN** |
-| MB-33 | Install ntfy and Uptime Kuma (ADR-0029): run `deploy/bootstrap/40-alerting-platform.sh apply`, complete the Uptime Kuma admin setup through a port-forward, then add the Cloudflare Tunnel hostnames `ntfy.rmwhs.com` and `uptime.rmwhs.com` | Phase 18 synthetic monitoring; before MB-28 and MB-10 alert loading | cluster admin, Cloudflare admin (owner) | **PARTIAL** 2026-12-21: steps 1–2 run by the agent (owner go-ahead): both pods Running on `optiplex-tower`, ntfy healthy, anonymous publish 403, dev orchestrator → ntfy 200, dev gateway → ntfy refused. Open: Uptime Kuma admin (step 3), tunnel hostnames (step 4) |
+| MB-33 | Install ntfy and Uptime Kuma (ADR-0029): run `deploy/bootstrap/40-alerting-platform.sh apply`, complete the Uptime Kuma admin setup through a port-forward, then add the Cloudflare Tunnel hostnames `ntfy.rmwhs.com` and `uptime.rmwhs.com` | Phase 18 synthetic monitoring; before MB-28 and MB-10 alert loading | cluster admin, Cloudflare admin (owner) | **DONE** 2026-12-21: steps 1–2 by the agent (owner go-ahead), steps 3–4 by the owner (the tunnel's wildcard route already covers new subdomains). Verified from outside: `https://ntfy.rmwhs.com/v1/health` healthy, anonymous publish and read 403; `https://uptime.rmwhs.com/` redirects to the dashboard (admin exists) |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -237,16 +237,22 @@ Why: `deploy:dev` (ci/deploy.sh) deploys as the namespace-scoped CI deployer fro
 - The orchestrator pushes notifications (case escalations, restricted events, quarantined files, paused connectors, dead-letter spikes, a broken audit chain, drift) to ntfy. It needs the server's address, a topic and an access token; the agent never holds the token.
 - Until this is done the orchestrator validates notification requests, counts them and sends nothing.
 
-**Steps** (the agent confirms the exact commands against the deployed ntfy version and updates this section before asking; dev first, prod the same way with `aegispulse-alerts`):
-1. In the ntfy pod, create your own user: `ntfy user add --role=admin <you>`.
-2. Create the publisher and its access: `ntfy user add aegispulse-dev`, then `ntfy access aegispulse-dev aegispulse-alerts-dev write-only`.
-3. Create its token: `ntfy token add aegispulse-dev` (the token starts with `tk_`).
-4. In Infisical, project AegisPulse Dev, add `NTFY_TOKEN` with that token in the folder the orchestrator's secrets are read from.
-5. On your phone: install the ntfy app, add the server, log in as your user, subscribe to `aegispulse-alerts-dev`.
+**Steps** (checked 2026-12-21 against the deployed ntfy v2.38.1). Each `ntfy user add` asks for the password twice. Type it there; never on the command line.
+1. Create your own admin user, which you'll log in with on the phone: `kubectl -n ntfy exec -it deploy/ntfy -- ntfy user add --role=admin <you>`.
+2. Create the dev publisher and limit it to the dev topic:
+   - `kubectl -n ntfy exec -it deploy/ntfy -- ntfy user add aegispulse-dev`. Use any long random password; the token replaces it.
+   - `kubectl -n ntfy exec deploy/ntfy -- ntfy access aegispulse-dev aegispulse-alerts-dev write-only`.
+3. Create its token: `kubectl -n ntfy exec deploy/ntfy -- ntfy token add --label=orchestrator-dev aegispulse-dev`. The token starts with `tk_`; copy it straight into step 4.
+4. In Infisical, project AegisPulse Dev, environment Development, folder `/orchestrator`, add `NTFY_TOKEN` with that token.
+5. On your phone, install the ntfy app.
+   1. Add the server `https://ntfy.rmwhs.com` and log in as your user from step 1.
+   2. Subscribe to `aegispulse-alerts-dev`.
+   3. Android only: the app's instant delivery works without anything else. On an iPhone, tell the agent: instant delivery there needs `upstream-base-url` (ADR-0029).
+6. Prod, when it is promoted: the same with user `aegispulse-prod`, topic `aegispulse-alerts`, the AegisPulse Prod project, environment Production.
 
 **Report back:** "MB-28 done for dev". Never the token.
 
-**After it:** the agent sets `NTFY_URL` (the in-cluster address) and `NTFY_TOPIC` in the overlay, maps the token from the Infisical-managed Secret, adds the orchestrator's egress to the ntfy service, and verifies one push.
+**After it:** the agent sets `NTFY_URL=http://ntfy.ntfy.svc.cluster.local` and `NTFY_TOPIC` in the overlay and maps `NTFY_TOKEN` from the Infisical-managed Secret. The orchestrator's egress to ntfy already exists (ADR-0029, pipeline 245). The agent then verifies one push to the phone.
 
 ## MB-27 — Anthropic API key for the adjudicator (Phase 12 slice 12b2, optional)
 **Why:**
@@ -513,7 +519,7 @@ Why: the shared runner runs all 15 image builds next to lint and test jobs on th
    1. Run `kubectl -n uptime-kuma port-forward svc/uptime-kuma 13001:80`.
    2. Open `http://localhost:13001`, choose SQLite, and create the admin account.
    3. Store the password in your password manager.
-4. Cloudflare Tunnel: add the public hostnames `ntfy.rmwhs.com` and `uptime.rmwhs.com`, routed like the existing AegisPulse hostnames to the `nginx-external` ingress controller (HTTP). The Ingress objects already name these hosts.
+4. Cloudflare Tunnel: add the public hostnames `ntfy.rmwhs.com` and `uptime.rmwhs.com`, routed like the existing AegisPulse hostnames to the `nginx-external` ingress controller (HTTP). The Ingress objects already name these hosts. (2026-12-21: the tunnel has a wildcard route, so new subdomains need no change.)
 5. Continue with MB-28 (ntfy users, tokens, phone).
 
 **Report back:** "MB-33 done", plus any hostnames that differ from the two above. Never a password or token.
