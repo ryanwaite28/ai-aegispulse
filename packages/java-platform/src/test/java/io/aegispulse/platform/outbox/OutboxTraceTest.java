@@ -6,7 +6,6 @@ import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
 import io.opentelemetry.context.Context;
-import io.opentelemetry.context.Scope;
 import io.opentelemetry.context.propagation.ContextPropagators;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
@@ -67,7 +66,7 @@ class OutboxTraceTest {
     assertThat(OutboxTrace.capture(otel)).isNull();
     Span request = otel.getTracer("test").spanBuilder("request").startSpan();
     Map<String, String> captured;
-    try (Scope _ = request.makeCurrent()) {
+    try (var _ = request.makeCurrent()) {
       captured = OutboxTrace.capture(otel);
     } finally {
       request.end();
@@ -80,7 +79,7 @@ class OutboxTraceTest {
   void publishesAStoredRowInAProducerSpanContinuingTheEnqueuingTrace_NFR_07() {
     Span request = otel.getTracer("test").spanBuilder("POST /v1/cases").startSpan();
     Map<String, String> stored;
-    try (Scope _ = request.makeCurrent()) {
+    try (var _ = request.makeCurrent()) {
       stored = OutboxTrace.capture(otel);
     } finally {
       request.end();

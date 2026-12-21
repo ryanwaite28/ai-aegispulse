@@ -6,7 +6,6 @@ import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.context.Context;
-import io.opentelemetry.context.Scope;
 import io.opentelemetry.context.propagation.TextMapGetter;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -90,7 +89,7 @@ final class OutboxTrace {
             .setAttribute("messaging.system", "rabbitmq")
             .setAttribute("messaging.message.id", eventId)
             .startSpan();
-    try (Scope _ = span.makeCurrent()) {
+    try (var _ = span.makeCurrent()) {
       publish.run();
     } catch (RuntimeException e) {
       span.recordException(e);
