@@ -126,7 +126,7 @@ eval-suites: ## FR-EVAL-04 adversarial + idempotency suites against the compose 
 	scripts/dev/test-e2e.sh security/webhooks-golden.spec.ts e2e/idempotency.e2e.test.ts --reporter=default --reporter=json --outputFile.json=$(CURDIR)/eval/reports/suites.json
 
 # ---------------------------------------------------------------- runtime helpers
-.PHONY: dev images demo demo-webhook demo-upload demo-dlq demo-mvp check-dlq-alert check-alerts check-traces chaos trigger k3d-up k3d-smoke k3d-down env-sleep env-wake env-reset
+.PHONY: dev images demo demo-webhook demo-health-probe demo-upload demo-dlq demo-mvp check-dlq-alert check-alerts check-traces chaos trigger k3d-up k3d-smoke k3d-down env-sleep env-wake env-reset
 dev: ## Run one service natively with hot reload against the compose stack (SERVICE=name; Ctrl-C restores the container)
 	@test -n "$(SERVICE)" || { echo "usage: make dev SERVICE=<name>" >&2; exit 2; }
 	@scripts/dev/dev-service.sh $(SERVICE)
@@ -149,6 +149,8 @@ check-traces: ## NFR-07 trace completeness (local): every correlation id logged 
 	@uv run python scripts/observability/trace_check.py --recent $(or $(RECENT),15)
 demo-webhook: ## Phase 4 demo: signed webhook → 202 → event on aegispulse.ingress (make up + make seed first)
 	@scripts/demo/webhook-demo.sh
+demo-health-probe: ## §9.7 webhook health probe against the local stack: two signed probes, the second a 202 duplicate
+	@scripts/demo/health-probe.sh
 chaos: ## Chaos scenario against the local stack (SCENARIO=name; list: make chaos)
 	@scripts/demo/chaos/run.sh $(SCENARIO)
 trigger: ## Run a scheduler-trigger job against the local stack (JOB=name, e.g. ingestion-secret-expiry)

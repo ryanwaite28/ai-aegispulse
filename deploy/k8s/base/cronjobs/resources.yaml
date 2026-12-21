@@ -1120,3 +1120,143 @@ spec:
             - name: tmp
               emptyDir:
                 sizeLimit: 64Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aegispulse-cron-webhook-probe
+  labels: &id001
+    app.kubernetes.io/name: aegispulse-scheduler-trigger
+    app.kubernetes.io/component: cronjob
+    app.kubernetes.io/part-of: aegispulse
+    app.kubernetes.io/managed-by: kustomize
+    aegispulse.io/runtime: node
+    aegispulse.io/tier: stateless
+    aegispulse.io/job: webhook-probe # selects the probe's public egress policy below
+spec:
+  # §9.7 webhook health probe: a signed delivery through the public host every 5 min; the outcome goes to an Uptime
+  # Kuma push monitor. All three settings come from Infisical (/scheduler-trigger) and are optional: without them the
+  # run sends nothing and succeeds (the environment's probe source is set up by MB-34).
+  schedule: "*/5 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels: *id001
+        spec:
+          restartPolicy: Never
+          serviceAccountName: aegispulse-scheduler-trigger
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: node-role.kubernetes.io/worker
+                        operator: In
+                        values:
+                          - "true"
+          containers:
+            - name: trigger
+              image: aegispulse-scheduler-trigger
+              imagePullPolicy: IfNotPresent
+              args:
+                - webhook-health-probe
+              envFrom:
+                - configMapRef:
+                    name: aegispulse-env-config
+              env:
+                - name: OTEL_SDK_DISABLED
+                  value: "true"
+                - name: HEALTH_PROBE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: aegispulse-scheduler-trigger-secrets
+                      key: HEALTH_PROBE_URL
+                      optional: true
+                - name: HEALTH_PROBE_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: aegispulse-scheduler-trigger-secrets
+                      key: HEALTH_PROBE_SECRET
+                      optional: true
+                - name: HEALTH_PROBE_PUSH_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: aegispulse-scheduler-trigger-secrets
+                      key: HEALTH_PROBE_PUSH_URL
+                      optional: true
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+---
+# §9.7 webhook health probe: DNS and public HTTPS only (Cloudflare in front of the API and Uptime Kuma hosts). Adds to
+# aegispulse-scheduler-trigger-egress for the probe's pods; private ranges stay closed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegispulse-webhook-probe-egress
+  labels:
+    app.kubernetes.io/part-of: aegispulse
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aegispulse-scheduler-trigger
+      aegispulse.io/job: webhook-probe
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+              - 0.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 443

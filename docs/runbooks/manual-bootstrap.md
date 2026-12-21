@@ -49,6 +49,7 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-31 | Build runner helper CPU request 50m (ADR-0015 addendum 2026-12-15, verification) | each `aegis-build` job pod reserved 1000m, not 500m: the helper's request defaulted to its 500m limit; pipeline 221 had two scan pods unschedulable for 10 minutes | cluster admin (Helm) | **DONE** 2026-12-15 (owner; Helm revision 6). Verified read-only: the runner's config map has `helper_cpu_request = "50m"`, and the new runner pod rolled out. The first job pod afterwards had `build req=500m`, `helper req=50m`; pipeline 222 was green on the first try with no `FailedScheduling` |
 | MB-32 | Pod metrics in the AegisPulse OpenObserve org: kubelet pod/container stats and kube-state-metrics restart/termination series for namespaces `aegispulse-dev` and `aegispulse`, shipped to org `aegispulse` (today they reach only the `default` org, or nowhere) | §9.7 alert `aegispulse-pod-restarts` and the Platform dashboard's pod panels (Phase 18 slice 18h) | cluster admin, OpenObserve admin | **OPEN** |
 | MB-33 | Install ntfy and Uptime Kuma (ADR-0029): run `deploy/bootstrap/40-alerting-platform.sh apply`, complete the Uptime Kuma admin setup through a port-forward, then add the Cloudflare Tunnel hostnames `ntfy.rmwhs.com` and `uptime.rmwhs.com` | Phase 18 synthetic monitoring; before MB-28 and MB-10 alert loading | cluster admin, Cloudflare admin (owner) | **DONE** 2026-12-21: steps 1–2 by the agent (owner go-ahead), steps 3–4 by the owner (the tunnel's wildcard route already covers new subdomains). Verified from outside: `https://ntfy.rmwhs.com/v1/health` healthy, anonymous publish and read 403; `https://uptime.rmwhs.com/` redirects to the dashboard (admin exists) |
+| MB-34 | Webhook health probe source (§9.7): tenant `platform-health`, its webhook source `health-probe`, and an Uptime Kuma push monitor; the three values in Infisical `/scheduler-trigger` | Phase 18: CronJob `aegispulse-cron-webhook-probe` sends nothing until they exist | platform admin (console), Uptime Kuma admin, Infisical admin (owner) | **OPEN** (dev now; prod at promotion) |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -529,3 +530,22 @@ Why: the shared runner runs all 15 image builds next to lint and test jobs on th
 - `curl -s https://ntfy.rmwhs.com/v1/health` answers `{"healthy":true}`.
 - An anonymous publish to `https://ntfy.rmwhs.com/aegispulse-alerts-dev` answers 403.
 - `https://uptime.rmwhs.com/` answers with the login page, not the setup page.
+
+## MB-34 — Webhook health probe source (§9.7, Phase 18)
+**Why:** every 5 minutes, CronJob `aegispulse-cron-webhook-probe` sends one signed delivery to the environment's public webhook URL. After the first run each probe is a duplicate: answered `202 {duplicate: true}`, it emits nothing. The job pushes its outcome to an Uptime Kuma push monitor, which alerts when a heartbeat is down or late. The probe needs a source to sign for. A source belongs to a tenant, so it gets its own tenant and never touches a customer's data. Until the three values below exist, the job runs, sends nothing and succeeds.
+
+**Steps for dev** (prod at promotion: the same with `rmwhs.com` hosts, Infisical environment Production, monitor name `prod`):
+1. Console `https://aegispulse.rmwhs-dev.space` as the platform admin. Create the tenant `platform-health` (name "AegisPulse health probe"), then a `TENANT_ADMIN` user in it for yourself.
+2. Sign in to that tenant. Under **Admin → Webhook sources**, create the source with key `health-probe` and display name "AegisPulse webhook health probe". Leave the default trust level and no attachment hosts. The signing secret is shown **once**: copy it straight into step 3.
+3. Infisical, project for **Development**, folder `/scheduler-trigger`:
+   - `HEALTH_PROBE_URL` = `https://aegispulse-api.rmwhs-dev.space/webhooks/health-probe`
+   - `HEALTH_PROBE_SECRET` = the signing secret from step 2
+4. Uptime Kuma `https://uptime.rmwhs.com`: **Add New Monitor**, type **Push**, name `AegisPulse dev webhook probe`, heartbeat interval **600** s (the job runs every 300 s, so one missed run is allowed), notification: the ntfy notification for `aegispulse-alerts-dev`. Copy the monitor's **Push URL** into Infisical `/scheduler-trigger` as `HEALTH_PROBE_PUSH_URL`. It carries the monitor's token, so treat it as a secret.
+5. After a dev data reset, repeat steps 1–3 (the tenant and source are data).
+
+**Report back:** "MB-34 done for dev", plus the tenant slug or source key if they differ from `platform-health` / `health-probe`. Never the secret or the push URL.
+
+**Verify (agent, read-only):**
+- `kubectl -n aegispulse-dev get secret aegispulse-scheduler-trigger-secrets -o jsonpath='{.data}'` lists the three keys (names only, values not printed).
+- The next run's pod log (`kubectl -n aegispulse-dev logs job/<latest aegispulse-cron-webhook-probe job>`) says `probe succeeded` with `duplicate: true` (the very first run: `false`) and `push: sent`.
+- The owner sees the monitor **Up** in Uptime Kuma.
