@@ -1,0 +1,15 @@
+# ADR-0029: ntfy, a cluster platform service (like OpenObserve), installed by deploy/bootstrap/40-alerting-platform.sh
+# (MB-33). Not part of the app overlays: both environments publish to it, each with its own topic and token.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ntfy
+resources:
+  - resources.yaml
+configMapGenerator:
+  - name: ntfy-config
+    files:
+      - server.yml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: platform-alerting
+      app.kubernetes.io/managed-by: kustomize

@@ -1,0 +1,11 @@
+# ADR-0029: Uptime Kuma, a cluster platform service, installed by deploy/bootstrap/40-alerting-platform.sh (MB-33).
+# The project publishes no official Helm chart (PROJECT.md §12 table, clarification 2026-12-20): plain manifests.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: uptime-kuma
+resources:
+  - resources.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: platform-alerting
+      app.kubernetes.io/managed-by: kustomize

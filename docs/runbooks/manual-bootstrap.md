@@ -43,11 +43,12 @@ Some steps cannot (or must not) be automated by the AI agent or CI. They need a 
 | MB-25 | CI integration namespace (ADR-0025): apply `deploy/bootstrap/ci-integration/resources.yaml` and upgrade the `gitlab-runner-build` release with `service_account_overwrite_allowed` | Phase 10 slice 10h (`test:integration:*` jobs, integration coverage in SonarQube) | cluster admin | **DONE** 2026-12-07: applied by the owner; verified read-only (the ServiceAccount can create pods, exec, services and secrets in `aegispulse-ci-it`; cannot list secrets there, create pods or read secrets in `gitlab-runner`, read anything in `aegispulse-dev`, create pods in `aegispulse`, or list nodes); runner release revision 2 carries `service_account_overwrite_allowed` and stayed `privileged = false`; pipeline 167 continued across the runner restart |
 | MB-26 | Job cache for the `aegis-build` runner (ADR-0015 addendum 2026-12-07): apply `deploy/bootstrap/gitlab-runner-build/cache.yaml` (a 40 Gi local-path PVC and a weekly prune CronJob in `gitlab-runner`), then upgrade the `gitlab-runner-build` release (`cache_dir` and the PVC mount) | Phase 10: pipeline duration, the Trivy scan reuse of slice 10e | cluster admin | **DONE** 2026-12-08: applied by the owner (PVC, prune CronJob, runner revisions 3 and 4 with `helper_memory_limit = "2Gi"`); verified in pipeline 172 (`Successfully extracted cache`, 15 scans green, scan results reused) |
 | MB-27 | Anthropic API key for the optional adjudicator: a workspace with a monthly spend limit, its key in Infisical AegisPulse Dev as `ANTHROPIC_API_KEY` | Phase 12 slice 12b2, dev opt-in only (nothing else waits for it) | Anthropic Console owner, Infisical admin | **OPEN** (optional) |
-| MB-28 | ntfy for notifications (self-hosted, owner decision 2026-12-11): users, a publisher token per environment in Infisical as `NTFY_TOKEN`, the phone subscribed | Phase 14 slice 14a; possible only after Phase 18 deploys ntfy in the cluster | ntfy admin (owner), Infisical admin | **OPEN** (after Phase 18) |
+| MB-28 | ntfy for notifications (self-hosted, owner decision 2026-12-11): users, a publisher token per environment in Infisical as `NTFY_TOKEN`, the phone subscribed | Phase 14 slice 14a; possible only after MB-33 installs ntfy in the cluster | ntfy admin (owner), Infisical admin | **OPEN** (after Phase 18) |
 | MB-29 | Gateway broker access for SSE (Phase 17 slice 17a, FR-SSE-01): write `/gateway/AMQP_URL` with the seeder's `--references` run, and re-run MB-09 `topic` for the new `svc_gateway` read limits (ADR-0018 L-3) | the 17a dev deploy: without `AMQP_URL` the gateway does not start | Infisical admin, RabbitMQ admin (owner) | **DONE for dev** 2026-12-14: step 1 by the owner (seeder `--references`); verified read-only: `AMQP_URL` is a key of `aegispulse-gateway-secrets`. Step 2 applied by the agent with the owner's go-ahead, admin login from Infisical `/rabbitmq/RABBITMQ_ADMIN_*`: "26 topic permissions applied"; `rabbitmqctl list_topic_permissions -p aegispulse-dev` shows the two `svc_gateway-dev` lines of the generated table. Prod: both steps open |
 | MB-30 | CI capacity on `optiplex-tower` (ADR-0015 addendum 2026-12-15): upgrade `gitlab-runner-build` to `concurrent: 5`, and lower the CPU requests of midpoint, DefectDojo uwsgi, Dependency-Track API and Nextcloud | moving the unit-test jobs to the `aegis-build` runner (pipelines 213–215 failed on the saturated worker) | cluster admin (Helm) | **PARTIAL** 2026-12-15, verified read-only. Done: runner `concurrent = 5`; Dependency-Track API 100m; Nextcloud 25m (owner's value). Not in effect: midpoint revision 12 **failed**, because the upgrade also set limits 1 CPU / 1 Gi, below its 2560 Mi memory request, so revision 11 (500m) still runs. DefectDojo moved to chart 1.9.77 (app 3.6.100) with uwsgi still at 200m. Tower requests are 3760m at rest, enough to proceed; the unit-test jobs are tagged. Pipeline 217: unit-test jobs on the tower, 132–269 s (were 1076–2847 s); a fifth CI pod waits up to about 3 min for CPU until midpoint and DefectDojo are lowered |
 | MB-31 | Build runner helper CPU request 50m (ADR-0015 addendum 2026-12-15, verification) | each `aegis-build` job pod reserved 1000m, not 500m: the helper's request defaulted to its 500m limit; pipeline 221 had two scan pods unschedulable for 10 minutes | cluster admin (Helm) | **DONE** 2026-12-15 (owner; Helm revision 6). Verified read-only: the runner's config map has `helper_cpu_request = "50m"`, and the new runner pod rolled out. The first job pod afterwards had `build req=500m`, `helper req=50m`; pipeline 222 was green on the first try with no `FailedScheduling` |
 | MB-32 | Pod metrics in the AegisPulse OpenObserve org: kubelet pod/container stats and kube-state-metrics restart/termination series for namespaces `aegispulse-dev` and `aegispulse`, shipped to org `aegispulse` (today they reach only the `default` org, or nowhere) | §9.7 alert `aegispulse-pod-restarts` and the Platform dashboard's pod panels (Phase 18 slice 18h) | cluster admin, OpenObserve admin | **OPEN** |
+| MB-33 | Install ntfy and Uptime Kuma (ADR-0029): run `deploy/bootstrap/40-alerting-platform.sh apply`, complete the Uptime Kuma admin setup through a port-forward, then add the Cloudflare Tunnel hostnames `ntfy.rmwhs.com` and `uptime.rmwhs.com` | Phase 18 synthetic monitoring; before MB-28 and MB-10 alert loading | cluster admin, Cloudflare admin (owner) | **OPEN** |
 
 Infisical steps MB-03 to MB-06 and MB-08 are detailed in [infisical.md](infisical.md).
 
@@ -501,3 +502,24 @@ Why: the shared runner runs all 15 image builds next to lint and test jobs on th
 **Verify (agent, read-only, once MB-14 restores access):**
 - `kubectl -n libredb-studio get configmap libredb-seed-connections -o jsonpath='{.data.seed-connections\.yaml}' | grep -c 'id: aegispulse-'`
 - `kubectl -n libredb-studio get secret libredb-seed-credentials -o jsonpath='{.data}' | grep -o 'AEGISPULSE_[A-Z_]*' | sort -u` (key names only)
+
+## MB-33 — Install ntfy and Uptime Kuma (ADR-0029, Phase 18)
+**Why:** §9.7 alerts and monitors, and FR-NOTIF-01 pushes, go to ntfy; Uptime Kuma runs the §9.7 monitors. Neither is in the cluster. Both are platform services, shared by dev and prod, installed from `deploy/k8s/platform/`.
+
+**Steps** (workstation, a kubeconfig that may create namespaces):
+1. Check: `deploy/bootstrap/40-alerting-platform.sh check` (renders and dry-runs; changes nothing).
+2. Install: `deploy/bootstrap/40-alerting-platform.sh apply`. It waits for both rollouts and prints ntfy's health (`{"healthy":true}`).
+3. Uptime Kuma admin, **before** step 4. Until an admin exists, whoever opens the page first creates one.
+   1. Run `kubectl -n uptime-kuma port-forward svc/uptime-kuma 13001:80`.
+   2. Open `http://localhost:13001`, choose SQLite, and create the admin account.
+   3. Store the password in your password manager.
+4. Cloudflare Tunnel: add the public hostnames `ntfy.rmwhs.com` and `uptime.rmwhs.com`, routed like the existing AegisPulse hostnames to the `nginx-external` ingress controller (HTTP). The Ingress objects already name these hosts.
+5. Continue with MB-28 (ntfy users, tokens, phone).
+
+**Report back:** "MB-33 done", plus any hostnames that differ from the two above. Never a password or token.
+
+**Verify (agent, read-only):**
+- `kubectl -n ntfy get pods -o wide` and `kubectl -n uptime-kuma get pods -o wide`: Running, on `optiplex-tower`.
+- `curl -s https://ntfy.rmwhs.com/v1/health` answers `{"healthy":true}`.
+- An anonymous publish to `https://ntfy.rmwhs.com/aegispulse-alerts-dev` answers 403.
+- `https://uptime.rmwhs.com/` answers with the login page, not the setup page.

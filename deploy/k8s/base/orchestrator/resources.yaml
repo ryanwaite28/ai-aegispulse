@@ -201,6 +201,16 @@ spec:
       ports:
         - protocol: TCP
           port: 5672
+    - to: # FR-NOTIF-01: the in-cluster ntfy (ADR-0029), NTFY_URL=http://ntfy.ntfy.svc.cluster.local
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ntfy
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ntfy
+      ports:
+        - protocol: TCP
+          port: 8080
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

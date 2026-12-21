@@ -1,0 +1,17 @@
+# ntfy server configuration (ADR-0029). Access control on: nobody reads or writes a topic without a user or token
+# (MB-28 creates the publisher users, one per environment, and the owner's subscriber login).
+base-url: "https://ntfy.rmwhs.com"
+listen-http: ":8080"
+behind-proxy: true # client IP from X-Forwarded-For (ingress-nginx), so the per-visitor limits count real clients
+cache-file: "/var/lib/ntfy/cache.db"
+cache-duration: "24h"
+auth-file: "/var/lib/ntfy/user.db"
+auth-default-access: "deny-all"
+enable-login: true
+enable-signup: false
+enable-reservations: false
+attachment-cache-dir: "" # attachments off: alerts carry ids, severities and console links only (FR-NOTIF-01)
+web-root: "/"
+log-format: "json"
+# upstream-base-url (iOS instant delivery through ntfy.sh) stays unset: it sends a hash of each topic to an external
+# service. Android receives instantly without it. Decide in MB-28 if the subscribed phone is an iPhone.
