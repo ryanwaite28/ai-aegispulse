@@ -33,10 +33,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The payload as a request, or InvalidNotificationError naming what is wrong (never the values). */
-export function requestOf(payload: unknown): NotificationRequest {
-  if (!isRecord(payload)) throw new InvalidNotificationError("payload is not an object");
-  const { templateId, severity, notificationKey, vars } = payload;
+const isScalar = (v: unknown): v is string | number =>
+  typeof v === "string" || (typeof v === "number" && Number.isFinite(v));
+
+function checkHeader(payload: Record<string, unknown>): { templateId: TemplateId; severity: Severity; key: string } {
+  const { templateId, severity, notificationKey } = payload;
   if (typeof templateId !== "string" || !(TEMPLATE_IDS as readonly string[]).includes(templateId)) {
     throw new InvalidNotificationError("unknown templateId");
   }
@@ -46,37 +47,44 @@ export function requestOf(payload: unknown): NotificationRequest {
   if (typeof notificationKey !== "string" || notificationKey === "" || notificationKey.length > MAX_KEY_LENGTH) {
     throw new InvalidNotificationError("notificationKey is missing or too long");
   }
+  return { templateId: templateId as TemplateId, severity: severity as Severity, key: notificationKey };
+}
+
+/** The template's lookup pair: an id to look up (a UUID), a name sent instead (a string), or both; never neither. */
+function lookupVars(
+  lookup: { readonly name: string; readonly from: string },
+  vars: Record<string, unknown>,
+): Record<string, string> {
+  const id = vars[lookup.from];
+  const name = vars[lookup.name];
+  if (id !== undefined && !(typeof id === "string" && UUID.test(id))) {
+    throw new InvalidNotificationError(`vars.${lookup.from} is not a uuid`);
+  }
+  if (name !== undefined && typeof name !== "string") {
+    throw new InvalidNotificationError(`vars.${lookup.name} is not a string`);
+  }
+  if (id === undefined && name === undefined) throw new InvalidNotificationError(`vars.${lookup.from} is missing`);
+  const out: Record<string, string> = {};
+  if (typeof id === "string") out[lookup.from] = id;
+  if (typeof name === "string") out[lookup.name] = name;
+  return out;
+}
+
+/** The payload as a request, or InvalidNotificationError naming what is wrong (never the values). */
+export function requestOf(payload: unknown): NotificationRequest {
+  if (!isRecord(payload)) throw new InvalidNotificationError("payload is not an object");
+  const { templateId, severity, key } = checkHeader(payload);
+  const { vars } = payload;
   if (!isRecord(vars)) throw new InvalidNotificationError("vars is not an object");
+  const template = TEMPLATES[templateId];
   const flat: Record<string, string | number> = {};
-  for (const name of TEMPLATES[templateId as TemplateId].vars) {
+  for (const name of template.vars) {
     const value = vars[name];
-    if (typeof value !== "string" && !(typeof value === "number" && Number.isFinite(value))) {
-      throw new InvalidNotificationError(`vars.${name} is missing or not a scalar`);
-    }
+    if (!isScalar(value)) throw new InvalidNotificationError(`vars.${name} is missing or not a scalar`);
     flat[name] = value;
   }
-  const lookup = TEMPLATES[templateId as TemplateId].lookup;
-  if (lookup !== undefined) {
-    const id = vars[lookup.from];
-    const name = vars[lookup.name];
-    if (id !== undefined && !(typeof id === "string" && UUID.test(id))) {
-      throw new InvalidNotificationError(`vars.${lookup.from} is not a uuid`);
-    }
-    if (name !== undefined && typeof name !== "string") {
-      throw new InvalidNotificationError(`vars.${lookup.name} is not a string`);
-    }
-    if (id === undefined && name === undefined) {
-      throw new InvalidNotificationError(`vars.${lookup.from} is missing`);
-    }
-    if (typeof id === "string") flat[lookup.from] = id;
-    if (typeof name === "string") flat[lookup.name] = name;
-  }
-  return {
-    templateId: templateId as TemplateId,
-    severity: severity as Severity,
-    notificationKey,
-    vars: flat,
-  };
+  if (template.lookup !== undefined) Object.assign(flat, lookupVars(template.lookup, vars));
+  return { templateId, severity, notificationKey: key, vars: flat };
 }
 
 /** FR-NOTIF-01: CRITICAL → 5, HIGH → 4, anything else → 3 (ntfy's default). */
