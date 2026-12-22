@@ -1,11 +1,19 @@
-import { CreateBucketCommand, type PutBucketVersioningCommand, S3ServiceException } from "@aws-sdk/client-s3";
+import {
+  CreateBucketCommand,
+  PutBucketLifecycleConfigurationCommand,
+  type PutBucketVersioningCommand,
+  S3ServiceException,
+} from "@aws-sdk/client-s3";
 import { describe, expect, it } from "vitest";
 import { ensureBuckets, type S3Sender } from "./buckets.js";
 
 class Recorder implements S3Sender {
   readonly calls: string[] = [];
+  readonly lifecycles = new Map<string, PutBucketLifecycleConfigurationCommand["input"]>();
   constructor(private readonly existing: Set<string> = new Set()) {}
-  send(command: CreateBucketCommand | PutBucketVersioningCommand): Promise<never> {
+  send(
+    command: CreateBucketCommand | PutBucketVersioningCommand | PutBucketLifecycleConfigurationCommand,
+  ): Promise<never> {
     const bucket = command.input.Bucket ?? "";
     if (command instanceof CreateBucketCommand) {
       this.calls.push(`create ${bucket}`);
@@ -14,6 +22,9 @@ class Recorder implements S3Sender {
           new S3ServiceException({ name: "BucketAlreadyOwnedByYou", $fault: "client", $metadata: {} }),
         );
       }
+    } else if (command instanceof PutBucketLifecycleConfigurationCommand) {
+      this.calls.push(`lifecycle ${bucket}`);
+      this.lifecycles.set(bucket, command.input);
     } else {
       this.calls.push(`version ${bucket}`);
     }
@@ -44,6 +55,23 @@ describe("FR-FILE / §7.8 buckets job", () => {
     const out = await ensureBuckets(s3, "aegispulse-prod");
     expect(out[0]).toEqual({ bucket: "aegispulse-prod-raw", created: false, versioned: true });
     expect(s3.calls).toContain("version aegispulse-prod-raw");
+  });
+
+  it("§5.6: puts a 30-day expiry on quarantine/ in the quarantine bucket and on no other bucket", async () => {
+    const s3 = new Recorder();
+    const out = await ensureBuckets(s3, "aegispulse-dev");
+    expect(s3.calls.filter((c) => c.startsWith("lifecycle"))).toEqual(["lifecycle aegispulse-dev-quarantine"]);
+    expect(s3.lifecycles.get("aegispulse-dev-quarantine")?.LifecycleConfiguration?.Rules).toEqual([
+      { ID: "quarantine-expiry", Status: "Enabled", Filter: { Prefix: "quarantine/" }, Expiration: { Days: 30 } },
+    ]);
+    expect(out.find((o) => o.bucket === "aegispulse-dev-quarantine")?.expiryDays).toBe(30);
+    expect(out.filter((o) => o.expiryDays !== undefined)).toHaveLength(1);
+  });
+
+  it("§5.6: an existing quarantine bucket gets the rule again (re-runs converge)", async () => {
+    const s3 = new Recorder(new Set(["aegispulse-prod-quarantine"]));
+    await ensureBuckets(s3, "aegispulse-prod");
+    expect(s3.calls).toContain("lifecycle aegispulse-prod-quarantine");
   });
 
   it("rejects a prefix outside aegispulse-{local|dev|prod} before any call (NFR-06 isolation)", async () => {

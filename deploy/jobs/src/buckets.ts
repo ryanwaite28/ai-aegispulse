@@ -1,10 +1,12 @@
-// Creates the environment's buckets and enables versioning on raw/backups (PROJECT.md §5.6, §7.8). Idempotent.
+// Creates the environment's buckets, enables versioning on raw/backups and puts the §5.6 lifecycle rules (PROJECT.md
+// §5.6, §7.8; enforced by the object store's lifecycle worker, ADR-0030). Idempotent.
 // Replaces deploy/compose/init/objectstore/buckets.py (which installed boto3 at run time) in compose and on cluster.
 // Env: S3_ENDPOINT, S3_REGION, S3_BUCKET_PREFIX (aegispulse-{local|dev|prod}), S3_ADMIN_ACCESS_KEY, S3_ADMIN_SECRET_KEY.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   CreateBucketCommand,
+  PutBucketLifecycleConfigurationCommand,
   PutBucketVersioningCommand,
   S3Client,
   S3ServiceException,
@@ -13,14 +15,22 @@ import {
 
 export const BUCKET_SUFFIXES = ["raw", "quarantine", "artifacts", "archive", "analytics", "backups"] as const;
 export const VERSIONED_SUFFIXES: ReadonlySet<string> = new Set(["raw", "backups"]);
+/** §5.6 / §7.8: quarantined files expire 30 days after the move. No other bucket has a lifecycle rule (no `tmp/`
+ * prefix exists, §7.8). A put replaces the bucket's whole configuration, so a re-run converges to exactly this rule. */
+export const QUARANTINE_EXPIRY_DAYS = 30;
+export const LIFECYCLE_RULES: Readonly<Record<string, { id: string; prefix: string; days: number }>> = {
+  quarantine: { id: "quarantine-expiry", prefix: "quarantine/", days: QUARANTINE_EXPIRY_DAYS },
+};
 const PREFIX_PATTERN = /^aegispulse-(local|dev|prod)$/;
 
 /** The one S3 operation this job needs: sending a command. Lets unit tests supply a recording sender. */
 export interface S3Sender {
-  send(command: CreateBucketCommand | PutBucketVersioningCommand): Promise<ServiceOutputTypes>;
+  send(
+    command: CreateBucketCommand | PutBucketVersioningCommand | PutBucketLifecycleConfigurationCommand,
+  ): Promise<ServiceOutputTypes>;
 }
 
-export type BucketOutcome = { bucket: string; created: boolean; versioned: boolean };
+export type BucketOutcome = { bucket: string; created: boolean; versioned: boolean; expiryDays?: number };
 
 export async function ensureBuckets(s3: S3Sender, prefix: string): Promise<BucketOutcome[]> {
   if (!PREFIX_PATTERN.test(prefix)) throw new Error(`S3_BUCKET_PREFIX must match ${PREFIX_PATTERN.source}`);
@@ -39,7 +49,22 @@ export async function ensureBuckets(s3: S3Sender, prefix: string): Promise<Bucke
     if (versioned) {
       await s3.send(new PutBucketVersioningCommand({ Bucket: bucket, VersioningConfiguration: { Status: "Enabled" } }));
     }
-    outcomes.push({ bucket, created, versioned });
+    const rule = LIFECYCLE_RULES[suffix];
+    if (rule !== undefined) {
+      await s3.send(
+        new PutBucketLifecycleConfigurationCommand({
+          Bucket: bucket,
+          LifecycleConfiguration: {
+            Rules: [
+              { ID: rule.id, Status: "Enabled", Filter: { Prefix: rule.prefix }, Expiration: { Days: rule.days } },
+            ],
+          },
+        }),
+      );
+      outcomes.push({ bucket, created, versioned, expiryDays: rule.days });
+    } else {
+      outcomes.push({ bucket, created, versioned });
+    }
   }
   return outcomes;
 }
@@ -63,7 +88,9 @@ if (isMain) {
   ensureBuckets(client, required("S3_BUCKET_PREFIX"))
     .then((outcomes) => {
       for (const o of outcomes) {
-        process.stdout.write(`${o.created ? "created" : "exists "} ${o.bucket}${o.versioned ? " (versioned)" : ""}\n`);
+        process.stdout.write(
+          `${o.created ? "created" : "exists "} ${o.bucket}${o.versioned ? " (versioned)" : ""}${o.expiryDays === undefined ? "" : ` (expires after ${String(o.expiryDays)} d)`}\n`,
+        );
       }
       process.stdout.write("buckets: done\n");
       client.destroy();

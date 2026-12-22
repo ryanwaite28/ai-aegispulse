@@ -136,6 +136,80 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+        # §5.6 object lifecycle (ADR-0030): SeaweedFS enforces bucket lifecycle rules only through its admin scheduler
+        # and an s3_lifecycle plugin worker. Both talk to the server over the pod's loopback; the admin binds
+        # 127.0.0.1 (no authentication, never reachable from the network), its worker gRPC port is 22535 (port + 10000).
+        # Schedule state lives on the data volume (/data/lifecycle) so a restart does not reset the daily pass.
+        # Measured in compose after a pass (2026-12-21): admin 71 MiB, worker 94 MiB, CPU < 1% idle.
+        - name: lifecycle-admin
+          image: chrislusf/seaweedfs:4.54
+          imagePullPolicy: IfNotPresent
+          args:
+            - admin
+            - -master=127.0.0.1:9333
+            - -ip=127.0.0.1
+            - -port=12535
+            - -dataDir=/data/lifecycle/admin
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 100m
+              memory: 256Mi
+          livenessProbe:
+            exec:
+              command: ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:12535/api/plugin/status"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+        - name: lifecycle-worker
+          image: chrislusf/seaweedfs:4.54
+          imagePullPolicy: IfNotPresent
+          args:
+            - worker
+            - -admin=127.0.0.1:12535
+            - -jobType=s3_lifecycle
+            - -workingDir=/data/lifecycle/worker
+            - -metricsIp=127.0.0.1
+            - -metricsPort=9327
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          livenessProbe:
+            exec:
+              command: ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9327/health"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: tmp
           emptyDir:

@@ -31,5 +31,6 @@
 | [0027](0027-ingestion-consumes-its-own-events-for-attachments.md) | Ingestion handles webhook attachments from its own queue `ingestion.attachments.q` (after the delivery, never inside the webhook request) | Accepted |
 | [0028](0028-events-resolves-mentioned-entities-at-archive.md) | The events archive resolves mentioned entities when it stores an event | Accepted |
 | [0029](0029-ntfy-uptime-kuma-platform-services.md) | ntfy and Uptime Kuma as cluster platform services (shared, own namespaces, storage node, access control on) | Accepted |
+| [0030](0030-object-lifecycle-seaweedfs-worker-sidecars.md) | Object-store lifecycle enforced by SeaweedFS's own lifecycle worker (admin + `s3_lifecycle` worker sidecars in the object-store pod, loopback only) | Accepted |
 
 New ADRs: copy `0000-template.md`, take the next number, and amend `PROJECT.md` in the same MR (`/new-adr`).

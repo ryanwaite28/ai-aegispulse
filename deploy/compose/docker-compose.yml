@@ -142,6 +142,38 @@ services:
       start_period: 15s
     mem_limit: 768m
 
+  # §5.6 object lifecycle (ADR-0030): SeaweedFS enforces bucket lifecycle rules only through its admin scheduler and
+  # an s3_lifecycle plugin worker. Both share the objectstore's network namespace (loopback only, as in the cluster pod).
+  objectstore-lifecycle-admin:
+    <<: *restart
+    image: chrislusf/seaweedfs:4.54
+    network_mode: "service:objectstore"
+    command: ["admin", "-master=127.0.0.1:9333", "-ip=127.0.0.1", "-port=12535", "-dataDir=/data/lifecycle/admin"]
+    volumes:
+      - objdata:/data
+    depends_on:
+      objectstore: { condition: service_healthy }
+    mem_limit: 256m
+
+  objectstore-lifecycle-worker:
+    <<: *restart
+    image: chrislusf/seaweedfs:4.54
+    network_mode: "service:objectstore"
+    command:
+      [
+        "worker",
+        "-admin=127.0.0.1:12535",
+        "-jobType=s3_lifecycle",
+        "-workingDir=/data/lifecycle/worker",
+        "-metricsIp=127.0.0.1",
+        "-metricsPort=9327",
+      ]
+    volumes:
+      - objdata:/data
+    depends_on:
+      objectstore: { condition: service_healthy }
+    mem_limit: 256m
+
   objectstore-init:
     # Same aegispulse-tools image and bucket script as the cluster Job (spec phase-09a); no run-time package install.
     image: aegispulse-tools:local
