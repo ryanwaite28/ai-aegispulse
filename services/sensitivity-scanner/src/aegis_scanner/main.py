@@ -72,7 +72,9 @@ def _start(settings: Settings, app: FastAPI, lifecycle: Lifecycle) -> None:
     )
     # The model is loaded once, and only when the artifact matches its manifest: a start with a changed model fails.
     service = ScanService(load_sensitivity_model(), adjudicator, MonthlyBudget(settings.SCANNER_LLM_MONTHLY_BUDGET_USD))
-    app.include_router(scan_router(verifier, service))
+    if settings.CHAOS_LATENCY_MS > 0:
+        get_logger(SERVICE).warning("chaos latency injected", latencyMs=settings.CHAOS_LATENCY_MS)
+    app.include_router(scan_router(verifier, service, settings.CHAOS_LATENCY_MS))
 
 
 def _app() -> FastAPI:

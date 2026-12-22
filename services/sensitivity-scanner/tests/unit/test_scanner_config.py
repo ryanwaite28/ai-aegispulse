@@ -32,3 +32,15 @@ def test_livez_answers_without_dependencies() -> None:
     client = TestClient(create_app(load_settings(Settings, VALID)))
     assert client.get("/livez").json() == {"status": "ok"}
     assert client.get("/readyz").status_code == 503  # not running yet
+
+
+def test_nfr_10_chaos_latency_is_off_by_default_bounded_and_refused_in_prod() -> None:
+    assert load_settings(Settings, VALID).CHAOS_LATENCY_MS == 0
+    assert load_settings(Settings, {**VALID, "AEGIS_ENV": "dev", "CHAOS_LATENCY_MS": "12000"}).CHAOS_LATENCY_MS == 12000
+    key = "CHAOS_LATENCY_MS"
+    refused = ({key: "-1"}, {key: "30001"}, {"AEGIS_ENV": "prod", key: "1"})
+    for bad in refused:
+        with pytest.raises(ConfigError) as caught:
+            load_settings(Settings, {**VALID, **bad})
+        assert "CHAOS_LATENCY_MS" in [k for k, _ in caught.value.issues]
+    assert load_settings(Settings, {**VALID, "AEGIS_ENV": "prod"}).CHAOS_LATENCY_MS == 0

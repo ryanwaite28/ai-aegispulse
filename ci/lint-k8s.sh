@@ -36,6 +36,10 @@ for f in "$out"/overlays-prod.yaml "$out"/bootstrap-prod.yaml; do
   check_absent "$f" 'aegispulse(-api|-objects)?\.rmwhs-dev\.space' "dev hostname in a prod render"
   check_absent "$f" 'aegispulse-dev' "dev namespace/vhost/bucket in a prod render"
 done
+for f in "$out"/overlays-prod.yaml "$out"/bootstrap-prod.yaml; do # Phase 18 chaos is dev-only (ADR-0014); the scanner
+  # also refuses the flag when AEGIS_ENV=prod
+  check_absent "$f" 'CHAOS_' "a chaos flag in a prod render"
+done
 for f in "$out"/overlays-dev.yaml "$out"/overlays-prod.yaml; do # k3d-only stand-ins never reach dev/prod
   check_absent "$f" '^  namespace: rabbitmq$' "k3d-platform object (namespace rabbitmq) in a dev/prod render"
 done

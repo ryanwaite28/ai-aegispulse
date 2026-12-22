@@ -20,12 +20,22 @@ class Settings(PlatformSettings, JwtVerifySettings):
     #: NFR-03: at most USD 5 a month. Counted per process; see ``MonthlyBudget``.
     SCANNER_LLM_MONTHLY_BUDGET_USD: float = Field(default=5.0, ge=0.0, le=5.0)
     ANTHROPIC_API_KEY: SecretStr | None = Field(default=None, validate_default=True)
+    #: Phase 18 chaos (NFR-10, spec NFR-02-10-chaos): delay every scan answer by this much, the dev counterpart of
+    #: the compose toxiproxy fault. 0 (the default) is off. Refused in prod: chaos never runs there (ADR-0014).
+    CHAOS_LATENCY_MS: int = Field(default=0, ge=0, le=30_000, validate_default=True)
 
     @field_validator("SCANNER_LLM_MODEL")
     @classmethod
     def _priced(cls, value: str) -> str:
         if value not in PRICES_USD_PER_MTOK:
             raise ValueError("no price is known for this model, so its spend cannot be capped")
+        return value
+
+    @field_validator("CHAOS_LATENCY_MS")
+    @classmethod
+    def _never_in_prod(cls, value: int, info: ValidationInfo) -> int:
+        if value > 0 and info.data.get("AEGIS_ENV") == "prod":
+            raise ValueError("chaos latency is never injected in prod")
         return value
 
     @field_validator("ANTHROPIC_API_KEY")

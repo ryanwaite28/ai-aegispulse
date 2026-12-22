@@ -49,6 +49,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - Still open: the integration test pods remain on the worker `optiplex`, which reached 96–99% CPU. The Node and Python integration jobs failed on RabbitMQ start and an RPC timeout, and both passed on retry.
 
 ### Added
+- Scanner `CHAOS_LATENCY_MS` (Phase 18 chaos, §10.4, [spec](docs/specs/NFR-02-10-chaos.md)): the dev counterpart of the compose toxiproxy fault. It delays each authorized scan answer by 0–30000 ms (default 0, off) and is refused at startup when `AEGIS_ENV=prod`. `ci/lint-k8s.sh` fails if a prod render sets any `CHAOS_` variable. Verified: scanner unit tests (57), compose run at 1500 ms (start warning; scan result 1.9 s after the archive).
 - §9.7 webhook health probe (Phase 18): scheduler-trigger job `webhook-health-probe` and CronJob `aegispulse-cron-webhook-probe` (every 5 min). Each run signs one fresh delivery (FR-WHK-02) with a fixed `externalId`, sends it to the environment's public webhook URL, and expects `202 {duplicate: true}` (the first run stores it once). It pushes up or down, with the status and stable error code only, to an Uptime Kuma push monitor.
   - Egress: DNS and public 443 only. No SERVICE token, and no in-cluster policy opened to the gateway.
   - Without its three Infisical values the run sends nothing and succeeds.

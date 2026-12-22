@@ -33,11 +33,11 @@ def token(typ: str = "service", act: list[str] | None = None) -> str:
     return jwt.encode(claims, KEY, algorithm="RS256", headers={"kid": "k"})
 
 
-def client() -> TestClient:
+def client(chaos_latency_ms: int = 0) -> TestClient:
     app = FastAPI()
     install_http(app)
     verifier = JwtVerifier(issuer=ISS, audience="aegispulse", key_resolver=lambda _: KEY.public_key())
-    app.include_router(scan_router(verifier, ScanService(MODEL)))
+    app.include_router(scan_router(verifier, ScanService(MODEL), chaos_latency_ms))
     return TestClient(app)
 
 
@@ -110,3 +110,18 @@ def test_fr_cls_03_the_log_line_carries_counts_and_labels_never_the_text(capsys:
     client().post("/internal/v1/scan", json=body(fields={"body": text}), headers=auth())
     logged = capsys.readouterr()
     assert "merger closes" not in logged.out + logged.err
+
+
+def test_nfr_10_chaos_latency_delays_the_answer_and_changes_nothing_else() -> None:
+    b = body()
+    fast = client().post("/internal/v1/scan", json=b, headers=auth())
+    started = time.monotonic()
+    slow = client(chaos_latency_ms=300).post("/internal/v1/scan", json=b, headers=auth())
+    assert time.monotonic() - started >= 0.3
+    assert (slow.status_code, slow.json()["data"]) == (fast.status_code, fast.json()["data"])
+
+
+def test_nfr_10_chaos_latency_never_delays_a_refusal() -> None:
+    started = time.monotonic()
+    assert client(chaos_latency_ms=5_000).post("/internal/v1/scan", json=body()).status_code == 401
+    assert time.monotonic() - started < 2

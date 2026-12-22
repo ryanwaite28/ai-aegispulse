@@ -28,7 +28,7 @@
 
 - **Publisher behavior:** a delivery that gets no 202 is sent again under the same delivery id. A 409 `WEBHOOK_REPLAY_DETECTED` on such a retry means an earlier attempt was stored, and counts as accepted.
 - **Assertions after every webhook scenario:** the archived `externalId`s are exactly the accepted ones, each once; every event reached `CLASSIFIED`; no status appears twice in an event's history; no event has a dead letter.
-- **Scanner fault:** `deploy/compose/chaos.yml` puts toxiproxy between events and the scanner for the length of the scenario; the runner removes it and restores events on exit. The dev counterpart (`CHAOS_LATENCY_MS`) is not built.
+- **Scanner fault:** `deploy/compose/chaos.yml` puts toxiproxy between events and the scanner for the length of the scenario; the runner removes it and restores events on exit. The dev counterpart is the scanner setting `CHAOS_LATENCY_MS` (2026-12-21): 0–30000 ms, default 0 (off). Every authorized scan answer waits that long first, and refusals are not delayed. The scanner refuses to start with a non-zero value when `AEGIS_ENV=prod`, and `ci/lint-k8s.sh` fails if a prod render sets any `CHAOS_` variable. No overlay sets it: a dev run sets it on the scanner Deployment for the length of the scenario and removes it afterwards, with the owner's go-ahead each time.
 - **Orphan age:** an upload is an orphan after 1 h, so the scenario moves `created_at` back two hours in the local database.
 
 ### Two measurement traps
@@ -73,7 +73,7 @@ Before the id fix, `mongo-restart` failed twice with 200 events archived but ids
 
 Three later `case-restart` runs failed on mistakes in the scenario: it listed cases as `COMPLIANCE_AUDITOR`, which may not read them, and expected every case to escalate (a score of exactly 70 is `CLEARED`). One `scanner-latency` run was lost to the Mac sleeping during setup.
 
-**Open in this workstream:** the dev counterpart of the scanner fault (`CHAOS_LATENCY_MS`) and any run on dev (each needs the owner's go-ahead).
+**Open in this workstream:** a dev runner for the scenarios, and any run on dev (each needs the owner's go-ahead). The scanner flag `CHAOS_LATENCY_MS` exists. Verified on compose 2026-12-21: with 1500 ms, the scanner logs `chaos latency injected` at start, and a demo webhook's scan result reached events 1.9 s after the archive. Unit tests cover the delay (same answer), no delay on a refused request, the bounds, and refusal in prod.
 
 ## Decisions
 - **Product decision (2026-12-17): the card detector stays as §1.4.2 defines it, with no exemption for identifier fields or UUID-shaped values** — because data protection (value hierarchy level 2) outranks integration ergonomics (level 5), and Stage 1 masking is a control that is never weakened (`cybersecurity` skill). Alternative "skip UUID-shaped tokens or identifier fields" rejected because a publisher, or an attacker, could then carry a real card number past redaction in such a value. Alternative "require card-shaped grouping (`rules-v2`)" rejected because real numbers with unusual separators would no longer be masked. Accepted cost: about 145 in a million events with a UUID `externalId` are archived masked and RESTRICTED. Deduplication is not affected: Ingestion builds its key from the `externalId` before the archive masks it.
