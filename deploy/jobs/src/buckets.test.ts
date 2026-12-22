@@ -5,7 +5,7 @@ import {
   S3ServiceException,
 } from "@aws-sdk/client-s3";
 import { describe, expect, it } from "vitest";
-import { ensureBuckets, type S3Sender } from "./buckets.js";
+import { describe as line, ensureBuckets, type S3Sender } from "./buckets.js";
 
 class Recorder implements S3Sender {
   readonly calls: string[] = [];
@@ -66,6 +66,8 @@ describe("FR-FILE / §7.8 buckets job", () => {
     ]);
     expect(out.find((o) => o.bucket === "aegispulse-dev-quarantine")?.expiryDays).toBe(30);
     expect(out.filter((o) => o.expiryDays !== undefined)).toHaveLength(1);
+    expect(out.map(line)).toContain("created aegispulse-dev-quarantine (expires after 30 d)");
+    expect(out.map(line)).toContain("created aegispulse-dev-raw (versioned)");
   });
 
   it("§5.6: an existing quarantine bucket gets the rule again (re-runs converge)", async () => {

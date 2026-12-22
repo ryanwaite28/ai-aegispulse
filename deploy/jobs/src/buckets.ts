@@ -32,41 +32,53 @@ export interface S3Sender {
 
 export type BucketOutcome = { bucket: string; created: boolean; versioned: boolean; expiryDays?: number };
 
+/** Creates the bucket; false when it already exists (re-runs are not errors). */
+async function create(s3: S3Sender, bucket: string): Promise<boolean> {
+  try {
+    await s3.send(new CreateBucketCommand({ Bucket: bucket }));
+    return true;
+  } catch (error: unknown) {
+    const name = error instanceof S3ServiceException ? error.name : (error as { name?: string }).name;
+    if (name !== "BucketAlreadyOwnedByYou" && name !== "BucketAlreadyExists") throw error;
+    return false;
+  }
+}
+
+/** Puts the suffix's lifecycle rule, if it has one; the expiry in days, or undefined. */
+async function putLifecycle(s3: S3Sender, bucket: string, suffix: string): Promise<number | undefined> {
+  const rule = LIFECYCLE_RULES[suffix];
+  if (rule === undefined) return undefined;
+  const Rules = [
+    { ID: rule.id, Status: "Enabled" as const, Filter: { Prefix: rule.prefix }, Expiration: { Days: rule.days } },
+  ];
+  await s3.send(new PutBucketLifecycleConfigurationCommand({ Bucket: bucket, LifecycleConfiguration: { Rules } }));
+  return rule.days;
+}
+
 export async function ensureBuckets(s3: S3Sender, prefix: string): Promise<BucketOutcome[]> {
   if (!PREFIX_PATTERN.test(prefix)) throw new Error(`S3_BUCKET_PREFIX must match ${PREFIX_PATTERN.source}`);
   const outcomes: BucketOutcome[] = [];
   for (const suffix of BUCKET_SUFFIXES) {
     const bucket = `${prefix}-${suffix}`;
-    let created = true;
-    try {
-      await s3.send(new CreateBucketCommand({ Bucket: bucket }));
-    } catch (error: unknown) {
-      const name = error instanceof S3ServiceException ? error.name : (error as { name?: string }).name;
-      if (name !== "BucketAlreadyOwnedByYou" && name !== "BucketAlreadyExists") throw error;
-      created = false;
-    }
+    const created = await create(s3, bucket);
     const versioned = VERSIONED_SUFFIXES.has(suffix);
     if (versioned) {
       await s3.send(new PutBucketVersioningCommand({ Bucket: bucket, VersioningConfiguration: { Status: "Enabled" } }));
     }
-    const rule = LIFECYCLE_RULES[suffix];
-    if (rule !== undefined) {
-      await s3.send(
-        new PutBucketLifecycleConfigurationCommand({
-          Bucket: bucket,
-          LifecycleConfiguration: {
-            Rules: [
-              { ID: rule.id, Status: "Enabled", Filter: { Prefix: rule.prefix }, Expiration: { Days: rule.days } },
-            ],
-          },
-        }),
-      );
-      outcomes.push({ bucket, created, versioned, expiryDays: rule.days });
-    } else {
-      outcomes.push({ bucket, created, versioned });
-    }
+    const expiryDays = await putLifecycle(s3, bucket, suffix);
+    outcomes.push(
+      expiryDays === undefined ? { bucket, created, versioned } : { bucket, created, versioned, expiryDays },
+    );
   }
   return outcomes;
+}
+
+/** One line per bucket for the Job's log. */
+export function describe(o: BucketOutcome): string {
+  const notes: string[] = [];
+  if (o.versioned) notes.push("(versioned)");
+  if (o.expiryDays !== undefined) notes.push("(expires after " + String(o.expiryDays) + " d)");
+  return [o.created ? "created" : "exists ", o.bucket, ...notes].join(" ");
 }
 
 function required(name: string): string {
@@ -88,9 +100,7 @@ if (isMain) {
   ensureBuckets(client, required("S3_BUCKET_PREFIX"))
     .then((outcomes) => {
       for (const o of outcomes) {
-        process.stdout.write(
-          `${o.created ? "created" : "exists "} ${o.bucket}${o.versioned ? " (versioned)" : ""}${o.expiryDays === undefined ? "" : ` (expires after ${String(o.expiryDays)} d)`}\n`,
-        );
+        process.stdout.write(`${describe(o)}\n`);
       }
       process.stdout.write("buckets: done\n");
       client.destroy();
